@@ -31,6 +31,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
   const [now] = useState(() => Date.now());
   const [status, setStatus] = useState<ClientStatus | "all">("all");
   const [filterCol, setFilterCol] = useState<{ id: string; value: string } | null>(null);
+  const [industry, setIndustry] = useState<string>("all");
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [modal, setModal] = useState<null | "add" | "import" | "column" | "followup" | "copy">(null);
@@ -46,11 +47,18 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
     return m;
   }, [clients, statusOverride]);
 
+  const industries = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of clients) if (c.industry) m.set(c.industry, (m.get(c.industry) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [clients]);
+
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const digits = needle.replace(/\D/g, "");
     return clients.filter((c) => {
       if (status !== "all" && (statusOverride[c.id] ?? c.status) !== status) return false;
+      if (industry !== "all" && (industry === "__none" ? !!c.industry : c.industry !== industry)) return false;
       if (filterCol) {
         const v = c.custom[filterCol.id];
         if (filterCol.value === "__empty" ? v != null && v !== "" : String(v ?? "") !== filterCol.value) return false;
@@ -60,15 +68,16 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
         c.name?.toLowerCase().includes(needle) ||
         c.email?.includes(needle) ||
         c.company?.toLowerCase().includes(needle) ||
+        c.industry?.toLowerCase().includes(needle) ||
         (digits.length >= 3 && c.phone?.replace(/\D/g, "").includes(digits)) ||
         Object.values(c.custom).some((v) => typeof v === "string" && v.toLowerCase().includes(needle))
       );
     });
-  }, [clients, q, status, filterCol, statusOverride]);
+  }, [clients, q, status, industry, filterCol, statusOverride]);
 
   const exportCsv = () => {
-    const head = ["Contact", "Email", "Phone", "Company", "Status", ...columns.map((c) => c.label), "Added"];
-    const lines = shown.map((c) => [c.name, c.email, c.phone, c.company, STATUS_LABEL[c.status], ...columns.map((col) => c.custom[col.id]), c.created_at.slice(0, 10)].map(csvEscape).join(","));
+    const head = ["Contact", "Email", "Phone", "Company", "Industry", "Status", ...columns.map((c) => c.label), "Added"];
+    const lines = shown.map((c) => [c.name, c.email, c.phone, c.company, c.industry, STATUS_LABEL[c.status], ...columns.map((col) => c.custom[col.id]), c.created_at.slice(0, 10)].map(csvEscape).join(","));
     const blob = new Blob([[head.map(csvEscape).join(","), ...lines].join("\r\n")], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -85,8 +94,24 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="relative w-full max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-faint" />
-            <input aria-label="Search clients" className={cn(inputClass, "pl-9")} placeholder="Search name, email, phone, company" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input aria-label="Search clients" className={cn(inputClass, "pl-9")} placeholder="Search name, email, phone, company, industry" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
+          {industries.length > 0 && (
+            <select
+              aria-label="Filter by industry"
+              className={cn(inputClass, "w-auto py-2 [&>option]:bg-[#26282a]", industry === "all" && "text-fg-faint")}
+              value={industry}
+              onChange={(e) => setIndustry(e.target.value)}
+            >
+              <option value="all">All industries</option>
+              {industries.map(([name, n]) => (
+                <option key={name} value={name}>
+                  {name} ({n})
+                </option>
+              ))}
+              <option value="__none">No industry</option>
+            </select>
+          )}
           {selectCols.length > 0 && (
             <select
               aria-label="Filter by column"
@@ -214,6 +239,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
                   <th className="px-3 py-2.5 font-normal">Email</th>
                   <th className="px-3 py-2.5 font-normal">Phone</th>
                   <th className="px-3 py-2.5 font-normal">Company</th>
+                  <th className="px-3 py-2.5 font-normal">Industry</th>
                   <th className="px-3 py-2.5 font-normal">Status</th>
                   {columns.map((c, i) => (
                     <th key={c.id} className="group min-w-[140px] px-3 py-2.5 font-normal">
@@ -277,6 +303,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
                       <td className="max-w-[220px] truncate px-3 py-1.5 text-fg-muted">{c.email ?? <span className="text-fg-faint">—</span>}</td>
                       <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[12px] text-fg-muted">{c.phone ?? <span className="text-fg-faint">—</span>}</td>
                       <td className="max-w-[180px] truncate px-3 py-1.5 text-fg-muted">{c.company ?? <span className="text-fg-faint">—</span>}</td>
+                      <td className="max-w-[160px] truncate px-3 py-1.5 text-fg-muted">{c.industry ?? <span className="text-fg-faint">—</span>}</td>
                       <td className="px-3 py-1.5">
                         <select
                           aria-label={`Status of ${clientLabel(c)}`}

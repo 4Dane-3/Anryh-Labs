@@ -47,6 +47,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
             <h1 className="truncate text-2xl font-semibold tracking-tight">{label}</h1>
             <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-fg-muted">
               {client.name && client.company && <span>{client.company}</span>}
+              {client.industry && <span className="rounded-full border border-line px-2 py-0.5 text-[12px]">{client.industry}</span>}
               {!client.name && <span className="text-fg-faint">No contact yet</span>}
               {client.email && (
                 <a href={`mailto:${client.email}`} className="inline-flex items-center gap-1 hover:text-fg">
