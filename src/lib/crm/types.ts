@@ -31,6 +31,7 @@ export type CrmClient = {
   email: string | null;
   phone: string | null;
   company: string | null;
+  industry?: string | null; // Roofing, Hair transplant clinic… (migration 20261222000000)
   status: ClientStatus;
   custom: Record<string, CustomValue>; // keyed by CrmColumn.id
   source: "manual" | "csv";
@@ -150,6 +151,26 @@ export const DEFAULT_SETTINGS: CrmSettings = {
 };
 
 /** The fields a CSV column can map to: a built-in field, an existing custom column, or skip. */
-export type ImportRow = { name?: string; email?: string; phone?: string; company?: string; status?: string; note?: string; custom?: Record<string, CustomValue> };
+export type ImportRow = { name?: string; email?: string; phone?: string; company?: string; industry?: string; status?: string; note?: string; custom?: Record<string, CustomValue> };
+
+/** The industries offered in the client form; any other text is kept as typed. */
+export const INDUSTRIES = ["Roofing", "Hair transplant clinic", "Insurance", "Med spa", "Dental", "Home services", "Other"] as const;
+
+/**
+ * Tidies an industry from the form or a CSV so the same trade groups together: "roofer", "Roofing contractor"
+ * → "Roofing"; "hair restoration", "FUE clinic" → "Hair transplant clinic". Anything else keeps its wording.
+ */
+export function normalizeIndustry(raw: string | null | undefined): string | null {
+  const s = (raw ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!s) return null;
+  const h = s.toLowerCase();
+  if (/roof/.test(h)) return "Roofing";
+  if (/(hair|fue|fut|transplant|follicul)/.test(h)) return "Hair transplant clinic";
+  if (/insur/.test(h)) return "Insurance";
+  if (/(med ?spa|medical spa|aesthetic)/.test(h)) return "Med spa";
+  if (/(dental|dentist|orthodont)/.test(h)) return "Dental";
+  const known = INDUSTRIES.find((i) => i.toLowerCase() === h);
+  return known ?? s;
+}
 
 export type Result<T = undefined> = ({ ok: true; message?: string } & (T extends undefined ? object : { data: T })) | { ok: false; error: string };

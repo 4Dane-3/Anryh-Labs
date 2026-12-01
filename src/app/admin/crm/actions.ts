@@ -26,6 +26,7 @@ import {
   type CustomValue,
   type ImportRow,
   type OptionColor,
+  normalizeIndustry,
 } from "@/lib/crm/types";
 
 type Result<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string };
@@ -53,6 +54,9 @@ async function stopFollowUps(clientId: string, reason: string, keepMonthly = fal
   await q;
 }
 
+/** The industry column isn't there yet (migration 20261222000000 not applied). */
+const noIndustryColumn = (e: { code?: string; message?: string } | null) => !!e && (e.code === "PGRST204" || e.code === "42703") && /industry/.test(e.message ?? "");
+
 function dupeError(e: { code?: string; message?: string }) {
   if (e.code !== "23505") return null;
   return /phone/.test(e.message ?? "") ? "A client with that phone number already exists." : "A client with that email already exists.";
@@ -60,7 +64,7 @@ function dupeError(e: { code?: string; message?: string }) {
 
 // ---------- Clients ----------
 
-export async function saveClient(input: { id?: string; name?: string; email?: string; phone?: string; company?: string; status?: string }): Promise<Result<{ id: string }>> {
+export async function saveClient(input: { id?: string; name?: string; email?: string; phone?: string; company?: string; industry?: string; status?: string }): Promise<Result<{ id: string }>> {
   if (!(await staff())) return { ok: false, error: "Staff only." };
   const name = clean(input.name);
   const company = clean(input.company);
@@ -70,10 +74,15 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
   const phone = clean(input.phone, 40);
   if (phone && phoneDigits(phone).length < 7) return { ok: false, error: "That phone number looks too short." };
   const status = (CLIENT_STATUSES as readonly string[]).includes(input.status ?? "") ? (input.status as ClientStatus) : "lead";
-  const row = { name, email, phone, company, status, updated_at: new Date().toISOString() };
-  const q = input.id ? supabaseAdmin.from("crm_clients").update(row).eq("id", input.id) : supabaseAdmin.from("crm_clients").insert(row);
-  const { data, error } = await q.select("id").single();
-  if (error) return { ok: false, error: dupeError(error) ?? "Couldn't save that client." };
+  const industry = normalizeIndustry(input.industry);
+  const write = (row: Record<string, unknown>) => (input.id ? supabaseAdmin.from("crm_clients").update(row).eq("id", input.id) : supabaseAdmin.from("crm_clients").insert(row)).select("id").single();
+  const row = { name, email, phone, company, industry, status, updated_at: new Date().toISOString() };
+  let { data, error } = await write(row);
+  if (noIndustryColumn(error)) {
+    if (industry) return { ok: false, error: "Apply the CRM industry migration (20261222000000_crm_industry.sql) first." };
+    ({ data, error } = await write({ name, email, phone, company, status, updated_at: row.updated_at }));
+  }
+  if (error || !data) return { ok: false, error: (error && dupeError(error)) ?? "Couldn't save that client." };
   refresh(data.id);
   return { ok: true, id: data.id };
 }
@@ -198,13 +207,18 @@ export async function importClients(rows: ImportRow[]): Promise<Result<{ importe
     }
     const status = (CLIENT_STATUSES as readonly string[]).find((s) => s === r.status?.trim().toLowerCase()) ?? "lead";
     const note = [clean(r.note, 10000), ...kept].filter(Boolean).join("\n\n") || null;
-    insert.push({ row: { name, email, phone, company, status, custom, source: "csv" }, note });
+    const industry = normalizeIndustry(r.industry);
+    insert.push({ row: { name, email, phone, company, ...(industry ? { industry } : {}), status, custom, source: "csv" }, note });
   }
 
   let imported = 0;
   for (let i = 0; i < insert.length; i += 500) {
     const batch = insert.slice(i, i + 500);
     const { data, error } = await supabaseAdmin.from("crm_clients").insert(batch.map((b) => b.row)).select("id");
+    if (noIndustryColumn(error)) {
+      refresh();
+      return { ok: false, error: `Stopped after ${imported} rows: apply the CRM industry migration (20261222000000_crm_industry.sql) to import an Industry column.` };
+    }
     let ids: (string | null)[] = (data ?? []).map((d) => d.id);
     if (error) {
       // Someone was added meanwhile: fall back to one at a time so the rest still go in

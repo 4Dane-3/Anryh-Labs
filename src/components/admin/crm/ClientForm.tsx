@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveClient } from "@/app/admin/crm/actions";
-import { CLIENT_STATUSES, clientLabel, STATUS_LABEL, type CrmClient } from "@/lib/crm/types";
+import { CLIENT_STATUSES, clientLabel, INDUSTRIES, STATUS_LABEL, type CrmClient } from "@/lib/crm/types";
 import { Button, inputClass, Label } from "@/components/dashboard/ui";
 import { Modal } from "@/components/admin/crm/shared";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ export function ClientForm({ open, onClose, client }: { open: boolean; onClose: 
 
 function Form({ client, onClose }: { client: CrmClient | null; onClose: () => void }) {
   const router = useRouter();
-  const [f, setF] = useState({ name: client?.name ?? "", email: client?.email ?? "", phone: client?.phone ?? "", company: client?.company ?? "", status: client?.status ?? "lead" });
+  const [f, setF] = useState({ name: client?.name ?? "", email: client?.email ?? "", phone: client?.phone ?? "", company: client?.company ?? "", industry: client?.industry ?? "", status: client?.status ?? "lead" });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -54,6 +54,15 @@ function Form({ client, onClose }: { client: CrmClient | null; onClose: () => vo
         <div>
           <Label htmlFor="c-phone">Phone</Label>
           <input id="c-phone" type="tel" className={inputClass} value={f.phone} onChange={set("phone")} />
+        </div>
+        <div>
+          <Label htmlFor="c-industry">Industry</Label>
+          <input id="c-industry" list="c-industries" className={inputClass} placeholder="Roofing, Hair transplant clinic…" value={f.industry} onChange={set("industry")} />
+          <datalist id="c-industries">
+            {INDUSTRIES.map((i) => (
+              <option key={i} value={i} />
+            ))}
+          </datalist>
         </div>
         <div>
           <Label htmlFor="c-status">Status</Label>

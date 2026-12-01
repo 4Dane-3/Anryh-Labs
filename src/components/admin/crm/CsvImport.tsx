@@ -2,9 +2,9 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { FileUp } from "lucide-react";
+import { Download, FileUp } from "lucide-react";
 import { importClients, saveColumn } from "@/app/admin/crm/actions";
-import { guessField, parseCsv } from "@/lib/crm/csv";
+import { CALL_LIST_EXAMPLE, CALL_LIST_HEADERS, guessField, parseCsv } from "@/lib/crm/csv";
 import type { CrmColumn, CustomValue, ImportRow, OptionColor } from "@/lib/crm/types";
 import { Button, inputClass } from "@/components/dashboard/ui";
 import { Modal } from "@/components/admin/crm/shared";
@@ -17,6 +17,7 @@ const BUILT_IN = [
   ["last", "Contact: last name"],
   ["email", "Email"],
   ["phone", "Phone"],
+  ["industry", "Industry"],
   ["status", "Status (lead, contacted, meeting, client, lost)"],
   ["note", "Note (added to the notes thread)"],
 ] as const;
@@ -102,7 +103,7 @@ function Importer({ columns, onClose }: { columns: CrmColumn[]; onClose: () => v
         finalMap.forEach((t, i) => {
           if (t.startsWith("col:") && (r[i] ?? "").trim()) custom[t.slice(4)] = r[i].trim();
         });
-        return { name: get("name") || [get("first"), get("last")].filter(Boolean).join(" "), email: get("email"), phone: get("phone"), company: get("company"), status: get("status"), note: get("note"), custom };
+        return { name: get("name") || [get("first"), get("last")].filter(Boolean).join(" "), email: get("email"), phone: get("phone"), company: get("company"), industry: get("industry"), status: get("status"), note: get("note"), custom };
       });
       const total = { imported: 0, duplicates: 0, invalid: 0, cleaned: 0 };
       for (let i = 0; i < out.length; i += CHUNK) {
@@ -167,6 +168,12 @@ function Importer({ columns, onClose }: { columns: CrmColumn[]; onClose: () => v
             }}
           />
         </label>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-fg-muted">
+          <span>Columns named {CALL_LIST_HEADERS.slice(0, 5).join(", ")} or Status match by themselves.</span>
+          <button type="button" onClick={downloadTemplate} className="inline-flex items-center gap-1 text-brand hover:underline">
+            <Download className="size-3.5" /> Download template
+          </button>
+        </div>
         {error && <p className="text-[13px] text-bad">{error}</p>}
       </div>
     );
@@ -239,6 +246,17 @@ function Importer({ columns, onClose }: { columns: CrmColumn[]; onClose: () => v
       </div>
     </div>
   );
+}
+
+/** A CSV with the call list headers and one example row, to fill in or hand to an AI with the prompt. */
+function downloadTemplate() {
+  const esc = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const text = [CALL_LIST_HEADERS as readonly string[], ...CALL_LIST_EXAMPLE].map((r) => r.map(esc).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  a.download = "call-list-template.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 function Count({ label, value, tone }: { label: string; value: number; tone?: "good" | "bad" }) {
