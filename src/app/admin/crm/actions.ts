@@ -28,6 +28,7 @@ import {
   type OptionColor,
   normalizeIndustry,
 } from "@/lib/crm/types";
+import { callbackSetText, tellStaff } from "@/lib/crm/slack";
 
 type Result<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string };
 
@@ -76,11 +77,16 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
   const status = (CLIENT_STATUSES as readonly string[]).includes(input.status ?? "") ? (input.status as ClientStatus) : "lead";
   const industry = normalizeIndustry(input.industry);
   const write = (row: Record<string, unknown>) => (input.id ? supabaseAdmin.from("crm_clients").update(row).eq("id", input.id) : supabaseAdmin.from("crm_clients").insert(row)).select("id").single();
-  const row = { name, email, phone, company, industry, status, updated_at: new Date().toISOString() };
+  // Callback needs a time, which setCallback sets right after; any other status ends a planned callback
+  const row = { name, email, phone, company, industry, status, ...(status === "callback" ? {} : callbackCleared()), updated_at: new Date().toISOString() };
   let { data, error } = await write(row);
+  if (noCallbackColumns(error)) {
+    if (status === "callback") return { ok: false, error: "Apply the callbacks migration (20261223000000_crm_callbacks.sql) first." };
+    ({ data, error } = await write(withoutCallback(row)));
+  }
   if (noIndustryColumn(error)) {
     if (industry) return { ok: false, error: "Apply the CRM industry migration (20261222000000_crm_industry.sql) first." };
-    ({ data, error } = await write({ name, email, phone, company, status, updated_at: row.updated_at }));
+    ({ data, error } = await write(withoutCallback({ ...row, industry: undefined })));
   }
   if (error || !data) return { ok: false, error: (error && dupeError(error)) ?? "Couldn't save that client." };
   refresh(data.id);
@@ -125,7 +131,10 @@ export async function setClientField(clientId: string, field: string, value: unk
   if (!(await staff())) return { ok: false, error: "Staff only." };
   if (field === "status") {
     if (!(CLIENT_STATUSES as readonly string[]).includes(String(value))) return { ok: false, error: "Unknown status." };
-    const { error } = await supabaseAdmin.from("crm_clients").update({ status: value, updated_at: new Date().toISOString() }).eq("id", clientId);
+    if (value === "callback") return { ok: false, error: "Pick a time for the callback." };
+    const row = { status: value, ...callbackCleared(), updated_at: new Date().toISOString() };
+    let { error } = await supabaseAdmin.from("crm_clients").update(row).eq("id", clientId);
+    if (noCallbackColumns(error)) ({ error } = await supabaseAdmin.from("crm_clients").update(withoutCallback(row)).eq("id", clientId));
     if (error) return { ok: false, error: "Couldn't save that." };
     // A client stops every sequence; lost stops all but the monthly retainer (that's who it's for)
     if (value === "client") await stopFollowUps(clientId, "They're a client now");
@@ -147,6 +156,45 @@ export async function setClientField(clientId: string, field: string, value: unk
   if (error) return { ok: false, error: "Couldn't save that." };
   refresh(clientId);
   return { ok: true };
+}
+
+/** Ends a planned callback. */
+const callbackCleared = () => ({ callback_at: null, callback_reminded_at: null });
+/** The callback columns aren't there yet (migration 20261223000000 not applied). */
+const noCallbackColumns = (e: { code?: string; message?: string } | null) => !!e && (e.code === "PGRST204" || e.code === "42703") && /callback/.test(e.message ?? "");
+/** The row without the callback fields, to retry a write before the callbacks migration. */
+const withoutCallback = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith("callback_")));
+
+/**
+ * Marks a client "Callback" at a time (yyyy-MM-ddTHH:mm in the staff timezone): it shows on the calendar,
+ * staff get a Slack ping now, and another an hour before (the crm-reminders cron).
+ */
+export async function setCallback(clientId: string, local: string, note?: string): Promise<Result<{ at: string }>> {
+  const who = await staff();
+  if (!who) return { ok: false, error: "Staff only." };
+  if (!isUuid(clientId)) return { ok: false, error: "That client is gone." };
+  const settings = await getSettings();
+  const at = DateTime.fromISO(String(local ?? ""), { zone: settings.timezone });
+  if (!at.isValid) return { ok: false, error: "Pick a date and time." };
+  if (at.toMillis() < Date.now() - 5 * 60_000) return { ok: false, error: "That time has already passed." };
+  if (at.toMillis() > Date.now() + 366 * 86_400_000) return { ok: false, error: "Pick a time within the next year." };
+  const iso = at.toUTC().toISO()!;
+  const { data: before } = await supabaseAdmin.from("crm_clients").select("callback_at").eq("id", clientId).maybeSingle();
+  const { data, error } = await supabaseAdmin
+    .from("crm_clients")
+    .update({ status: "callback", callback_at: iso, callback_reminded_at: null, updated_at: new Date().toISOString() })
+    .eq("id", clientId)
+    .select("id, name, company, phone")
+    .maybeSingle();
+  if (noCallbackColumns(error) || error?.code === "23514") return { ok: false, error: "Apply the callbacks migration (20261223000000_crm_callbacks.sql) first." };
+  if (error) return { ok: false, error: "Couldn't save the callback." };
+  if (!data) return { ok: false, error: "That client is gone." };
+  const text = clean(note, 2000);
+  await supabaseAdmin.from("crm_notes").insert({ client_id: clientId, body: `Callback set for ${at.toFormat("ccc, LLL d 'at' h:mm a")}${text ? `: ${text}` : "."}`, author: who });
+  const moved = !!before?.callback_at && before.callback_at !== iso;
+  await tellStaff(callbackSetText(data, iso, settings.timezone, moved)).catch((e) => console.error("crm callback slack failed", e));
+  refresh(clientId);
+  return { ok: true, at: iso };
 }
 
 /**

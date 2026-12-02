@@ -3,20 +3,26 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveClient } from "@/app/admin/crm/actions";
+import { CallbackForm } from "@/components/admin/crm/CallbackForm";
 import { CLIENT_STATUSES, clientLabel, INDUSTRIES, STATUS_LABEL, type CrmClient } from "@/lib/crm/types";
 import { Button, inputClass, Label } from "@/components/dashboard/ui";
 import { Modal } from "@/components/admin/crm/shared";
 import { cn } from "@/lib/utils";
 
-export function ClientForm({ open, onClose, client }: { open: boolean; onClose: () => void; client?: CrmClient | null }) {
+export function ClientForm({ open, onClose, client, timezone }: { open: boolean; onClose: () => void; client?: CrmClient | null; timezone: string }) {
+  // Saving with status Callback asks for the time next
+  const [callbackFor, setCallbackFor] = useState<{ id: string; name: string | null; company: string | null; callback_at?: string | null } | null>(null);
   return (
-    <Modal open={open} onClose={onClose} title={client ? `Edit ${clientLabel(client)}` : "Add a client"}>
-      {open && <Form client={client ?? null} onClose={onClose} />}
-    </Modal>
+    <>
+      <Modal open={open} onClose={onClose} title={client ? `Edit ${clientLabel(client)}` : "Add a client"}>
+        {open && <Form client={client ?? null} onClose={onClose} onCallback={setCallbackFor} />}
+      </Modal>
+      <CallbackForm client={callbackFor} timezone={timezone} onClose={() => setCallbackFor(null)} />
+    </>
   );
 }
 
-function Form({ client, onClose }: { client: CrmClient | null; onClose: () => void }) {
+function Form({ client, onClose, onCallback }: { client: CrmClient | null; onClose: () => void; onCallback: (c: { id: string; name: string | null; company: string | null; callback_at?: string | null }) => void }) {
   const router = useRouter();
   const [f, setF] = useState({ name: client?.name ?? "", email: client?.email ?? "", phone: client?.phone ?? "", company: client?.company ?? "", industry: client?.industry ?? "", status: client?.status ?? "lead" });
   const [error, setError] = useState<string | null>(null);
@@ -30,10 +36,13 @@ function Form({ client, onClose }: { client: CrmClient | null; onClose: () => vo
         e.preventDefault();
         start(async () => {
           setError(null);
-          const r = await saveClient({ id: client?.id, ...f });
+          // A callback keeps the client's current status until its time is saved
+          const wantsCallback = f.status === "callback" && !(client?.status === "callback" && client.callback_at);
+          const r = await saveClient({ id: client?.id, ...f, status: wantsCallback ? (client?.status ?? "lead") : f.status });
           if (!r.ok) return setError(r.error);
           onClose();
-          if (!client) router.push(`/admin/clients/${r.id}`);
+          if (wantsCallback) onCallback({ id: r.id, name: f.name || null, company: f.company || null, callback_at: client?.callback_at });
+          else if (!client) router.push(`/admin/clients/${r.id}`);
           else router.refresh();
         });
       }}

@@ -4,12 +4,14 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { ArrowLeft, CalendarPlus, Mail, Pencil, Phone, Trash2, Video } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Link2, Mail, Pencil, Phone, Send, Trash2, Video } from "lucide-react";
 import { addNote, deleteClient, deleteNote, setClientField } from "@/app/admin/crm/actions";
 import { CLIENT_STATUSES, clientLabel, meetingPhase, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings, type CrmTask } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { CustomCell } from "@/components/admin/crm/CustomCell";
 import { ClientForm } from "@/components/admin/crm/ClientForm";
+import { CallbackForm } from "@/components/admin/crm/CallbackForm";
+import { SendInfoEmailForm, type InfoEmailCopy } from "@/components/admin/crm/InfoEmail";
 import { ColumnEditor } from "@/components/admin/crm/ColumnEditor";
 import { MeetingForm } from "@/components/admin/crm/MeetingForm";
 import { OutcomeDialog } from "@/components/admin/crm/OutcomeDialog";
@@ -21,9 +23,9 @@ import { cn } from "@/lib/utils";
 
 const TONE_TEXT = { neutral: "text-fg", accent: "text-brand", good: "text-good", bad: "text-bad" } as const;
 
-export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopy & { ready: boolean } }) {
+export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopy & { ready: boolean }; infoCopy: InfoEmailCopy }) {
   const router = useRouter();
-  const [modal, setModal] = useState<null | "edit" | "meeting" | "column">(null);
+  const [modal, setModal] = useState<null | "edit" | "meeting" | "column" | "callback" | "info">(null);
   const [openMeeting, setOpenMeeting] = useState<CrmMeeting | null>(null);
   const [status, setStatus] = useState<ClientStatus>(client.status);
   const [pending, start] = useTransition();
@@ -48,6 +50,11 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
             <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-fg-muted">
               {client.name && client.company && <span>{client.company}</span>}
               {client.industry && <span className="rounded-full border border-line px-2 py-0.5 text-[12px]">{client.industry}</span>}
+              {status === "callback" && client.callback_at && (
+                <button onClick={() => setModal("callback")} className="rounded-full bg-brand/15 px-2 py-0.5 text-[12px] font-medium text-brand hover:bg-brand/25">
+                  Call back {fmt(client.callback_at, settings.timezone).toFormat("ccc LLL d, h:mm a")}
+                </button>
+              )}
               {!client.name && <span className="text-fg-faint">No contact yet</span>}
               {client.email && (
                 <a href={`mailto:${client.email}`} className="inline-flex items-center gap-1 hover:text-fg">
@@ -86,6 +93,19 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
             >
               <Trash2 /> Delete
             </Button>
+            {client.email_token && (
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Copy their booking page link"
+                onClick={() => navigator.clipboard?.writeText(`${appUrl}/book/${client.email_token}`).then(() => alert("Booking link copied."))}
+              >
+                <Link2 /> Booking link
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={() => setModal("info")}>
+              <Send /> Send info email
+            </Button>
             <Button size="sm" variant="primary" onClick={() => setModal("meeting")}>
               <CalendarPlus /> Schedule meeting
             </Button>
@@ -106,6 +126,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                     value={status}
                     onChange={(e) => {
                       const v = e.target.value as ClientStatus;
+                      if (v === "callback") return setModal("callback");
                       setStatus(v);
                       start(async () => {
                         const r = await setClientField(client.id, "status", v);
@@ -122,6 +143,19 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                   </select>
                 </dd>
               </div>
+              {status === "callback" && (
+                <div className="grid grid-cols-[130px_1fr] items-center gap-3 px-5 py-2">
+                  <dt className="text-fg-muted">Call back</dt>
+                  <dd className="flex items-center justify-between gap-2">
+                    <span className={cn("font-mono text-[12px]", client.callback_at && Date.parse(client.callback_at) < now ? "text-bad" : "text-fg")}>
+                      {client.callback_at ? fmt(client.callback_at, settings.timezone).toFormat("ccc, LLL d 'at' h:mm a") : "No time set"}
+                    </span>
+                    <button onClick={() => setModal("callback")} className="text-[12px] text-fg-muted hover:text-fg">
+                      Change
+                    </button>
+                  </dd>
+                </div>
+              )}
               {columns.map((col) => (
                 <div key={col.id} className="grid grid-cols-[130px_1fr] items-center gap-3 px-5 py-2">
                   <dt className="truncate text-fg-muted">{col.label}</dt>
@@ -182,7 +216,9 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
       </div>
 
       {outcomeFor && <OutcomeDialog open meetingId={outcomeFor.id} label={clientLabel(client)} onClose={() => setOutcomeFor(null)} />}
-      <ClientForm open={modal === "edit"} onClose={() => setModal(null)} client={client} />
+      <ClientForm open={modal === "edit"} onClose={() => setModal(null)} client={client} timezone={settings.timezone} />
+      <SendInfoEmailForm open={modal === "info"} onClose={() => setModal(null)} client={client} copy={infoCopy} />
+      <CallbackForm client={modal === "callback" ? client : null} timezone={settings.timezone} onClose={() => setModal(null)} onSaved={() => setStatus("callback")} />
       <ColumnEditor open={modal === "column"} onClose={() => { setModal(null); router.refresh(); }} />
       <MeetingForm open={modal === "meeting" || !!openMeeting} onClose={() => { setModal(null); setOpenMeeting(null); }} settings={settings} zoom={zoom} client={opt} meeting={openMeeting} appUrl={appUrl} />
     </div>

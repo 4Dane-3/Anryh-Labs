@@ -7,7 +7,7 @@ import { Badge } from "@/components/dashboard/ui";
 import { meetingPhase, STATUS_LABEL, type ClientStatus, type CrmColumn, type CustomValue, type MeetingOutcome, type MeetingPhase, type MeetingStatus, type OptionColor } from "@/lib/crm/types";
 import { cn } from "@/lib/utils";
 
-export const STATUS_TONE: Record<ClientStatus, OptionColor> = { lead: "neutral", contacted: "neutral", meeting: "accent", client: "good", lost: "bad" };
+export const STATUS_TONE: Record<ClientStatus, OptionColor> = { lead: "neutral", contacted: "neutral", callback: "accent", meeting: "accent", client: "good", lost: "bad" };
 
 export function StatusBadge({ status }: { status: ClientStatus }) {
   return <Badge tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>;

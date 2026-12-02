@@ -39,7 +39,7 @@ export function inviteEmail(input: InviteInput) {
   const startTime = DateTime.fromISO(m.starts_at).setZone(m.timezone).toFormat("h:mm a");
   const when = `${m.title} · ${w.short}`;
   const subject = {
-    invite: `${when} · please confirm`,
+    invite: confirmed ? `Booked: ${when}` : `${when} · please confirm`,
     update: `Updated: ${when}`,
     reminder: `Reminder: ${when}`,
     nudge: `Did this reach you? ${when}`,
@@ -49,7 +49,7 @@ export function inviteEmail(input: InviteInput) {
   }[kind];
 
   const heading = {
-    invite: "You're invited.",
+    invite: confirmed ? "You're booked." : "You're invited.",
     update: "Your meeting has changed.",
     reminder: confirmed ? "See you soon." : "Can you still make it?",
     nudge: "Just checking this reached you.",
@@ -59,7 +59,7 @@ export function inviteEmail(input: InviteInput) {
   }[kind];
 
   const lead = {
-    invite: `Hi ${first}, ${input.from} would like to meet with you. Press confirm to lock in the time.`,
+    invite: confirmed ? `Hi ${first}, thanks for booking a time with ${input.from}. You're all set; the calendar invite is attached.` : `Hi ${first}, ${input.from} would like to meet with you. Press confirm to lock in the time.`,
     update: `Hi ${first}, ${input.from} would like to meet with you. Press confirm to lock in the time.`,
     reminder: confirmed
       ? `Hi ${first}, a reminder about your meeting with ${input.from}.`

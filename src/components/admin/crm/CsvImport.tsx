@@ -18,7 +18,7 @@ const BUILT_IN = [
   ["email", "Email"],
   ["phone", "Phone"],
   ["industry", "Industry"],
-  ["status", "Status (lead, contacted, meeting, client, lost)"],
+  ["status", "Status (lead, contacted, callback, meeting, client, lost)"],
   ["note", "Note (added to the notes thread)"],
 ] as const;
 
@@ -66,8 +66,11 @@ function Importer({ columns, onClose }: { columns: CrmColumn[]; onClose: () => v
       parsed[0].map((h) => {
         // Row numbers ("#") are left out; anything not recognised becomes a new column by default
         if (SKIP_HEADER.test(h.trim())) return "";
-        const col = columns.find((c) => c.label.toLowerCase() === h.trim().toLowerCase() || c.label.toLowerCase() === columnName(h, 0).toLowerCase());
-        const t: Target = col ? `col:${col.id}` : (guessField(h) ?? "new");
+        // Built-in fields (Company, Contact, Phone, Industry…) come first, then a column of yours with the
+        // same name ("City" also matches an old "City (if listed)"), then a new column
+        const name = columnName(h, 0).toLowerCase();
+        const col = columns.find((c) => c.label.trim().toLowerCase() === h.trim().toLowerCase()) ?? columns.find((c) => columnName(c.label, 0).toLowerCase() === name);
+        const t: Target = guessField(h) ?? (col ? `col:${col.id}` : "new");
         if (!t) return "";
         if (t === "new") return t;
         if (used.has(t)) return "";
@@ -87,8 +90,12 @@ function Importer({ columns, onClose }: { columns: CrmColumn[]; onClose: () => v
       const finalMap = [...map];
       for (let i = 0; i < finalMap.length; i++) {
         if (finalMap[i] !== "new") continue;
-        const values = [...new Set(body.map((r) => (r[i] ?? "").trim()).filter(Boolean))];
-        const asSelect = values.length > 0 && values.length <= 8 && body.length >= values.length * 2;
+        const filled = body.map((r) => (r[i] ?? "").trim()).filter(Boolean);
+        const values = [...new Set(filled)];
+        // A choice column only for a short set of labels that nearly every row has ("Said yes / Said maybe"),
+        // never for websites, places or anything mostly blank
+        const freeText = /(web|site|url|link|city|town|address|street|zip|postal|state|area|region|county|email|phone)/i.test(headers[i]) || values.some((v) => v.length > 40 || /\.[a-z]{2,}(\/|$)/i.test(v));
+        const asSelect = !freeText && values.length > 0 && values.length <= 8 && filled.length >= body.length * 0.8 && body.length >= values.length * 2;
         const colors: OptionColor[] = ["neutral", "accent", "good", "bad"];
         const r = await saveColumn({ label: columnName(headers[i], i), type: asSelect ? "select" : "text", options: asSelect ? values.map((v, k) => ({ value: v, color: colors[k % 4] })) : [] });
         if (!r.ok) return setError(`Couldn't add the “${headers[i]}” column: ${r.error}`);

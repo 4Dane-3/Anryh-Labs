@@ -3,8 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { DateTime } from "luxon";
-import { CalendarPlus, ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
-import { clientLabel, meetingPhase, type CalendarMeeting, type CrmSettings, type MeetingPhase } from "@/lib/crm/types";
+import { CalendarPlus, ChevronLeft, ChevronRight, PhoneCall, Settings2 } from "lucide-react";
+import { clientLabel, meetingPhase, type CalendarCallback, type CalendarMeeting, type CrmSettings, type MeetingPhase } from "@/lib/crm/types";
 import { Button, Panel } from "@/components/dashboard/ui";
 import { MeetingForm, type ClientOption } from "@/components/admin/crm/MeetingForm";
 import { PHASE_LABEL, PHASE_TONE, TONE_DOT } from "@/components/admin/crm/shared";
@@ -24,7 +24,7 @@ type Shown = CalendarMeeting & { phase: MeetingPhase };
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 7); // 7am–9pm
 const HOUR_PX = 48;
 
-export function CalendarView({ view, anchor, meetings, clients, settings, zoom, appUrl }: { view: "month" | "week"; anchor: string; meetings: CalendarMeeting[]; clients: ClientOption[]; settings: CrmSettings; zoom: boolean; appUrl: string }) {
+export function CalendarView({ view, anchor, meetings, callbacks = [], clients, settings, zoom, appUrl }: { view: "month" | "week"; anchor: string; meetings: CalendarMeeting[]; callbacks?: CalendarCallback[]; clients: ClientOption[]; settings: CrmSettings; zoom: boolean; appUrl: string }) {
   const tz = settings.timezone;
   const a = DateTime.fromISO(anchor, { zone: tz });
   const today = DateTime.now().setZone(tz).startOf("day");
@@ -41,6 +41,11 @@ export function CalendarView({ view, anchor, meetings, clients, settings, zoom, 
   for (const m of shown) {
     const k = DateTime.fromISO(m.starts_at).setZone(tz).toISODate()!;
     byDay.set(k, [...(byDay.get(k) ?? []), m]);
+  }
+  const callsByDay = new Map<string, CalendarCallback[]>();
+  for (const c of callbacks) {
+    const k = DateTime.fromISO(c.callback_at).setZone(tz).toISODate()!;
+    callsByDay.set(k, [...(callsByDay.get(k) ?? []), c]);
   }
   const counts = shown.reduce<Record<string, number>>((acc, m) => ({ ...acc, [m.phase]: (acc[m.phase] ?? 0) + 1 }), {});
 
@@ -84,13 +89,16 @@ export function CalendarView({ view, anchor, meetings, clients, settings, zoom, 
               <span className={cn("size-2 rounded-full", TONE_DOT[PHASE_TONE[s]])} /> {PHASE_LABEL[s]} {counts[s] ?? 0}
             </span>
           ))}
+        <span className="flex items-center gap-1.5">
+          <PhoneCall className="size-3 text-brand" /> Callback {callbacks.length}
+        </span>
         <span className="ml-auto">times in {tz.replace(/_/g, " ")}</span>
       </div>
 
       {view === "month" ? (
-        <MonthGrid anchor={a} today={today} byDay={byDay} tz={tz} onOpen={setOpen} onNew={(d) => setNewAt(d.set({ hour: 10 }).toISO())} />
+        <MonthGrid anchor={a} today={today} byDay={byDay} callsByDay={callsByDay} now={now} tz={tz} onOpen={setOpen} onNew={(d) => setNewAt(d.set({ hour: 10 }).toISO())} />
       ) : (
-        <WeekGrid anchor={a} today={today} byDay={byDay} tz={tz} onOpen={setOpen} onNew={(d) => setNewAt(d.toISO())} />
+        <WeekGrid anchor={a} today={today} byDay={byDay} callsByDay={callsByDay} now={now} tz={tz} onOpen={setOpen} onNew={(d) => setNewAt(d.toISO())} />
       )}
 
       <MeetingForm open={!!open || !!newAt} onClose={() => { setOpen(null); setNewAt(null); }} settings={settings} zoom={zoom} clients={clients} meeting={open} client={open ? open.client : undefined} defaultStart={newAt ?? undefined} appUrl={appUrl} />
@@ -119,7 +127,26 @@ function Chip({ m, tz, onOpen }: { m: Shown; tz: string; onOpen: (m: CalendarMee
   );
 }
 
-function MonthGrid({ anchor, today, byDay, tz, onOpen, onNew }: { anchor: DateTime; today: DateTime; byDay: Map<string, Shown[]>; tz: string; onOpen: (m: CalendarMeeting) => void; onNew: (d: DateTime) => void }) {
+/** A client to call back: opens their page. Past ones that are still "Callback" show in red. */
+function CallChip({ c, tz, now }: { c: CalendarCallback; tz: string; now: number }) {
+  const s = DateTime.fromISO(c.callback_at).setZone(tz);
+  const late = Date.parse(c.callback_at) < now;
+  const label = c.company?.trim() || clientLabel(c);
+  return (
+    <Link
+      href={`/admin/clients/${c.id}`}
+      onClick={(e) => e.stopPropagation()}
+      title={`Call back ${label}${c.name && c.company ? ` (${c.name})` : ""}${c.phone ? ` · ${c.phone}` : ""}`}
+      className={cn("flex w-full items-center gap-1 truncate rounded border border-dashed px-1.5 py-0.5 text-left text-[11px] hover:brightness-125", late ? "border-bad/40 bg-bad/10 text-fg" : "border-brand/40 bg-brand/5 text-fg")}
+    >
+      <PhoneCall className={cn("size-3 shrink-0", late ? "text-bad" : "text-brand")} />
+      <span className="font-mono text-fg-faint">{s.toFormat(s.minute ? "h:mm" : "h")}{s.toFormat("a").toLowerCase()[0]}</span>
+      <span className="truncate">{label}</span>
+    </Link>
+  );
+}
+
+function MonthGrid({ anchor, today, byDay, callsByDay, now, tz, onOpen, onNew }: { anchor: DateTime; today: DateTime; byDay: Map<string, Shown[]>; callsByDay: Map<string, CalendarCallback[]>; now: number; tz: string; onOpen: (m: CalendarMeeting) => void; onNew: (d: DateTime) => void }) {
   const first = weekStart(anchor.startOf("month"));
   const weeks = Math.ceil((Math.round(anchor.startOf("month").diff(first, "days").days) + anchor.daysInMonth!) / 7);
   const days = Array.from({ length: weeks * 7 }, (_, i) => first.plus({ days: i }));
@@ -135,6 +162,7 @@ function MonthGrid({ anchor, today, byDay, tz, onOpen, onNew }: { anchor: DateTi
       <div className="grid grid-cols-7">
         {days.map((d, i) => {
           const list = byDay.get(d.toISODate()!) ?? [];
+          const calls = callsByDay.get(d.toISODate()!) ?? [];
           const inMonth = d.month === anchor.month;
           const isToday = +d === +today;
           return (
@@ -152,10 +180,16 @@ function MonthGrid({ anchor, today, byDay, tz, onOpen, onNew }: { anchor: DateTi
                 <span className="text-[14px] leading-none text-fg-faint opacity-0 group-hover:opacity-100">+</span>
               </div>
               <div className="space-y-0.5">
-                {list.slice(0, 4).map((m) => (
+                {calls.slice(0, 3).map((c) => (
+                  <CallChip key={c.id} c={c} tz={tz} now={now} />
+                ))}
+                {list.slice(0, Math.max(1, 4 - Math.min(calls.length, 3))).map((m) => (
                   <Chip key={m.id} m={m} tz={tz} onOpen={onOpen} />
                 ))}
-                {list.length > 4 && <p className="px-1 text-[11px] text-fg-faint">+{list.length - 4} more</p>}
+                {(() => {
+                  const more = Math.max(0, calls.length - 3) + Math.max(0, list.length - Math.max(1, 4 - Math.min(calls.length, 3)));
+                  return more > 0 && <p className="px-1 text-[11px] text-fg-faint">+{more} more</p>;
+                })()}
               </div>
             </div>
           );
@@ -165,7 +199,7 @@ function MonthGrid({ anchor, today, byDay, tz, onOpen, onNew }: { anchor: DateTi
   );
 }
 
-function WeekGrid({ anchor, today, byDay, tz, onOpen, onNew }: { anchor: DateTime; today: DateTime; byDay: Map<string, Shown[]>; tz: string; onOpen: (m: CalendarMeeting) => void; onNew: (d: DateTime) => void }) {
+function WeekGrid({ anchor, today, byDay, callsByDay, now, tz, onOpen, onNew }: { anchor: DateTime; today: DateTime; byDay: Map<string, Shown[]>; callsByDay: Map<string, CalendarCallback[]>; now: number; tz: string; onOpen: (m: CalendarMeeting) => void; onNew: (d: DateTime) => void }) {
   const start = weekStart(anchor);
   const days = Array.from({ length: 7 }, (_, i) => start.plus({ days: i }));
   return (
@@ -181,20 +215,31 @@ function WeekGrid({ anchor, today, byDay, tz, onOpen, onNew }: { anchor: DateTim
           ))}
         </div>
         <div className="grid grid-cols-[56px_repeat(7,1fr)]">
-          <div>
+          {/* One nudge up for the whole column, so each label sits on its hour line (a nudge per label adds up) */}
+          <div className="-mt-1.5">
             {HOURS.map((h) => (
-              <div key={h} style={{ height: HOUR_PX }} className="-mt-2 pr-2 text-right font-mono text-[10px] text-fg-faint">
+              <div key={h} style={{ height: HOUR_PX }} className="pr-2 text-right font-mono text-[10px] text-fg-faint">
                 {DateTime.fromObject({ hour: h }).toFormat("h a")}
               </div>
             ))}
           </div>
           {days.map((d) => {
             const list = byDay.get(d.toISODate()!) ?? [];
+            const calls = callsByDay.get(d.toISODate()!) ?? [];
             return (
               <div key={d.toISODate()} className="relative border-l border-line" style={{ height: HOURS.length * HOUR_PX }}>
                 {HOURS.map((h) => (
                   <button key={h} aria-label={`New meeting ${d.toFormat("ccc LLL d")} at ${h}:00`} onClick={() => onNew(d.set({ hour: h }))} className="block w-full border-b border-line/60 hover:bg-white/[0.03]" style={{ height: HOUR_PX }} />
                 ))}
+                {calls.map((c) => {
+                  const s = DateTime.fromISO(c.callback_at).setZone(tz);
+                  const top = Math.min((HOURS.length - 0.5) * HOUR_PX, Math.max(0, (s.hour + s.minute / 60 - HOURS[0]) * HOUR_PX));
+                  return (
+                    <div key={c.id} style={{ top }} className="absolute inset-x-1 z-10">
+                      <CallChip c={c} tz={tz} now={now} />
+                    </div>
+                  );
+                })}
                 {list.map((m) => {
                   const s = DateTime.fromISO(m.starts_at).setZone(tz);
                   const e = DateTime.fromISO(m.ends_at).setZone(tz);

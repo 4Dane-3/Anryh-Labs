@@ -1,0 +1,115 @@
+import { clientFirstName } from "@/lib/crm/types";
+
+// The info email: what staff send a prospect who asks "just send me an email". Short, no prices or
+// promises, and one ask: book a 15-minute call on the booking page. Staff edit the subject and body in
+// the admin (with placeholders), and can change it per send. Goes from a no-reply address. Pure.
+
+export const INFO_PLACEHOLDERS = ["{first_name}", "{company}", "{sender}", "{booking_link}", "{booking_button}"] as const;
+
+export const DEFAULT_INFO_SUBJECT = "More consultations for {company} from Meta ads";
+
+export const DEFAULT_INFO_BODY = `Hi {first_name},
+
+Thanks for taking my call today. Here's the short version, like you asked.
+
+We help hair transplant clinics bring more of the right people to their consultation calendar from Facebook and Instagram, under the clinic's own name.
+
+Meta's ad system, called Andromeda, now decides who sees an ad largely by matching many different creatives to many different people. Clinics running one or two ads for months usually get shown to fewer and fewer of the right people. We build and test a steady flow of new ads for {company}, stay inside Meta's health ad rules, and follow up with every inquiry within a minute so it turns into a booked consultation.
+
+Whether that would make sense for you depends on your numbers: how many consultations you see now, what a new patient is worth to you, and what's already running. So instead of a generic pitch, I'd rather look at that with you.
+
+Pick a time for a 15-minute call:
+
+{booking_button}
+
+If it doesn't look like Meta ads would grow revenue for {company}, I'll tell you that on the call.
+
+Best,
+{sender}`;
+
+export const INFO_CTA_LABEL = "Book a 15-minute call";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const INK = "#0f172a";
+const BODY = "#334155";
+const MUTED = "#64748b";
+const LINE = "#e2e8f0";
+const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+
+export type InfoVars = { firstName: string; company: string; sender: string; bookingUrl: string };
+
+export function infoVars(client: { name: string | null; company: string | null }, sender: string, bookingUrl: string): InfoVars {
+  return { firstName: clientFirstName(client) ?? "there", company: client.company?.trim() || "your clinic", sender, bookingUrl };
+}
+
+/** Fills the placeholders; {booking_button} is left for the renderer to turn into the button. */
+export function fill(text: string, v: InfoVars) {
+  return text
+    .replace(/\{first_name\}/g, v.firstName)
+    .replace(/\{company\}/g, v.company)
+    .replace(/\{sender\}/g, v.sender)
+    .replace(/\{booking_link\}/g, v.bookingUrl);
+}
+
+/**
+ * The email from a subject and body (placeholders filled here). A paragraph that's just {booking_button}
+ * becomes the booking button; with none, the button goes at the end.
+ */
+export function infoEmail(input: { subject: string; body: string; vars: InfoVars; from: string; unsubscribeUrl: string }) {
+  const subject = fill(input.subject, input.vars).replace(/\s+/g, " ").trim();
+  const paras = fill(input.body, input.vars)
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!paras.some((p) => p === "{booking_button}")) paras.push("{booking_button}");
+  const url = input.vars.bookingUrl;
+  const button = `<a href="${esc(url)}" style="display:inline-block;padding:14px 26px;border-radius:999px;font:600 15px/1 ${FONT};text-decoration:none;background:${INK};color:#ffffff;">${esc(INFO_CTA_LABEL)}</a>`;
+  const linkify = (s: string) => esc(s).replace(/(https?:\/\/[^\s<]+)/g, (u) => `<a href="${u}" style="color:${INK};">${u}</a>`).replace(/\r?\n/g, "<br />");
+  const bodyHtml = paras.map((p) => (p === "{booking_button}" ? `<div style="margin:20px 0;">${button}</div>` : `<p style="margin:0 0 14px;font:400 15px/1.6 ${FONT};color:${BODY};">${linkify(p)}</p>`)).join("\n");
+  const preview = paras.find((p) => p !== "{booking_button}" && !/^hi\b/i.test(p)) ?? subject;
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light only" />
+<title>${esc(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#f8fafc;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(preview.slice(0, 140))}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;">
+  <tr>
+    <td align="center" style="padding:32px 16px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${LINE};border-radius:16px;">
+        <tr>
+          <td style="padding:28px 28px 8px;">
+            <div style="font:600 14px/1 ${FONT};color:${MUTED};margin-bottom:18px;">${esc(input.from)}</div>
+            ${bodyHtml}
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:0 28px 28px;">
+            <div style="border-top:1px solid ${LINE};padding-top:16px;font:400 12px/1.6 ${FONT};color:#94a3b8;">
+              Sent from a no-reply address, so replies aren&rsquo;t read. To talk, <a href="${esc(url)}" style="color:#94a3b8;">book a time</a>.<br />
+              <a href="${esc(input.unsubscribeUrl)}" style="color:#94a3b8;">Unsubscribe</a>
+            </div>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>`;
+
+  const text = [
+    ...paras.map((p) => (p === "{booking_button}" ? `${INFO_CTA_LABEL}: ${url}` : p)).flatMap((p) => [p, ""]),
+    "--",
+    "Sent from a no-reply address, so replies aren't read. To talk, book a time:",
+    url,
+    `Unsubscribe: ${input.unsubscribeUrl}`,
+  ].join("\n");
+
+  return { subject, html, text };
+}
