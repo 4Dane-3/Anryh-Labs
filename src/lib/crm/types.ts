@@ -1,10 +1,11 @@
 // The admin CRM's shapes, shared by server code and the /admin client components.
 
-export const CLIENT_STATUSES = ["lead", "contacted", "meeting", "client", "lost"] as const;
+export const CLIENT_STATUSES = ["lead", "contacted", "callback", "meeting", "client", "lost"] as const;
 export type ClientStatus = (typeof CLIENT_STATUSES)[number];
 export const STATUS_LABEL: Record<ClientStatus, string> = {
   lead: "Lead",
   contacted: "Contacted",
+  callback: "Callback",
   meeting: "Meeting set",
   client: "Client",
   lost: "Lost",
@@ -32,6 +33,9 @@ export type CrmClient = {
   phone: string | null;
   company: string | null;
   industry?: string | null; // Roofing, Hair transplant clinic… (migration 20261222000000)
+  callback_at?: string | null; // when to call them back, while status is "callback" (migration 20261223000000)
+  callback_reminded_at?: string | null; // the hour-before Slack reminder went out
+  info_email_sent_at?: string | null; // the info email last went out (migration 20261224000000)
   status: ClientStatus;
   custom: Record<string, CustomValue>; // keyed by CrmColumn.id
   source: "manual" | "csv";
@@ -124,13 +128,23 @@ export type CrmTask = {
 };
 export type DueTask = CrmTask & { client: ClientRef };
 
+/** A client to call back, for the calendar. */
+export type CalendarCallback = { id: string; name: string | null; company: string | null; phone: string | null; callback_at: string };
+
 export type ClientRef = { id: string; name: string | null; company: string | null; email: string | null };
 export type CalendarMeeting = CrmMeeting & { client: ClientRef };
 
 /** What a client is called in lists and titles: the contact's name, or the company when there's no contact. */
 export const clientLabel = (c: { name: string | null; company?: string | null }) => c.name?.trim() || c.company?.trim() || "Unnamed client";
 /** How an email greets them: the contact's first name, or nothing personal for a company-only client. */
-export const clientFirstName = (c: { name: string | null }) => c.name?.trim().split(/\s+/)[0] || null;
+export const clientFirstName = (c: { name: string | null }) => {
+  const parts = c.name?.trim().split(/\s+/).filter(Boolean) ?? [];
+  if (!parts.length) return null;
+  // "Dr. Glenn Charles" → "Dr. Charles"; "Mr. John Smith" → "John"
+  if (/^dr\.?$/i.test(parts[0])) return parts.length > 1 ? `Dr. ${parts[parts.length - 1]}` : null;
+  if (/^(mr|mrs|ms|miss|mx)\.?$/i.test(parts[0])) return parts[1] ?? null;
+  return parts[0];
+};
 
 export type CrmSettings = {
   meeting_url: string | null;

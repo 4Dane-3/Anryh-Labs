@@ -5,6 +5,7 @@ import { sendMeetingEmail } from "@/lib/crm/email";
 import type { InviteKind } from "@/lib/crm/invite-email";
 import { runDueFollowUps } from "@/lib/crm/followup-send";
 import type { CrmMeeting, CrmSettings } from "@/lib/crm/types";
+import { callbackSoonText, staffSlackReady, tellStaff } from "@/lib/crm/slack";
 
 export const maxDuration = 60;
 
@@ -72,6 +73,44 @@ async function runJob(job: Job, now: number, settings: CrmSettings) {
   return { due: data?.length ?? 0, sent };
 }
 
+/**
+ * Callbacks due within the hour: one Slack ping to staff each ("Callback in 55 min: …"). The window is a
+ * little over an hour so a 15-minute cron always catches it; callback_reminded_at claims it, and moving the
+ * callback clears it so the new time gets its own reminder.
+ */
+async function remindCallbacks(now: number, settings: CrmSettings) {
+  if (!staffSlackReady()) return { due: 0, sent: 0, skipped: "Slack isn't set up (production, SLACK_BOT_TOKEN and ANRYH_ALERT_SLACK_ID)" };
+  const { data, error } = await supabaseAdmin
+    .from("crm_clients")
+    .select("id, name, company, phone, callback_at")
+    .eq("status", "callback")
+    .is("callback_reminded_at", null)
+    .gt("callback_at", new Date(now).toISOString())
+    .lte("callback_at", new Date(now + 65 * MIN).toISOString());
+  if (error) throw new Error(`callbacks: ${error.message}`);
+  let sent = 0;
+  for (const c of data ?? []) {
+    const { data: claimed } = await supabaseAdmin
+      .from("crm_clients")
+      .update({ callback_reminded_at: new Date().toISOString() })
+      .eq("id", c.id)
+      .eq("status", "callback")
+      .eq("callback_at", c.callback_at)
+      .is("callback_reminded_at", null)
+      .select("id")
+      .maybeSingle();
+    if (!claimed) continue;
+    try {
+      await tellStaff(callbackSoonText(c, c.callback_at!, settings.timezone));
+      sent++;
+    } catch (e) {
+      console.error("crm callback reminder failed", c.id, e);
+      await supabaseAdmin.from("crm_clients").update({ callback_reminded_at: null }).eq("id", c.id);
+    }
+  }
+  return { due: data?.length ?? 0, sent };
+}
+
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return new Response("Unauthorized", { status: 401 });
   const now = Date.now();
@@ -83,6 +122,12 @@ export async function GET(req: Request) {
     } catch (e) {
       out[job.kind] = { error: e instanceof Error ? e.message : String(e) };
     }
+  }
+  // Slack reminders for callbacks in the next hour
+  try {
+    out.callbacks = await remindCallbacks(now, settings);
+  } catch (e) {
+    out.callbacks = { error: e instanceof Error ? e.message : String(e) };
   }
   // Follow-up emails (offer and process recap) that are due
   try {

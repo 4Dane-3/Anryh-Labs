@@ -1,8 +1,10 @@
 import "server-only";
 import { DateTime } from "luxon";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { DEFAULT_BOOKING, type BookingSettings, type Busy } from "@/lib/crm/booking";
+import { DEFAULT_INFO_BODY, DEFAULT_INFO_SUBJECT } from "@/lib/crm/info-email";
 import { DEFAULT_CTA_LABEL, DEFAULT_OFFER, DEFAULT_PROCESS, type CrmFollowUp, type CrmFollowUpEmail, type FollowUpCopy } from "@/lib/crm/followups";
-import { dayIn, DEFAULT_SETTINGS, type CalendarMeeting, type CrmTask, type DueTask, type ClientRef, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings } from "@/lib/crm/types";
+import { dayIn, DEFAULT_SETTINGS, type CalendarMeeting, type CalendarCallback, type CrmTask, type DueTask, type ClientRef, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings } from "@/lib/crm/types";
 
 // Reads for the admin CRM. Every caller has already checked isAnryhAdmin(); these use the service role.
 
@@ -25,6 +27,49 @@ export async function getFollowUpCopy(): Promise<FollowUpCopy & { ready: boolean
     ctaLabel: data?.followup_cta_label?.trim() || DEFAULT_CTA_LABEL,
     postalAddress: data?.postal_address?.trim() || null,
   };
+}
+
+export type InfoEmailSettings = { ready: boolean; subject: string; body: string; booking: BookingSettings };
+
+/** The info email's subject and body, and the booking page's hours. Defaults before the migration (ready: false). */
+export async function getInfoEmailSettings(): Promise<InfoEmailSettings> {
+  const [settings, { data, error }] = await Promise.all([
+    getSettings(),
+    supabaseAdmin.from("crm_settings").select("info_subject, info_body, booking_minutes, booking_days, booking_start, booking_end, booking_notice_hours, booking_days_ahead").eq("id", true).maybeSingle(),
+  ]);
+  return {
+    ready: !error,
+    subject: data?.info_subject?.trim() || DEFAULT_INFO_SUBJECT,
+    body: data?.info_body?.trim() || DEFAULT_INFO_BODY,
+    booking: {
+      minutes: data?.booking_minutes ?? DEFAULT_BOOKING.minutes,
+      days: data?.booking_days?.length ? data.booking_days : DEFAULT_BOOKING.days,
+      start: data?.booking_start ?? DEFAULT_BOOKING.start,
+      end: data?.booking_end ?? DEFAULT_BOOKING.end,
+      noticeHours: data?.booking_notice_hours ?? DEFAULT_BOOKING.noticeHours,
+      daysAhead: data?.booking_days_ahead ?? DEFAULT_BOOKING.daysAhead,
+      timezone: settings.timezone,
+    },
+  };
+}
+
+/** What's already on the calendar between two times: meetings that aren't cancelled, and callbacks (15 minutes each). */
+export async function getBusy(fromIso: string, toIso: string): Promise<Busy[]> {
+  const [m, c] = await Promise.all([
+    supabaseAdmin.from("crm_meetings").select("starts_at, ends_at").neq("status", "cancelled").lt("starts_at", toIso).gt("ends_at", fromIso),
+    supabaseAdmin.from("crm_clients").select("callback_at").eq("status", "callback").gte("callback_at", new Date(Date.parse(fromIso) - 15 * 60_000).toISOString()).lt("callback_at", toIso),
+  ]);
+  return [
+    ...(m.data ?? []).map((r) => ({ start: Date.parse(r.starts_at), end: Date.parse(r.ends_at) })),
+    ...(c.data ?? []).filter((r) => r.callback_at).map((r) => ({ start: Date.parse(r.callback_at!), end: Date.parse(r.callback_at!) + 15 * 60_000 })),
+  ];
+}
+
+/** A client by the token in their emails' links (unsubscribe and booking). */
+export async function getClientByToken(token: string) {
+  if (!/^[a-f0-9]{32,128}$/.test(token)) return null;
+  const { data } = await supabaseAdmin.from("crm_clients").select("id, name, company, email, phone, status, unsubscribed_at").eq("email_token", token).maybeSingle();
+  return data as { id: string; name: string | null; company: string | null; email: string | null; phone: string | null; status: string; unsubscribed_at: string | null } | null;
 }
 
 /** A client's follow-up sequence and the emails it has sent (null/[] before the migration or when none). */
@@ -81,6 +126,20 @@ export async function getMeetingsBetween(fromIso: string, toIso: string): Promis
   if (missingTable(error)) return { ready: false, meetings: [] };
   if (error) throw new Error(error.message);
   return { ready: true, meetings: (data ?? []) as CalendarMeeting[] };
+}
+
+/** Clients to call back in a date range, for the calendar. Empty before the callbacks migration. */
+export async function getCallbacksBetween(fromIso: string, toIso: string): Promise<CalendarCallback[]> {
+  const { data, error } = await supabaseAdmin
+    .from("crm_clients")
+    .select("id, name, company, phone, callback_at")
+    .eq("status", "callback")
+    .gte("callback_at", fromIso)
+    .lt("callback_at", toIso)
+    .order("callback_at")
+    .limit(500);
+  if (error) return [];
+  return (data ?? []) as CalendarCallback[];
 }
 
 /** Name/email only, for the meeting form's client picker. */

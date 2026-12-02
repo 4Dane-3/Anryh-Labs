@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { ChevronLeft, ChevronRight, Download, FileUp, Mail, Pencil, Plus, Search, Trash2, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileUp, Mail, Pencil, Plus, Search, Send, Trash2, UserPlus } from "lucide-react";
 import { deleteClient, moveColumn, setClientField } from "@/app/admin/crm/actions";
 import { CLIENT_STATUSES, clientLabel, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmSettings } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel } from "@/components/dashboard/ui";
@@ -12,6 +12,8 @@ import { CustomCell } from "@/components/admin/crm/CustomCell";
 import { ColumnEditor } from "@/components/admin/crm/ColumnEditor";
 import { CsvImport } from "@/components/admin/crm/CsvImport";
 import { ClientForm } from "@/components/admin/crm/ClientForm";
+import { CallbackForm } from "@/components/admin/crm/CallbackForm";
+import { InfoEmailSettingsForm, type InfoEmailCopy } from "@/components/admin/crm/InfoEmail";
 import { MeetingBadge, selectClass, STATUS_TONE } from "@/components/admin/crm/shared";
 import { BulkFollowUp, FollowUpCopyForm } from "@/components/admin/crm/FollowUps";
 import { CADENCES, type FollowUpCopy } from "@/lib/crm/followups";
@@ -25,7 +27,7 @@ function csvEscape(v: unknown) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function ClientsView({ clients, columns, settings, followUpCopy }: { clients: CrmClient[]; columns: CrmColumn[]; settings: CrmSettings; followUpCopy: FollowUpCopy }) {
+export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy }: { clients: CrmClient[]; columns: CrmColumn[]; settings: CrmSettings; followUpCopy: FollowUpCopy; infoCopy: InfoEmailCopy }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [now] = useState(() => Date.now());
@@ -34,11 +36,12 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
   const [industry, setIndustry] = useState<string>("all");
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [modal, setModal] = useState<null | "add" | "import" | "column" | "followup" | "copy">(null);
+  const [modal, setModal] = useState<null | "add" | "import" | "column" | "followup" | "copy" | "info">(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editCol, setEditCol] = useState<CrmColumn | null>(null);
   const [pending, start] = useTransition();
   const [statusOverride, setStatusOverride] = useState<Record<string, ClientStatus>>({});
+  const [callbackFor, setCallbackFor] = useState<CrmClient | null>(null);
 
   const selectCols = columns.filter((c) => c.type === "select" || c.type === "checkbox");
   const counts = useMemo(() => {
@@ -137,6 +140,9 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setModal("info")}>
+            <Send /> Info email
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => setModal("copy")}>
             <Mail /> Follow-up email
           </Button>
@@ -310,6 +316,8 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
                           value={st}
                           onChange={(e) => {
                             const v = e.target.value as ClientStatus;
+                            // Callback asks when first; the status changes once a time is saved
+                            if (v === "callback") return setCallbackFor(c);
                             setStatusOverride({ ...statusOverride, [c.id]: v });
                             start(async () => {
                               const r = await setClientField(c.id, "status", v);
@@ -324,6 +332,11 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
                             </option>
                           ))}
                         </select>
+                        {st === "callback" && (
+                          <button onClick={() => setCallbackFor(c)} title="Change the callback time" className={cn("block whitespace-nowrap px-1.5 font-mono text-[11px] hover:underline", c.callback_at && Date.parse(c.callback_at) < now ? "text-bad" : "text-fg-faint")}>
+                            {c.callback_at ? DateTime.fromISO(c.callback_at).setZone(settings.timezone).toFormat("ccc LLL d, h:mm a") : "Set a time"}
+                          </button>
+                        )}
                       </td>
                       {columns.map((col) => (
                         <td key={col.id} className="px-3 py-1.5">
@@ -362,8 +375,10 @@ export function ClientsView({ clients, columns, settings, followUpCopy }: { clie
         {shown.length.toLocaleString()} of {clients.length.toLocaleString()} clients
       </p>
 
-      <ClientForm open={modal === "add"} onClose={() => setModal(null)} />
+      <CallbackForm client={callbackFor} timezone={settings.timezone} onClose={() => setCallbackFor(null)} onSaved={() => callbackFor && setStatusOverride({ ...statusOverride, [callbackFor.id]: "callback" })} />
+      <ClientForm open={modal === "add"} onClose={() => setModal(null)} timezone={settings.timezone} />
       <CsvImport open={modal === "import"} onClose={() => setModal(null)} columns={columns} />
+      {infoCopy && <InfoEmailSettingsForm open={modal === "info"} onClose={() => setModal(null)} copy={infoCopy} />}
       {followUpCopy && <FollowUpCopyForm open={modal === "copy"} onClose={() => setModal(null)} copy={followUpCopy} />}
       <BulkFollowUp
         open={modal === "followup"}

@@ -110,6 +110,46 @@ export async function sendFollowUpEmail(input: {
   return { sent: true, to };
 }
 
+/** The no-reply sender: CRM_NOREPLY_FROM, else BOOKING_EMAIL_FROM. Both must be on a domain verified in Resend. */
+export const noReplyFrom = () => process.env.CRM_NOREPLY_FROM?.trim() || process.env.BOOKING_EMAIL_FROM?.trim() || "";
+
+/**
+ * The info email, from the no-reply address with no reply-to. Same rules as the other CRM emails: logged
+ * in dev unless CRM_EMAIL_TEST_TO or CRM_EMAIL_LIVE=1. Carries one-click unsubscribe headers.
+ */
+export async function sendInfoEmail(input: { clientId: string; to: string; token: string; email: { subject: string; html: string; text: string }; settings: CrmSettings }): Promise<SendOutcome> {
+  const { email, settings } = input;
+  const live = process.env.NODE_ENV === "production" || process.env.CRM_EMAIL_LIVE === "1";
+  const testTo = process.env.CRM_EMAIL_TEST_TO?.trim();
+  if (!live && !testTo) {
+    console.info(`[crm info email: logged, not sent] → ${input.to}\n  From: ${noReplyFrom() || "(no sender set)"}\n  Subject: ${email.subject}\n${email.text.replace(/^/gm, "  | ")}`);
+    return { logged: true, reason: "Dev: the email was logged to the server console, not sent. Set CRM_EMAIL_TEST_TO to send it to yourself." };
+  }
+  if (!process.env.RESEND_API_KEY || !noReplyFrom()) return { skipped: true, reason: "Email isn't set up: add RESEND_API_KEY and CRM_NOREPLY_FROM (or BOOKING_EMAIL_FROM)." };
+  const to = live ? input.to : testTo!;
+  const unsub = `${appUrl()}/api/crm/unsubscribe?t=${input.token}`;
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      // One send per client per minute, so a double click doesn't send twice
+      "Idempotency-Key": `crm-info/${input.clientId}/${Math.floor(Date.now() / 60_000)}`,
+    },
+    body: JSON.stringify({
+      from: `${settings.from_name.replace(/[<>"]/g, "")} <${noReplyFrom()}>`,
+      to: [to],
+      subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
+      html: email.html,
+      text: email.text,
+      headers: { "X-Entity-Ref-ID": `${input.clientId}-info-${Date.now()}`, "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  return { sent: true, to };
+}
+
 export function describeOutcome(o: SendOutcome, verb = "Invite") {
   if ("sent" in o) return `${verb} emailed to ${o.to}.`;
   return o.reason;
