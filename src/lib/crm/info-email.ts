@@ -56,6 +56,8 @@ Best,
 export const usesReference = (...texts: string[]) => texts.some((t) => t.includes("{reference}"));
 
 export const INFO_CTA_LABEL = "Book a 15-minute call";
+/** Where people can write to us, since the info email comes from a no-reply address. */
+export const INFO_CONTACT_EMAIL = "anryhlabs@gmail.com";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const INK = "#0f172a";
@@ -66,8 +68,14 @@ const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, 
 
 export type InfoVars = { firstName: string; company: string; reference: string; sender: string; bookingUrl: string };
 
-export function infoVars(client: { name: string | null; company: string | null; reference?: string | null }, sender: string, bookingUrl: string): InfoVars {
-  return { firstName: clientFirstName(client) ?? "there", company: client.company?.trim() || "your clinic", reference: client.reference?.trim() || "Your team", sender, bookingUrl };
+/**
+ * The placeholder values. In the "direct" version the email goes to the person we spoke with, which is the
+ * client's `reference` when there is one ("Sarah at the front desk" → "Hi Sarah"); otherwise the contact.
+ */
+export function infoVars(client: { name: string | null; company: string | null; reference?: string | null }, sender: string, bookingUrl: string, version: InfoVersion = "referral"): InfoVars {
+  const reference = client.reference?.trim() || null;
+  const greet = version === "direct" && reference ? clientFirstName({ name: reference }) : clientFirstName(client);
+  return { firstName: greet ?? "there", company: client.company?.trim() || "your clinic", reference: reference || "Your team", sender, bookingUrl };
 }
 
 /** Fills the placeholders; {booking_button} is left for the renderer to turn into the button. */
@@ -120,7 +128,7 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
         <tr>
           <td style="padding:0 28px 28px;">
             <div style="border-top:1px solid ${LINE};padding-top:16px;font:400 12px/1.6 ${FONT};color:#94a3b8;">
-              Sent from a no-reply address, so replies aren&rsquo;t read. To talk, <a href="${esc(url)}" style="color:#94a3b8;">book a time</a>.<br />
+              Sent from a no-reply address, so replies aren&rsquo;t read. Questions? Email <a href="mailto:${INFO_CONTACT_EMAIL}" style="color:#64748b;">${INFO_CONTACT_EMAIL}</a>, or <a href="${esc(url)}" style="color:#94a3b8;">book a time</a>.<br />
               <a href="${esc(input.unsubscribeUrl)}" style="color:#94a3b8;">Unsubscribe</a>
             </div>
           </td>
@@ -135,8 +143,8 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
   const text = [
     ...paras.map((p) => (p === "{booking_button}" ? `${INFO_CTA_LABEL}: ${url}` : p)).flatMap((p) => [p, ""]),
     "--",
-    "Sent from a no-reply address, so replies aren't read. To talk, book a time:",
-    url,
+    "Sent from a no-reply address, so replies aren't read.",
+    `Questions? Email ${INFO_CONTACT_EMAIL}, or book a time: ${url}`,
     `Unsubscribe: ${input.unsubscribeUrl}`,
   ].join("\n");
 
