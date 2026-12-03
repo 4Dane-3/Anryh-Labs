@@ -24,7 +24,7 @@ export function ClientForm({ open, onClose, client, timezone }: { open: boolean;
 
 function Form({ client, onClose, onCallback }: { client: CrmClient | null; onClose: () => void; onCallback: (c: { id: string; name: string | null; company: string | null; callback_at?: string | null }) => void }) {
   const router = useRouter();
-  const [f, setF] = useState({ name: client?.name ?? "", email: client?.email ?? "", phone: client?.phone ?? "", company: client?.company ?? "", industry: client?.industry ?? "", status: client?.status ?? "lead" });
+  const [f, setF] = useState({ name: client?.name ?? "", email: client?.email ?? "", phone: client?.phone ?? "", company: client?.company ?? "", industry: client?.industry ?? "", reference: client?.reference ?? "", status: client?.status ?? "lead" });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -82,6 +82,11 @@ function Form({ client, onClose, onCallback }: { client: CrmClient | null; onClo
               </option>
             ))}
           </select>
+        </div>
+        <div className="sm:col-span-2">
+          <Label htmlFor="c-reference">Referred by (optional)</Label>
+          <input id="c-reference" className={inputClass} placeholder="Sarah at the front desk" value={f.reference} onChange={set("reference")} />
+          <p className="mt-1 text-[12px] text-fg-faint">Who sent you to this contact. The referral info email opens with &ldquo;{f.reference.trim() || "Sarah at the front desk"} suggested I reach out&rdquo;.</p>
         </div>
       </div>
       {error && <p className="text-[13px] text-bad">{error}</p>}

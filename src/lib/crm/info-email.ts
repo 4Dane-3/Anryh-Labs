@@ -3,8 +3,12 @@ import { clientFirstName } from "@/lib/crm/types";
 // The info email: what staff send a prospect who asks "just send me an email". Short, no prices or
 // promises, and one ask: book a 15-minute call on the booking page. Staff edit the subject and body in
 // the admin (with placeholders), and can change it per send. Goes from a no-reply address. Pure.
+// Two versions: "direct" for the person we spoke with, and "referral" for someone they sent us to (it opens
+// with who referred us, the client's `reference`).
 
-export const INFO_PLACEHOLDERS = ["{first_name}", "{company}", "{sender}", "{booking_link}", "{booking_button}"] as const;
+export const INFO_PLACEHOLDERS = ["{first_name}", "{company}", "{reference}", "{sender}", "{booking_link}", "{booking_button}"] as const;
+
+export type InfoVersion = "direct" | "referral";
 
 export const DEFAULT_INFO_SUBJECT = "More consultations for {company} from Meta ads";
 
@@ -27,6 +31,30 @@ If it doesn't look like Meta ads would grow revenue for {company}, I'll tell you
 Best,
 {sender}`;
 
+export const DEFAULT_REFERRAL_SUBJECT = "{reference} suggested I reach out about {company}";
+
+export const DEFAULT_REFERRAL_BODY = `Hi {first_name},
+
+{reference} suggested I reach out to you directly. We spoke today about how {company} brings in new consultations, and they said you're the right person to talk to.
+
+We help hair transplant clinics bring more of the right people to their consultation calendar from Facebook and Instagram, under the clinic's own name.
+
+Meta's ad system, called Andromeda, now decides who sees an ad largely by matching many different creatives to many different people. Clinics running one or two ads for months usually get shown to fewer and fewer of the right people. We build and test a steady flow of new ads for {company}, stay inside Meta's health ad rules, and follow up with every inquiry within a minute so it turns into a booked consultation.
+
+Whether that would make sense for you depends on your numbers: how many consultations you see now, what a new patient is worth to you, and what's already running. So instead of a generic pitch, I'd rather look at that with you.
+
+Pick a time for a 15-minute call:
+
+{booking_button}
+
+If it doesn't look like Meta ads would grow revenue for {company}, I'll tell you that on the call.
+
+Best,
+{sender}`;
+
+/** Does this subject or message name the referrer? Then a send needs one. */
+export const usesReference = (...texts: string[]) => texts.some((t) => t.includes("{reference}"));
+
 export const INFO_CTA_LABEL = "Book a 15-minute call";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -36,10 +64,10 @@ const MUTED = "#64748b";
 const LINE = "#e2e8f0";
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
-export type InfoVars = { firstName: string; company: string; sender: string; bookingUrl: string };
+export type InfoVars = { firstName: string; company: string; reference: string; sender: string; bookingUrl: string };
 
-export function infoVars(client: { name: string | null; company: string | null }, sender: string, bookingUrl: string): InfoVars {
-  return { firstName: clientFirstName(client) ?? "there", company: client.company?.trim() || "your clinic", sender, bookingUrl };
+export function infoVars(client: { name: string | null; company: string | null; reference?: string | null }, sender: string, bookingUrl: string): InfoVars {
+  return { firstName: clientFirstName(client) ?? "there", company: client.company?.trim() || "your clinic", reference: client.reference?.trim() || "Your team", sender, bookingUrl };
 }
 
 /** Fills the placeholders; {booking_button} is left for the renderer to turn into the button. */
@@ -47,6 +75,7 @@ export function fill(text: string, v: InfoVars) {
   return text
     .replace(/\{first_name\}/g, v.firstName)
     .replace(/\{company\}/g, v.company)
+    .replace(/\{reference\}/g, v.reference)
     .replace(/\{sender\}/g, v.sender)
     .replace(/\{booking_link\}/g, v.bookingUrl);
 }
