@@ -55,7 +55,7 @@ const DAYS: [number, string][] = [
 function Placeholders() {
   return (
     <p className="mt-1 text-[12px] text-fg-faint">
-      Fills in: {INFO_PLACEHOLDERS.map((p) => <code key={p} className="mr-1.5 rounded bg-white/[0.06] px-1">{p}</code>)}. A line with just {"{booking_button}"} is the &ldquo;Book a 15-minute call&rdquo; button (it goes at the end if left out).
+      Fills in: {INFO_PLACEHOLDERS.map((p) => <code key={p} className="mr-1.5 rounded bg-white/[0.06] px-1">{p}</code>)}. A line with just {"{booking_button}"} is the &ldquo;Book a 15-minute call&rdquo; button (it goes at the end if left out). Lines starting with &ldquo;- &rdquo; become bullet points.
     </p>
   );
 }

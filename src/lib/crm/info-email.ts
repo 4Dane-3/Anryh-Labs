@@ -20,13 +20,20 @@ We help hair transplant clinics bring more of the right people to their consulta
 
 Meta's ad system, called Andromeda, now decides who sees an ad largely by matching many different creatives to many different people. Clinics running one or two ads for months usually get shown to fewer and fewer of the right people. We build and test a steady flow of new ads for {company}, stay inside Meta's health ad rules, and follow up with every inquiry within a minute so it turns into a booked consultation.
 
-Whether that would make sense for you depends on your numbers: how many consultations you see now, what a new patient is worth to you, and what's already running. So instead of a generic pitch, I'd rather look at that with you.
+Whether that would make sense for you depends on your numbers, so instead of a generic pitch, I'd rather look at them with you. On a 15-minute call, we'll go over:
 
-Pick a time for a 15-minute call:
+- Where {company} is now: how many consultations you see a month, where they come from, and what a new patient is worth to you
+- Where you want to be in the next few months
+- What's running today: your current ads, and how fast new inquiries get a call back
+- How our process would work for you: fresh ad batches (owner-led videos plus image and video ads built from proven ads), Emma calling every new lead in about a minute, daily email follow-up for leads who aren't ready, and a referral program for patients whose procedure is complete
+- An honest answer on whether we can help. If we don't think {company} needs us, we'll tell you and part ways
+- If it's a fit, what getting started looks like
+
+You'll leave with a clear picture of where your next consultations could come from, whether or not we work together.
+
+Pick a time that works for you:
 
 {booking_button}
-
-If it doesn't look like Meta ads would grow revenue for {company}, I'll tell you that on the call.
 
 Best,
 {sender}`;
@@ -41,13 +48,20 @@ We help hair transplant clinics bring more of the right people to their consulta
 
 Meta's ad system, called Andromeda, now decides who sees an ad largely by matching many different creatives to many different people. Clinics running one or two ads for months usually get shown to fewer and fewer of the right people. We build and test a steady flow of new ads for {company}, stay inside Meta's health ad rules, and follow up with every inquiry within a minute so it turns into a booked consultation.
 
-Whether that would make sense for you depends on your numbers: how many consultations you see now, what a new patient is worth to you, and what's already running. So instead of a generic pitch, I'd rather look at that with you.
+Whether that would make sense for you depends on your numbers, so instead of a generic pitch, I'd rather look at them with you. On a 15-minute call, we'll go over:
 
-Pick a time for a 15-minute call:
+- Where {company} is now: how many consultations you see a month, where they come from, and what a new patient is worth to you
+- Where you want to be in the next few months
+- What's running today: your current ads, and how fast new inquiries get a call back
+- How our process would work for you: fresh ad batches (owner-led videos plus image and video ads built from proven ads), Emma calling every new lead in about a minute, daily email follow-up for leads who aren't ready, and a referral program for patients whose procedure is complete
+- An honest answer on whether we can help. If we don't think {company} needs us, we'll tell you and part ways
+- If it's a fit, what getting started looks like
+
+You'll leave with a clear picture of where your next consultations could come from, whether or not we work together.
+
+Pick a time that works for you:
 
 {booking_button}
-
-If it doesn't look like Meta ads would grow revenue for {company}, I'll tell you that on the call.
 
 Best,
 {sender}`;
@@ -102,8 +116,19 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
   const url = input.vars.bookingUrl;
   const button = `<a href="${esc(url)}" style="display:inline-block;padding:14px 26px;border-radius:999px;font:600 15px/1 ${FONT};text-decoration:none;background:${INK};color:#ffffff;">${esc(INFO_CTA_LABEL)}</a>`;
   const linkify = (s: string) => esc(s).replace(/(https?:\/\/[^\s<]+)/g, (u) => `<a href="${u}" style="color:${INK};">${u}</a>`).replace(/\r?\n/g, "<br />");
-  const bodyHtml = paras.map((p) => (p === "{booking_button}" ? `<div style="margin:20px 0;">${button}</div>` : `<p style="margin:0 0 14px;font:400 15px/1.6 ${FONT};color:${BODY};">${linkify(p)}</p>`)).join("\n");
-  const preview = paras.find((p) => p !== "{booking_button}" && !/^hi\b/i.test(p)) ?? subject;
+  // A paragraph whose lines all start with "- " or "• " is a bulleted list
+  const items = (p: string) => {
+    const lines = p.split(/\r?\n/).map((l) => l.trim());
+    return lines.every((l) => /^[-•*]\s+/.test(l)) ? lines.map((l) => l.replace(/^[-•*]\s+/, "")) : null;
+  };
+  const block = (p: string) => {
+    if (p === "{booking_button}") return `<div style="margin:20px 0;">${button}</div>`;
+    const list = items(p);
+    if (list) return `<ul style="margin:0 0 14px;padding-left:20px;font:400 15px/1.6 ${FONT};color:${BODY};">${list.map((i) => `<li style="margin:0 0 6px;">${linkify(i)}</li>`).join("")}</ul>`;
+    return `<p style="margin:0 0 14px;font:400 15px/1.6 ${FONT};color:${BODY};">${linkify(p)}</p>`;
+  };
+  const bodyHtml = paras.map(block).join("\n");
+  const preview = paras.find((p) => p !== "{booking_button}" && !/^hi\b/i.test(p) && !items(p)) ?? subject;
 
   const html = `<!doctype html>
 <html lang="en">
@@ -141,7 +166,7 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
 </html>`;
 
   const text = [
-    ...paras.map((p) => (p === "{booking_button}" ? `${INFO_CTA_LABEL}: ${url}` : p)).flatMap((p) => [p, ""]),
+    ...paras.map((p) => (p === "{booking_button}" ? `${INFO_CTA_LABEL}: ${url}` : items(p) ? items(p)!.map((i) => `• ${i}`).join("\n") : p)).flatMap((p) => [p, ""]),
     "--",
     "Sent from a no-reply address, so replies aren't read.",
     `Questions? Email ${INFO_CONTACT_EMAIL}, or book a time: ${url}`,
