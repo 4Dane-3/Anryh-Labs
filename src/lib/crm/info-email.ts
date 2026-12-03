@@ -22,12 +22,12 @@ Meta's ad system, called Andromeda, now decides who sees an ad largely by matchi
 
 Whether that would make sense for you depends on your numbers, so instead of a generic pitch, I'd rather look at them with you. On a 15-minute call, we'll go over:
 
-- Where {company} is now: how many consultations you see a month, where they come from, and what a new patient is worth to you
-- Where you want to be in the next few months
-- What's running today: your current ads, and how fast new inquiries get a call back
-- How our process would work for you: fresh ad batches (owner-led videos plus image and video ads built from proven ads), Emma calling every new lead in about a minute, daily email follow-up for leads who aren't ready, and a referral program for patients whose procedure is complete
-- An honest answer on whether we can help. If we don't think {company} needs us, we'll tell you and part ways
-- If it's a fit, what getting started looks like
+- Where {company} is now: how many consultations you see a month, where they come from, and what a new patient is worth to you.
+- Where you want to be in the next few months.
+- What's running today: your current ads, and how fast new inquiries get a call back.
+- How our process would work for you.
+- An honest answer on whether we can help. If we don't think {company} needs us, we'll tell you and part ways.
+- If it's a fit, what getting started looks like.
 
 You'll leave with a clear picture of where your next consultations could come from, whether or not we work together.
 
@@ -50,12 +50,12 @@ Meta's ad system, called Andromeda, now decides who sees an ad largely by matchi
 
 Whether that would make sense for you depends on your numbers, so instead of a generic pitch, I'd rather look at them with you. On a 15-minute call, we'll go over:
 
-- Where {company} is now: how many consultations you see a month, where they come from, and what a new patient is worth to you
-- Where you want to be in the next few months
-- What's running today: your current ads, and how fast new inquiries get a call back
-- How our process would work for you: fresh ad batches (owner-led videos plus image and video ads built from proven ads), Emma calling every new lead in about a minute, daily email follow-up for leads who aren't ready, and a referral program for patients whose procedure is complete
-- An honest answer on whether we can help. If we don't think {company} needs us, we'll tell you and part ways
-- If it's a fit, what getting started looks like
+- Where {company} is now: how many consultations you see a month, where they come from, and what a new patient is worth to you.
+- Where you want to be in the next few months.
+- What's running today: your current ads, and how fast new inquiries get a call back.
+- How our process would work for you.
+- An honest answer on whether we can help. If we don't think {company} needs us, we'll tell you and part ways.
+- If it's a fit, what getting started looks like.
 
 You'll leave with a clear picture of where your next consultations could come from, whether or not we work together.
 
