@@ -58,6 +58,9 @@ async function stopFollowUps(clientId: string, reason: string, keepMonthly = fal
 /** The industry column isn't there yet (migration 20261222000000 not applied). */
 const noIndustryColumn = (e: { code?: string; message?: string } | null) => !!e && (e.code === "PGRST204" || e.code === "42703") && /industry/.test(e.message ?? "");
 
+/** The reference column isn't there yet (migration 20261225000000 not applied). */
+const noReferenceColumn = (e: { code?: string; message?: string } | null) => !!e && (e.code === "PGRST204" || e.code === "42703") && /reference/.test(e.message ?? "");
+
 function dupeError(e: { code?: string; message?: string }) {
   if (e.code !== "23505") return null;
   return /phone/.test(e.message ?? "") ? "A client with that phone number already exists." : "A client with that email already exists.";
@@ -65,7 +68,7 @@ function dupeError(e: { code?: string; message?: string }) {
 
 // ---------- Clients ----------
 
-export async function saveClient(input: { id?: string; name?: string; email?: string; phone?: string; company?: string; industry?: string; status?: string }): Promise<Result<{ id: string }>> {
+export async function saveClient(input: { id?: string; name?: string; email?: string; phone?: string; company?: string; industry?: string; reference?: string; status?: string }): Promise<Result<{ id: string }>> {
   if (!(await staff())) return { ok: false, error: "Staff only." };
   const name = clean(input.name);
   const company = clean(input.company);
@@ -76,10 +79,17 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
   if (phone && phoneDigits(phone).length < 7) return { ok: false, error: "That phone number looks too short." };
   const status = (CLIENT_STATUSES as readonly string[]).includes(input.status ?? "") ? (input.status as ClientStatus) : "lead";
   const industry = normalizeIndustry(input.industry);
+  // Who referred us to them; only written when the form sends it
+  const reference = input.reference === undefined ? undefined : clean(input.reference, 120);
   const write = (row: Record<string, unknown>) => (input.id ? supabaseAdmin.from("crm_clients").update(row).eq("id", input.id) : supabaseAdmin.from("crm_clients").insert(row)).select("id").single();
   // Callback needs a time, which setCallback sets right after; any other status ends a planned callback
-  const row = { name, email, phone, company, industry, status, ...(status === "callback" ? {} : callbackCleared()), updated_at: new Date().toISOString() };
+  const row = { name, email, phone, company, industry, ...(reference === undefined ? {} : { reference }), status, ...(status === "callback" ? {} : callbackCleared()), updated_at: new Date().toISOString() };
   let { data, error } = await write(row);
+  if (noReferenceColumn(error)) {
+    if (reference) return { ok: false, error: "Apply the CRM reference migration (20261225000000_crm_reference.sql) first." };
+    delete (row as { reference?: unknown }).reference;
+    ({ data, error } = await write(row));
+  }
   if (noCallbackColumns(error)) {
     if (status === "callback") return { ok: false, error: "Apply the callbacks migration (20261223000000_crm_callbacks.sql) first." };
     ({ data, error } = await write(withoutCallback(row)));

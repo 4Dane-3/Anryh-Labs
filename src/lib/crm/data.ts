@@ -2,7 +2,7 @@ import "server-only";
 import { DateTime } from "luxon";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { DEFAULT_BOOKING, type BookingSettings, type Busy } from "@/lib/crm/booking";
-import { DEFAULT_INFO_BODY, DEFAULT_INFO_SUBJECT } from "@/lib/crm/info-email";
+import { DEFAULT_INFO_BODY, DEFAULT_INFO_SUBJECT, DEFAULT_REFERRAL_BODY, DEFAULT_REFERRAL_SUBJECT } from "@/lib/crm/info-email";
 import { DEFAULT_CTA_LABEL, DEFAULT_OFFER, DEFAULT_PROCESS, type CrmFollowUp, type CrmFollowUpEmail, type FollowUpCopy } from "@/lib/crm/followups";
 import { dayIn, DEFAULT_SETTINGS, type CalendarMeeting, type CalendarCallback, type CrmTask, type DueTask, type ClientRef, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings } from "@/lib/crm/types";
 
@@ -29,18 +29,32 @@ export async function getFollowUpCopy(): Promise<FollowUpCopy & { ready: boolean
   };
 }
 
-export type InfoEmailSettings = { ready: boolean; subject: string; body: string; booking: BookingSettings };
+export type InfoEmailSettings = {
+  ready: boolean;
+  subject: string;
+  body: string;
+  /** The version for someone we were referred to; ready is false until migration 20261225000000 runs. */
+  referral: { ready: boolean; subject: string; body: string };
+  booking: BookingSettings;
+};
 
 /** The info email's subject and body, and the booking page's hours. Defaults before the migration (ready: false). */
 export async function getInfoEmailSettings(): Promise<InfoEmailSettings> {
-  const [settings, { data, error }] = await Promise.all([
+  const [settings, { data, error }, ref] = await Promise.all([
     getSettings(),
     supabaseAdmin.from("crm_settings").select("info_subject, info_body, booking_minutes, booking_days, booking_start, booking_end, booking_notice_hours, booking_days_ahead").eq("id", true).maybeSingle(),
+    // Read on its own, so the info email still loads before the reference migration runs
+    supabaseAdmin.from("crm_settings").select("info_ref_subject, info_ref_body").eq("id", true).maybeSingle(),
   ]);
   return {
     ready: !error,
     subject: data?.info_subject?.trim() || DEFAULT_INFO_SUBJECT,
     body: data?.info_body?.trim() || DEFAULT_INFO_BODY,
+    referral: {
+      ready: !ref.error,
+      subject: ref.data?.info_ref_subject?.trim() || DEFAULT_REFERRAL_SUBJECT,
+      body: ref.data?.info_ref_body?.trim() || DEFAULT_REFERRAL_BODY,
+    },
     booking: {
       minutes: data?.booking_minutes ?? DEFAULT_BOOKING.minutes,
       days: data?.booking_days?.length ? data.booking_days : DEFAULT_BOOKING.days,

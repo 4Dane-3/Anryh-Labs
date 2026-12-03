@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Eye, Pencil } from "lucide-react";
 import { previewInfoEmail, saveInfoEmailSettings, sendInfoEmailToClient } from "@/app/admin/crm/info-actions";
 import { clientLabel } from "@/lib/crm/types";
-import { INFO_PLACEHOLDERS } from "@/lib/crm/info-email";
+import { INFO_PLACEHOLDERS, usesReference, type InfoVersion } from "@/lib/crm/info-email";
 import type { BookingSettings } from "@/lib/crm/booking";
 import { Button, inputClass, Label } from "@/components/dashboard/ui";
 import { Modal } from "@/components/admin/crm/shared";
@@ -14,7 +14,33 @@ import { cn } from "@/lib/utils";
 // The info email ("just send me an email") in the admin: the template and booking hours (from Clients),
 // and sending it to one client with a preview (from their page). It goes from the no-reply address.
 
-export type InfoEmailCopy = { ready: boolean; subject: string; body: string; booking: BookingSettings };
+export type InfoEmailCopy = { ready: boolean; subject: string; body: string; referral: { ready: boolean; subject: string; body: string }; booking: BookingSettings };
+
+const VERSIONS: [InfoVersion, string, string][] = [
+  ["direct", "I spoke with them", "For the person you talked to on the phone."],
+  ["referral", "Someone referred me", "Opens with who sent you to them, e.g. “Sarah at the front desk suggested I reach out”."],
+];
+
+/** Which version of the info email: to the person you spoke with, or to someone they referred you to. */
+function VersionPicker({ value, onChange }: { value: InfoVersion; onChange: (v: InfoVersion) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Email version" className="grid gap-2 sm:grid-cols-2">
+      {VERSIONS.map(([v, label, hint]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          onClick={() => onChange(v)}
+          className={cn("rounded-xl border px-3.5 py-2.5 text-left transition-colors", value === v ? "border-brand/50 bg-brand/10" : "border-line hover:border-fg-faint")}
+        >
+          <span className="block text-[13px] font-medium text-fg">{label}</span>
+          <span className="mt-0.5 block text-[12px] text-fg-faint">{hint}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const DAYS: [number, string][] = [
   [1, "Mon"],
@@ -59,7 +85,8 @@ export function InfoEmailSettingsForm({ open, onClose, copy }: { open: boolean; 
 function SettingsForm({ copy, onClose }: { copy: InfoEmailCopy; onClose: () => void }) {
   const router = useRouter();
   const b = copy.booking;
-  const [f, setF] = useState({ subject: copy.subject, body: copy.body, minutes: b.minutes, days: b.days, start: b.start, end: b.end, noticeHours: b.noticeHours, daysAhead: b.daysAhead });
+  const [version, setVersion] = useState<InfoVersion>("direct");
+  const [f, setF] = useState({ subject: copy.subject, body: copy.body, refSubject: copy.referral.subject, refBody: copy.referral.body, minutes: b.minutes, days: b.days, start: b.start, end: b.end, noticeHours: b.noticeHours, daysAhead: b.daysAhead });
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -80,13 +107,23 @@ function SettingsForm({ copy, onClose }: { copy: InfoEmailCopy; onClose: () => v
       }}
     >
       {!copy.ready && <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">Run migration 20261224000000_crm_info_email_booking.sql to save this and open the booking page.</p>}
+      <VersionPicker value={version} onChange={setVersion} />
+      {version === "referral" && !copy.referral.ready && <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">Run migration 20261225000000_crm_reference.sql to save changes to this version.</p>}
       <div>
         <Label htmlFor="ie-subject">Subject</Label>
-        <input id="ie-subject" className={inputClass} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
+        {version === "direct" ? (
+          <input id="ie-subject" className={inputClass} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
+        ) : (
+          <input id="ie-subject" className={inputClass} value={f.refSubject} onChange={(e) => setF({ ...f, refSubject: e.target.value })} />
+        )}
       </div>
       <div>
         <Label htmlFor="ie-body">Message</Label>
-        <textarea id="ie-body" rows={14} className={cn(inputClass, "font-sans leading-relaxed")} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
+        {version === "direct" ? (
+          <textarea id="ie-body" rows={14} className={cn(inputClass, "font-sans leading-relaxed")} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
+        ) : (
+          <textarea id="ie-body" rows={14} className={cn(inputClass, "font-sans leading-relaxed")} value={f.refBody} onChange={(e) => setF({ ...f, refBody: e.target.value })} />
+        )}
         <Placeholders />
       </div>
       <div className="rounded-xl border border-line p-4">
@@ -135,7 +172,7 @@ function SettingsForm({ copy, onClose }: { copy: InfoEmailCopy; onClose: () => v
           disabled={previewing}
           onClick={() =>
             startPreview(async () => {
-              const r = await previewInfoEmail({ subject: f.subject, body: f.body });
+              const r = await previewInfoEmail(version === "direct" ? { version, subject: f.subject, body: f.body } : { version, subject: f.refSubject, body: f.refBody });
               if (!r.ok) return setError(r.error);
               setPreview(r.html);
             })
@@ -156,7 +193,7 @@ function SettingsForm({ copy, onClose }: { copy: InfoEmailCopy; onClose: () => v
   );
 }
 
-type SendClient = { id: string; name: string | null; company: string | null; email: string | null; unsubscribed_at?: string | null; info_email_sent_at?: string | null };
+type SendClient = { id: string; name: string | null; company: string | null; email: string | null; reference?: string | null; unsubscribed_at?: string | null; info_email_sent_at?: string | null };
 
 /** Send the info email to one client, from their page. Subject and message start from the template and can be changed for this send. */
 export function SendInfoEmailForm({ open, onClose, client, copy }: { open: boolean; onClose: () => void; client: SendClient; copy: InfoEmailCopy }) {
@@ -169,7 +206,17 @@ export function SendInfoEmailForm({ open, onClose, client, copy }: { open: boole
 
 function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEmailCopy; onClose: () => void }) {
   const router = useRouter();
-  const [f, setF] = useState({ to: client.email ?? "", subject: copy.subject, body: copy.body });
+  // A client with a reference was referred to us, so start on that version
+  const [version, setVersion] = useState<InfoVersion>(client.reference?.trim() ? "referral" : "direct");
+  const template = (v: InfoVersion) => (v === "referral" ? copy.referral : copy);
+  const [f, setF] = useState({ to: client.email ?? "", reference: client.reference ?? "", subject: template(version).subject, body: template(version).body });
+  const needsReference = usesReference(f.subject, f.body);
+  // Only the referral version (or a message naming {reference}) sends the reference, which saves it on the client
+  const sendRef = version === "referral" || needsReference ? f.reference : undefined;
+  const pick = (v: InfoVersion) => {
+    setVersion(v);
+    setF({ ...f, subject: template(v).subject, body: template(v).body });
+  };
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -182,7 +229,8 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
         e.preventDefault();
         start(async () => {
           setError(null);
-          const r = await sendInfoEmailToClient({ clientId: client.id, ...f });
+          if (needsReference && !f.reference.trim()) return setError("Add who referred you.");
+          const r = await sendInfoEmailToClient({ clientId: client.id, to: f.to, version, reference: sendRef, subject: f.subject, body: f.body });
           if (!r.ok) return setError(r.error);
           router.refresh();
           onClose();
@@ -192,6 +240,14 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
     >
       {client.unsubscribed_at && <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">They unsubscribed, so this can&apos;t be sent.</p>}
       {client.info_email_sent_at && <p className="text-[12px] text-fg-faint">Last sent {new Date(client.info_email_sent_at).toLocaleString()}.</p>}
+      <VersionPicker value={version} onChange={pick} />
+      {(version === "referral" || needsReference) && (
+        <div>
+          <Label htmlFor="se-ref">Referred by</Label>
+          <input id="se-ref" className={inputClass} value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} placeholder="Sarah at the front desk" />
+          <p className="mt-1 text-[12px] text-fg-faint">Fills {"{reference}"}, so write it the way it reads: &ldquo;{f.reference.trim() || "Sarah at the front desk"} suggested I reach out&rdquo;. Saved on the client.</p>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="se-to">To</Label>
@@ -216,7 +272,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
           disabled={previewing}
           onClick={() =>
             startPreview(async () => {
-              const r = await previewInfoEmail({ clientId: client.id, subject: f.subject, body: f.body });
+              const r = await previewInfoEmail({ clientId: client.id, version, reference: sendRef, subject: f.subject, body: f.body });
               if (!r.ok) return setError(r.error);
               setPreview(r.html);
             })

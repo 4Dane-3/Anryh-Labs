@@ -50,6 +50,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
             <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-fg-muted">
               {client.name && client.company && <span>{client.company}</span>}
               {client.industry && <span className="rounded-full border border-line px-2 py-0.5 text-[12px]">{client.industry}</span>}
+              {client.reference && <span className="text-fg-faint">Referred by {client.reference}</span>}
               {status === "callback" && client.callback_at && (
                 <button onClick={() => setModal("callback")} className="rounded-full bg-brand/15 px-2 py-0.5 text-[12px] font-medium text-brand hover:bg-brand/25">
                   Call back {fmt(client.callback_at, settings.timezone).toFormat("ccc LLL d, h:mm a")}

@@ -36,6 +36,7 @@ export type CrmClient = {
   callback_at?: string | null; // when to call them back, while status is "callback" (migration 20261223000000)
   callback_reminded_at?: string | null; // the hour-before Slack reminder went out
   info_email_sent_at?: string | null; // the info email last went out (migration 20261224000000)
+  reference?: string | null; // who referred us to them, e.g. "Sarah at the front desk" (migration 20261225000000)
   status: ClientStatus;
   custom: Record<string, CustomValue>; // keyed by CrmColumn.id
   source: "manual" | "csv";
