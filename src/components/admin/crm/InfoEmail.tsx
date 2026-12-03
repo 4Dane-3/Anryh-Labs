@@ -211,8 +211,9 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
   const template = (v: InfoVersion) => (v === "referral" ? copy.referral : copy);
   const [f, setF] = useState({ to: client.email ?? "", reference: client.reference ?? "", subject: template(version).subject, body: template(version).body });
   const needsReference = usesReference(f.subject, f.body);
-  // Only the referral version (or a message naming {reference}) sends the reference, which saves it on the client
-  const sendRef = version === "referral" || needsReference ? f.reference : undefined;
+  // Both versions send the reference (saved on the client): the referral version names them, and the direct
+  // version greets them, since they're the person you spoke with
+  const sendRef = f.reference;
   const pick = (v: InfoVersion) => {
     setVersion(v);
     setF({ ...f, subject: template(v).subject, body: template(v).body });
@@ -229,7 +230,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
         e.preventDefault();
         start(async () => {
           setError(null);
-          if (needsReference && !f.reference.trim()) return setError("Add who referred you.");
+          if ((needsReference || version === "referral") && !f.reference.trim()) return setError("Add who referred you.");
           const r = await sendInfoEmailToClient({ clientId: client.id, to: f.to, version, reference: sendRef, subject: f.subject, body: f.body });
           if (!r.ok) return setError(r.error);
           router.refresh();
@@ -241,11 +242,17 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
       {client.unsubscribed_at && <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">They unsubscribed, so this can&apos;t be sent.</p>}
       {client.info_email_sent_at && <p className="text-[12px] text-fg-faint">Last sent {new Date(client.info_email_sent_at).toLocaleString()}.</p>}
       <VersionPicker value={version} onChange={pick} />
-      {(version === "referral" || needsReference) && (
+      {version === "referral" || needsReference ? (
         <div>
           <Label htmlFor="se-ref">Referred by</Label>
           <input id="se-ref" className={inputClass} value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} placeholder="Sarah at the front desk" />
           <p className="mt-1 text-[12px] text-fg-faint">Fills {"{reference}"}, so write it the way it reads: &ldquo;{f.reference.trim() || "Sarah at the front desk"} suggested I reach out&rdquo;. Saved on the client.</p>
+        </div>
+      ) : (
+        <div>
+          <Label htmlFor="se-ref">Who you spoke with (optional)</Label>
+          <input id="se-ref" className={inputClass} value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} placeholder="Sarah at the front desk" />
+          <p className="mt-1 text-[12px] text-fg-faint">The email greets them by first name (&ldquo;Hi {f.reference.trim().split(/\s+/)[0] || "Sarah"}&rdquo;). Leave it empty to greet the contact. Saved on the client as Referred by.</p>
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -263,7 +270,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
         <textarea id="se-body" rows={12} className={cn(inputClass, "font-sans leading-relaxed")} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
         <Placeholders />
       </div>
-      <p className="text-[12px] text-fg-faint">Sent from a no-reply address. Its button opens their own booking page; a booked call lands on your calendar and pings you in Slack.</p>
+      <p className="text-[12px] text-fg-faint">Sent from a no-reply address; the footer points questions to anryhlabs@gmail.com. Its button opens their own booking page; a booked call lands on your calendar and pings you in Slack.</p>
       {error && <p className="text-[13px] text-bad">{error}</p>}
       <div className="flex items-center justify-between gap-2">
         <Button

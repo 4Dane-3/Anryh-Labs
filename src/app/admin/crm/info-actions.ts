@@ -102,7 +102,7 @@ export async function previewInfoEmail(input: { clientId?: string | null; versio
   const e = infoEmail({
     subject: input.subject?.trim() || copy.subject,
     body: input.body?.trim() || copy.body,
-    vars: infoVars(who, settings.from_name, await bookingUrl(who.email_token)),
+    vars: infoVars(who, settings.from_name, await bookingUrl(who.email_token), input.version ?? "direct"),
     from: settings.from_name,
     unsubscribeUrl: unsubscribeUrl(who.email_token),
   });
@@ -136,7 +136,7 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
     if (noReferenceColumns(error)) return { ok: false, error: NEEDS_REFERENCE_MIGRATION };
     if (error) return { ok: false, error: error.code === "23505" ? "Another client already has that email." : "Couldn't save their details." };
   }
-  const email = infoEmail({ subject, body, vars: infoVars({ ...client, reference }, settings.from_name, await bookingUrl(client.email_token)), from: settings.from_name, unsubscribeUrl: unsubscribeUrl(client.email_token) });
+  const email = infoEmail({ subject, body, vars: infoVars({ ...client, reference }, settings.from_name, await bookingUrl(client.email_token), input.version ?? "direct"), from: settings.from_name, unsubscribeUrl: unsubscribeUrl(client.email_token) });
   let outcome;
   try {
     outcome = await sendInfoEmail({ clientId: client.id, to, token: client.email_token, email, settings });
