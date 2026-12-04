@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 // The info email ("just send me an email") in the admin: the template and booking hours (from Clients),
 // and sending it to one client with a preview (from their page). It goes from the no-reply address.
 
-export type InfoEmailCopy = { ready: boolean; subject: string; body: string; referral: { ready: boolean; subject: string; body: string }; booking: BookingSettings };
+export type InfoEmailCopy = { ready: boolean; subject: string; body: string; referral: { ready: boolean; subject: string; body: string }; booking: BookingSettings; /** Anryh Labs (Slack pings, its own inbox in the footer) */ home?: boolean; /** Where the footer sends questions */ contact?: string };
 
 const VERSIONS: [InfoVersion, string, string][] = [
   ["direct", "I spoke with them", "For the person you talked to on the phone."],
@@ -270,7 +270,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
         <textarea id="se-body" rows={12} className={cn(inputClass, "font-sans leading-relaxed")} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
         <Placeholders />
       </div>
-      <p className="text-[12px] text-fg-faint">Sent from a no-reply address; the footer points questions to anryhlabs@gmail.com. Its button opens their own booking page; a booked call lands on your calendar and pings you in Slack.</p>
+      <p className="text-[12px] text-fg-faint">Sent from a no-reply address; the footer points questions to {copy.contact ?? "anryhlabs@gmail.com"}. Its button opens their own booking page; a booked call lands on your calendar{copy.home === false ? "" : " and pings you in Slack"}.</p>
       {error && <p className="text-[13px] text-bad">{error}</p>}
       <div className="flex items-center justify-between gap-2">
         <Button

@@ -7,8 +7,8 @@ export const validToken = (t: unknown): t is string => typeof t === "string" && 
 
 export async function clientByEmailToken(token: string) {
   if (!validToken(token)) return null;
-  const { data } = await supabaseAdmin.from("crm_clients").select("id, name, company, unsubscribed_at").eq("email_token", token).maybeSingle();
-  return data as { id: string; name: string | null; company: string | null; unsubscribed_at: string | null } | null;
+  const { data } = await supabaseAdmin.from("crm_clients").select("id, agency_id, name, company, unsubscribed_at").eq("email_token", token).maybeSingle();
+  return data as { id: string; agency_id: string; name: string | null; company: string | null; unsubscribed_at: string | null } | null;
 }
 
 export async function unsubscribe(token: string) {

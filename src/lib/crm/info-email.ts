@@ -70,7 +70,7 @@ Best,
 export const usesReference = (...texts: string[]) => texts.some((t) => t.includes("{reference}"));
 
 export const INFO_CTA_LABEL = "Book a 15-minute call";
-/** Where people can write to us, since the info email comes from a no-reply address. */
+/** Where people can write to Anryh Labs, since the info email comes from a no-reply address. Other agencies use their reply-to. */
 export const INFO_CONTACT_EMAIL = "anryhlabs@gmail.com";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -106,7 +106,8 @@ export function fill(text: string, v: InfoVars) {
  * The email from a subject and body (placeholders filled here). A paragraph that's just {booking_button}
  * becomes the booking button; with none, the button goes at the end.
  */
-export function infoEmail(input: { subject: string; body: string; vars: InfoVars; from: string; unsubscribeUrl: string }) {
+export function infoEmail(input: { subject: string; body: string; vars: InfoVars; from: string; unsubscribeUrl: string; /** Where questions go (the email is no-reply); Anryh Labs' inbox if left out */ contact?: string }) {
+  const contact = input.contact?.trim() || INFO_CONTACT_EMAIL;
   const subject = fill(input.subject, input.vars).replace(/\s+/g, " ").trim();
   const paras = fill(input.body, input.vars)
     .split(/\n\s*\n/)
@@ -153,7 +154,7 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
         <tr>
           <td style="padding:0 28px 28px;">
             <div style="border-top:1px solid ${LINE};padding-top:16px;font:400 12px/1.6 ${FONT};color:#94a3b8;">
-              Sent from a no-reply address, so replies aren&rsquo;t read. Questions? Email <a href="mailto:${INFO_CONTACT_EMAIL}" style="color:#64748b;">${INFO_CONTACT_EMAIL}</a>, or <a href="${esc(url)}" style="color:#94a3b8;">book a time</a>.<br />
+              Sent from a no-reply address, so replies aren&rsquo;t read. Questions? Email <a href="mailto:${esc(contact)}" style="color:#64748b;">${esc(contact)}</a>, or <a href="${esc(url)}" style="color:#94a3b8;">book a time</a>.<br />
               <a href="${esc(input.unsubscribeUrl)}" style="color:#94a3b8;">Unsubscribe</a>
             </div>
           </td>
@@ -169,7 +170,7 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
     ...paras.map((p) => (p === "{booking_button}" ? `${INFO_CTA_LABEL}: ${url}` : items(p) ? items(p)!.map((i) => `• ${i}`).join("\n") : p)).flatMap((p) => [p, ""]),
     "--",
     "Sent from a no-reply address, so replies aren't read.",
-    `Questions? Email ${INFO_CONTACT_EMAIL}, or book a time: ${url}`,
+    `Questions? Email ${contact}, or book a time: ${url}`,
     `Unsubscribe: ${input.unsubscribeUrl}`,
   ].join("\n");
 

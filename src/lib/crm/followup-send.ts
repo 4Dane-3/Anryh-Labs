@@ -1,5 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { memberNameByEmail } from "@/lib/crm/agency";
 import { getFollowUpCopy, getSettings } from "@/lib/crm/data";
 import { sendFollowUpEmail, unsubscribeUrl, type SendOutcome } from "@/lib/crm/email";
 import { blockedReason, followUpEmail, isOngoing, nextSendAt, type CrmFollowUp } from "@/lib/crm/followups";
@@ -13,11 +14,12 @@ const RETRY_MS = 60 * 60_000;
 
 export type FollowUpResult = { ok: true; outcome: SendOutcome; step: number } | { ok: false; reason: string };
 
-async function stop(clientId: string, reason: string, status: "stopped" | "finished" = "stopped") {
-  await supabaseAdmin.from("crm_followups").update({ status, stop_reason: reason, next_send_at: null, sending_at: null, updated_at: new Date().toISOString() }).eq("client_id", clientId);
+async function stop(agencyId: string, clientId: string, reason: string, status: "stopped" | "finished" = "stopped") {
+  await supabaseAdmin.from("crm_followups").update({ status, stop_reason: reason, next_send_at: null, sending_at: null, updated_at: new Date().toISOString() }).eq("agency_id", agencyId).eq("client_id", clientId);
 }
 
-export async function sendNextFollowUp(clientId: string, opts: { due?: boolean } = {}): Promise<FollowUpResult> {
+/** `agencyId` is the signed-in agency (staff's "Send the next one now"); the cron passes none and uses the row's own. */
+export async function sendNextFollowUp(clientId: string, opts: { due?: boolean; agencyId?: string } = {}): Promise<FollowUpResult> {
   const now = Date.now();
   // Claim: active, not being sent by another run, and (for the cron) due
   let q = supabaseAdmin
@@ -27,42 +29,46 @@ export async function sendNextFollowUp(clientId: string, opts: { due?: boolean }
     .eq("status", "active")
     .or(`sending_at.is.null,sending_at.lt.${new Date(now - CLAIM_STALE_MS).toISOString()}`);
   if (opts.due) q = q.lte("next_send_at", new Date(now).toISOString());
+  if (opts.agencyId) q = q.eq("agency_id", opts.agencyId);
   const { data: claimed } = await q.select("*").maybeSingle();
-  const f = claimed as (CrmFollowUp & { sending_at: string }) | null;
+  const f = claimed as (CrmFollowUp & { sending_at: string; agency_id: string }) | null;
   if (!f) return { ok: false, reason: "Nothing to send: the sequence isn't active, or an email is already going out." };
+  const ag = f.agency_id;
 
-  const [{ data: client }, { data: upcoming }, settings, copy] = await Promise.all([
-    supabaseAdmin.from("crm_clients").select("*").eq("id", clientId).maybeSingle(),
-    supabaseAdmin.from("crm_meetings").select("id").eq("client_id", clientId).neq("status", "cancelled").gte("starts_at", new Date(now).toISOString()).limit(1),
-    getSettings(),
-    getFollowUpCopy(),
+  const [{ data: client }, { data: upcoming }, settings, copy, sender] = await Promise.all([
+    supabaseAdmin.from("crm_clients").select("*").eq("agency_id", ag).eq("id", clientId).maybeSingle(),
+    supabaseAdmin.from("crm_meetings").select("id").eq("agency_id", ag).eq("client_id", clientId).neq("status", "cancelled").gte("starts_at", new Date(now).toISOString()).limit(1),
+    getSettings(ag),
+    getFollowUpCopy(ag),
+    // Signed by whoever started the follow-ups
+    memberNameByEmail(ag, f.started_by),
   ]);
   const c = client as CrmClient | null;
   if (!c) return { ok: false, reason: "That client is gone." };
   const blocked = blockedReason(c, (upcoming ?? []).length > 0, f.cadence);
   if (blocked) {
-    await stop(clientId, blocked);
+    await stop(ag, clientId, blocked);
     return { ok: false, reason: `Stopped: ${blocked.toLowerCase()}.` };
   }
 
   const step = f.sent_count + 1;
-  const email = followUpEmail({ step, total: f.max_emails, cadence: f.cadence, from: settings.from_name, client: c, copy, unsubscribeUrl: unsubscribeUrl(c.email_token!) });
+  const email = followUpEmail({ step, total: f.max_emails, cadence: f.cadence, from: settings.from_name, client: c, copy, unsubscribeUrl: unsubscribeUrl(c.email_token!), sender });
   let outcome: SendOutcome;
   try {
-    outcome = await sendFollowUpEmail({ clientId, step, to: c.email!, token: c.email_token!, email, settings });
+    outcome = await sendFollowUpEmail({ clientId, step, to: c.email!, token: c.email_token!, email, settings, sender });
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
-    await supabaseAdmin.from("crm_followup_emails").insert({ client_id: clientId, step, subject: email.subject, to_email: c.email!, outcome: "failed", error: error.slice(0, 500) });
+    await supabaseAdmin.from("crm_followup_emails").insert({ agency_id: ag, client_id: clientId, step, subject: email.subject, to_email: c.email!, outcome: "failed", error: error.slice(0, 500) });
     // Try again in an hour; the claim is released
-    await supabaseAdmin.from("crm_followups").update({ sending_at: null, next_send_at: new Date(now + RETRY_MS).toISOString(), updated_at: new Date().toISOString() }).eq("client_id", clientId);
+    await supabaseAdmin.from("crm_followups").update({ sending_at: null, next_send_at: new Date(now + RETRY_MS).toISOString(), updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("client_id", clientId);
     return { ok: false, reason: `The email didn't go: ${error}` };
   }
   if ("skipped" in outcome) {
-    await supabaseAdmin.from("crm_followups").update({ sending_at: null, updated_at: new Date().toISOString() }).eq("client_id", clientId);
+    await supabaseAdmin.from("crm_followups").update({ sending_at: null, updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("client_id", clientId);
     return { ok: false, reason: outcome.reason };
   }
 
-  await supabaseAdmin.from("crm_followup_emails").insert({ client_id: clientId, step, subject: email.subject, to_email: "sent" in outcome ? outcome.to : c.email!, outcome: "sent" in outcome ? "sent" : "logged" });
+  await supabaseAdmin.from("crm_followup_emails").insert({ agency_id: ag, client_id: clientId, step, subject: email.subject, to_email: "sent" in outcome ? outcome.to : c.email!, outcome: "sent" in outcome ? "sent" : "logged" });
   const done = !isOngoing(f.cadence) && step >= f.max_emails;
   await supabaseAdmin
     .from("crm_followups")
@@ -75,9 +81,10 @@ export async function sendNextFollowUp(clientId: string, opts: { due?: boolean }
       sending_at: null,
       updated_at: new Date().toISOString(),
     })
+    .eq("agency_id", ag)
     .eq("client_id", clientId);
   // A first email moves a fresh lead to "Contacted"
-  if (c.status === "lead") await supabaseAdmin.from("crm_clients").update({ status: "contacted", updated_at: new Date().toISOString() }).eq("id", clientId);
+  if (c.status === "lead") await supabaseAdmin.from("crm_clients").update({ status: "contacted", updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", clientId);
   return { ok: true, outcome, step };
 }
 

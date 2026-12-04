@@ -42,7 +42,7 @@ function Form({ client, onClose, onCallback }: { client: CrmClient | null; onClo
           if (!r.ok) return setError(r.error);
           onClose();
           if (wantsCallback) onCallback({ id: r.id, name: f.name || null, company: f.company || null, callback_at: client?.callback_at });
-          else if (!client) router.push(`/admin/clients/${r.id}`);
+          else if (!client) router.push(`/crm/clients/${r.id}`);
           else router.refresh();
         });
       }}

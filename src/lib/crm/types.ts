@@ -28,6 +28,7 @@ export type CustomValue = string | number | boolean | null;
 
 export type CrmClient = {
   id: string;
+  agency_id?: string;
   name: string | null; // the contact person; optional when the client is a company
   email: string | null;
   phone: string | null;
@@ -56,6 +57,7 @@ export type MeetingStatus = (typeof MEETING_STATUSES)[number];
 
 export type CrmMeeting = {
   id: string;
+  agency_id?: string;
   client_id: string;
   title: string;
   starts_at: string;

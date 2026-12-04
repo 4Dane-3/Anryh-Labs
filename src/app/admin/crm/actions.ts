@@ -2,8 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { DateTime, IANAZone } from "luxon";
-import { isAnryhAdmin } from "@/lib/auth";
-import { createSupabaseServer } from "@/lib/supabase-server";
+import { getCrm } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { phoneDigits } from "@/lib/crm/csv";
 import { getSettings } from "@/lib/crm/data";
@@ -32,16 +31,16 @@ import { callbackSetText, tellStaff } from "@/lib/crm/slack";
 
 type Result<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string };
 
-async function staff() {
-  if (!(await isAnryhAdmin())) return null;
-  const { data } = await (await createSupabaseServer()).auth.getUser();
-  return data.user?.email ?? "staff";
+/** The signed-in CRM user and their agency (every read and write below is scoped to ctx.agency.id). */
+async function crm() {
+  return getCrm().catch(() => null);
 }
+const SIGNED_OUT = "Sign in to the CRM again.";
 
 const refresh = (clientId?: string) => {
-  revalidatePath("/admin/clients");
-  revalidatePath("/admin/calendar");
-  if (clientId) revalidatePath(`/admin/clients/${clientId}`);
+  revalidatePath("/crm/clients");
+  revalidatePath("/crm/calendar");
+  if (clientId) revalidatePath(`/crm/clients/${clientId}`);
 };
 
 const clean = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "") || null;
@@ -49,8 +48,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
 
 /** Ends a client's follow-up emails (a meeting got set, they became a client, or were marked lost). No-op before the migration. */
-async function stopFollowUps(clientId: string, reason: string, keepMonthly = false) {
-  let q = supabaseAdmin.from("crm_followups").update({ status: "stopped", stop_reason: reason, next_send_at: null, updated_at: new Date().toISOString() }).eq("client_id", clientId).in("status", ["active", "paused"]);
+async function stopFollowUps(ag: string, clientId: string, reason: string, keepMonthly = false) {
+  let q = supabaseAdmin.from("crm_followups").update({ status: "stopped", stop_reason: reason, next_send_at: null, updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("client_id", clientId).in("status", ["active", "paused"]);
   if (keepMonthly) q = q.neq("cadence", "monthly");
   await q;
 }
@@ -69,7 +68,9 @@ function dupeError(e: { code?: string; message?: string }) {
 // ---------- Clients ----------
 
 export async function saveClient(input: { id?: string; name?: string; email?: string; phone?: string; company?: string; industry?: string; reference?: string; status?: string }): Promise<Result<{ id: string }>> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
   const name = clean(input.name);
   const company = clean(input.company);
   if (!name && !company) return { ok: false, error: "Add a company or a contact name." };
@@ -81,7 +82,7 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
   const industry = normalizeIndustry(input.industry);
   // Who referred us to them; only written when the form sends it
   const reference = input.reference === undefined ? undefined : clean(input.reference, 120);
-  const write = (row: Record<string, unknown>) => (input.id ? supabaseAdmin.from("crm_clients").update(row).eq("id", input.id) : supabaseAdmin.from("crm_clients").insert(row)).select("id").single();
+  const write = (row: Record<string, unknown>) => (input.id ? supabaseAdmin.from("crm_clients").update(row).eq("agency_id", ag).eq("id", input.id) : supabaseAdmin.from("crm_clients").insert({ ...row, agency_id: ag })).select("id").single();
   // Callback needs a time, which setCallback sets right after; any other status ends a planned callback
   const row = { name, email, phone, company, industry, ...(reference === undefined ? {} : { reference }), status, ...(status === "callback" ? {} : callbackCleared()), updated_at: new Date().toISOString() };
   let { data, error } = await write(row);
@@ -104,10 +105,12 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
 }
 
 export async function deleteClient(id: string): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const { data: zooms } = await supabaseAdmin.from("crm_meetings").select("zoom_meeting_id").eq("client_id", id).not("zoom_meeting_id", "is", null).gte("starts_at", new Date().toISOString());
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const { data: zooms } = await supabaseAdmin.from("crm_meetings").select("zoom_meeting_id").eq("agency_id", ag).eq("client_id", id).not("zoom_meeting_id", "is", null).gte("starts_at", new Date().toISOString());
   if (zoomReady()) for (const z of zooms ?? []) await deleteZoomMeeting(z.zoom_meeting_id!).catch(() => {});
-  const { error } = await supabaseAdmin.from("crm_clients").delete().eq("id", id);
+  const { error } = await supabaseAdmin.from("crm_clients").delete().eq("agency_id", ag).eq("id", id);
   if (error) return { ok: false, error: "Couldn't delete that client." };
   refresh();
   return { ok: true };
@@ -138,23 +141,25 @@ function coerce(col: Pick<CrmColumn, "type" | "options">, value: unknown): Custo
 
 /** One cell from the table: the status or a custom column's value. */
 export async function setClientField(clientId: string, field: string, value: unknown): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
   if (field === "status") {
     if (!(CLIENT_STATUSES as readonly string[]).includes(String(value))) return { ok: false, error: "Unknown status." };
     if (value === "callback") return { ok: false, error: "Pick a time for the callback." };
     const row = { status: value, ...callbackCleared(), updated_at: new Date().toISOString() };
-    let { error } = await supabaseAdmin.from("crm_clients").update(row).eq("id", clientId);
-    if (noCallbackColumns(error)) ({ error } = await supabaseAdmin.from("crm_clients").update(withoutCallback(row)).eq("id", clientId));
+    let { error } = await supabaseAdmin.from("crm_clients").update(row).eq("agency_id", ag).eq("id", clientId);
+    if (noCallbackColumns(error)) ({ error } = await supabaseAdmin.from("crm_clients").update(withoutCallback(row)).eq("agency_id", ag).eq("id", clientId));
     if (error) return { ok: false, error: "Couldn't save that." };
     // A client stops every sequence; lost stops all but the monthly retainer (that's who it's for)
-    if (value === "client") await stopFollowUps(clientId, "They're a client now");
-    if (value === "lost") await stopFollowUps(clientId, "Marked lost", true);
+    if (value === "client") await stopFollowUps(ag, clientId, "They're a client now");
+    if (value === "lost") await stopFollowUps(ag, clientId, "Marked lost", true);
     refresh(clientId);
     return { ok: true };
   }
   const [{ data: col }, { data: client }] = await Promise.all([
-    supabaseAdmin.from("crm_columns").select("type, options").eq("id", field).maybeSingle(),
-    supabaseAdmin.from("crm_clients").select("custom").eq("id", clientId).maybeSingle(),
+    supabaseAdmin.from("crm_columns").select("type, options").eq("agency_id", ag).eq("id", field).maybeSingle(),
+    supabaseAdmin.from("crm_clients").select("custom").eq("agency_id", ag).eq("id", clientId).maybeSingle(),
   ]);
   if (!col || !client) return { ok: false, error: "That column or client is gone." };
   const v = coerce(col as CrmColumn, value);
@@ -162,7 +167,7 @@ export async function setClientField(clientId: string, field: string, value: unk
   const custom = { ...(client.custom as Record<string, CustomValue>) };
   if (v === null) delete custom[field];
   else custom[field] = v;
-  const { error } = await supabaseAdmin.from("crm_clients").update({ custom, updated_at: new Date().toISOString() }).eq("id", clientId);
+  const { error } = await supabaseAdmin.from("crm_clients").update({ custom, updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", clientId);
   if (error) return { ok: false, error: "Couldn't save that." };
   refresh(clientId);
   return { ok: true };
@@ -180,19 +185,21 @@ const withoutCallback = (row: Record<string, unknown>) => Object.fromEntries(Obj
  * staff get a Slack ping now, and another an hour before (the crm-reminders cron).
  */
 export async function setCallback(clientId: string, local: string, note?: string): Promise<Result<{ at: string }>> {
-  const who = await staff();
-  if (!who) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const who = ctx.member.email;
   if (!isUuid(clientId)) return { ok: false, error: "That client is gone." };
-  const settings = await getSettings();
+  const settings = await getSettings(ag);
   const at = DateTime.fromISO(String(local ?? ""), { zone: settings.timezone });
   if (!at.isValid) return { ok: false, error: "Pick a date and time." };
   if (at.toMillis() < Date.now() - 5 * 60_000) return { ok: false, error: "That time has already passed." };
   if (at.toMillis() > Date.now() + 366 * 86_400_000) return { ok: false, error: "Pick a time within the next year." };
   const iso = at.toUTC().toISO()!;
-  const { data: before } = await supabaseAdmin.from("crm_clients").select("callback_at").eq("id", clientId).maybeSingle();
+  const { data: before } = await supabaseAdmin.from("crm_clients").select("callback_at").eq("agency_id", ag).eq("id", clientId).maybeSingle();
   const { data, error } = await supabaseAdmin
     .from("crm_clients")
-    .update({ status: "callback", callback_at: iso, callback_reminded_at: null, updated_at: new Date().toISOString() })
+    .update({ status: "callback", callback_at: iso, callback_reminded_at: null, updated_at: new Date().toISOString() }).eq("agency_id", ag)
     .eq("id", clientId)
     .select("id, name, company, phone")
     .maybeSingle();
@@ -200,9 +207,9 @@ export async function setCallback(clientId: string, local: string, note?: string
   if (error) return { ok: false, error: "Couldn't save the callback." };
   if (!data) return { ok: false, error: "That client is gone." };
   const text = clean(note, 2000);
-  await supabaseAdmin.from("crm_notes").insert({ client_id: clientId, body: `Callback set for ${at.toFormat("ccc, LLL d 'at' h:mm a")}${text ? `: ${text}` : "."}`, author: who });
+  await supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: clientId, body: `Callback set for ${at.toFormat("ccc, LLL d 'at' h:mm a")}${text ? `: ${text}` : "."}`, author: who });
   const moved = !!before?.callback_at && before.callback_at !== iso;
-  await tellStaff(callbackSetText(data, iso, settings.timezone, moved)).catch((e) => console.error("crm callback slack failed", e));
+  if (ctx.agency.is_home) await tellStaff(callbackSetText(data, iso, settings.timezone, moved)).catch((e) => console.error("crm callback slack failed", e));
   refresh(clientId);
   return { ok: true, at: iso };
 }
@@ -212,13 +219,15 @@ export async function setCallback(clientId: string, local: string, note?: string
  * email, and anyone already in the list by email or phone, including repeats inside the file itself.
  */
 export async function importClients(rows: ImportRow[]): Promise<Result<{ imported: number; duplicates: number; invalid: number; cleaned: number }>> {
-  const who = await staff();
-  if (!who) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const who = ctx.member.email;
   if (!Array.isArray(rows) || rows.length > 2000) return { ok: false, error: "Send at most 2,000 rows at a time." };
 
   const [{ data: existing }, { data: cols }] = await Promise.all([
-    supabaseAdmin.from("crm_clients").select("name, company, email, phone").limit(50000),
-    supabaseAdmin.from("crm_columns").select("id, type, options"),
+    supabaseAdmin.from("crm_clients").select("name, company, email, phone").eq("agency_id", ag).limit(50000),
+    supabaseAdmin.from("crm_columns").select("id, type, options").eq("agency_id", ag),
   ]);
   const emails = new Set((existing ?? []).map((c) => c.email?.toLowerCase()).filter(Boolean));
   const phones = new Set((existing ?? []).map((c) => c.phone && phoneDigits(c.phone)).filter(Boolean));
@@ -272,7 +281,7 @@ export async function importClients(rows: ImportRow[]): Promise<Result<{ importe
   let imported = 0;
   for (let i = 0; i < insert.length; i += 500) {
     const batch = insert.slice(i, i + 500);
-    const { data, error } = await supabaseAdmin.from("crm_clients").insert(batch.map((b) => b.row)).select("id");
+    const { data, error } = await supabaseAdmin.from("crm_clients").insert(batch.map((b) => ({ ...b.row, agency_id: ag }))).select("id");
     if (noIndustryColumn(error)) {
       refresh();
       return { ok: false, error: `Stopped after ${imported} rows: apply the CRM industry migration (20261222000000_crm_industry.sql) to import an Industry column.` };
@@ -282,7 +291,7 @@ export async function importClients(rows: ImportRow[]): Promise<Result<{ importe
       // Someone was added meanwhile: fall back to one at a time so the rest still go in
       ids = [];
       for (const b of batch) {
-        const one = await supabaseAdmin.from("crm_clients").insert(b.row).select("id").single();
+        const one = await supabaseAdmin.from("crm_clients").insert({ ...b.row, agency_id: ag }).select("id").single();
         // Only a clash with the unique email/phone index is a duplicate; anything else stops the import
         if (one.error && one.error.code !== "23505") {
           refresh();
@@ -293,7 +302,7 @@ export async function importClients(rows: ImportRow[]): Promise<Result<{ importe
       }
     }
     imported += ids.filter(Boolean).length;
-    const notes = batch.flatMap((b, j) => (b.note && ids[j] ? [{ client_id: ids[j], body: b.note, author: `${who} (CSV import)` }] : []));
+    const notes = batch.flatMap((b, j) => (b.note && ids[j] ? [{ agency_id: ag, client_id: ids[j], body: b.note, author: `${who} (CSV import)` }] : []));
     if (notes.length) await supabaseAdmin.from("crm_notes").insert(notes);
   }
   refresh();
@@ -312,7 +321,9 @@ function cleanOptions(type: ColumnType, options: unknown) {
 }
 
 export async function saveColumn(input: { id?: string; label: string; type: string; options?: { value: string; color: string }[] }): Promise<Result<{ column: CrmColumn }>> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
   const label = clean(input.label, 60);
   if (!label) return { ok: false, error: "Name the column." };
   if (!(COLUMN_TYPES as readonly string[]).includes(input.type)) return { ok: false, error: "Pick a column type." };
@@ -321,10 +332,10 @@ export async function saveColumn(input: { id?: string; label: string; type: stri
   if (type === "select" && !options.length) return { ok: false, error: "Add at least one option." };
   let res;
   if (input.id) {
-    res = await supabaseAdmin.from("crm_columns").update({ label, options }).eq("id", input.id).select("id, label, type, options, position").single();
+    res = await supabaseAdmin.from("crm_columns").update({ label, options }).eq("agency_id", ag).eq("id", input.id).select("id, label, type, options, position").single();
   } else {
-    const { data: last } = await supabaseAdmin.from("crm_columns").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
-    res = await supabaseAdmin.from("crm_columns").insert({ label, type, options, position: (last?.position ?? -1) + 1 }).select("id, label, type, options, position").single();
+    const { data: last } = await supabaseAdmin.from("crm_columns").select("position").eq("agency_id", ag).order("position", { ascending: false }).limit(1).maybeSingle();
+    res = await supabaseAdmin.from("crm_columns").insert({ agency_id: ag, label, type, options, position: (last?.position ?? -1) + 1 }).select("id, label, type, options, position").single();
   }
   if (res.error) return { ok: false, error: "Couldn't save that column." };
   refresh();
@@ -333,22 +344,26 @@ export async function saveColumn(input: { id?: string; label: string; type: stri
 
 /** Removes the column. Its values stay on the client rows, unseen, until a client is next saved. */
 export async function deleteColumn(id: string): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const { error } = await supabaseAdmin.from("crm_columns").delete().eq("id", id);
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const { error } = await supabaseAdmin.from("crm_columns").delete().eq("agency_id", ag).eq("id", id);
   if (error) return { ok: false, error: "Couldn't delete that column." };
   refresh();
   return { ok: true };
 }
 
 export async function moveColumn(id: string, dir: -1 | 1): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const { data } = await supabaseAdmin.from("crm_columns").select("id, position").order("position").order("created_at");
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const { data } = await supabaseAdmin.from("crm_columns").select("id, position").eq("agency_id", ag).order("position").order("created_at");
   const list = data ?? [];
   const i = list.findIndex((c) => c.id === id);
   const j = i + dir;
   if (i < 0 || j < 0 || j >= list.length) return { ok: true };
   [list[i], list[j]] = [list[j], list[i]];
-  await Promise.all(list.map((c, k) => supabaseAdmin.from("crm_columns").update({ position: k }).eq("id", c.id)));
+  await Promise.all(list.map((c, k) => supabaseAdmin.from("crm_columns").update({ position: k }).eq("agency_id", ag).eq("id", c.id)));
   refresh();
   return { ok: true };
 }
@@ -356,19 +371,23 @@ export async function moveColumn(id: string, dir: -1 | 1): Promise<Result> {
 // ---------- Notes ----------
 
 export async function addNote(clientId: string, body: string): Promise<Result> {
-  const who = await staff();
-  if (!who) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const who = ctx.member.email;
   const text = clean(body, 10000);
   if (!text) return { ok: false, error: "Write something first." };
-  const { error } = await supabaseAdmin.from("crm_notes").insert({ client_id: clientId, body: text, author: who });
+  const { error } = await supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: clientId, body: text, author: who });
   if (error) return { ok: false, error: "Couldn't save that note." };
   refresh(clientId);
   return { ok: true };
 }
 
 export async function deleteNote(id: number, clientId: string): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const { error } = await supabaseAdmin.from("crm_notes").delete().eq("id", id);
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const { error } = await supabaseAdmin.from("crm_notes").delete().eq("agency_id", ag).eq("id", id);
   if (error) return { ok: false, error: "Couldn't delete that note." };
   refresh(clientId);
   return { ok: true };
@@ -392,7 +411,9 @@ export type MeetingInput = {
 };
 
 export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: string }>> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
   if (!isUuid(input.clientId)) return { ok: false, error: "Pick a client." };
   const title = clean(input.title);
   if (!title) return { ok: false, error: "Give the meeting a title." };
@@ -412,8 +433,8 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
   }
 
   const [{ data: client }, previous] = await Promise.all([
-    supabaseAdmin.from("crm_clients").select("id, name, company, email, status").eq("id", input.clientId).maybeSingle(),
-    input.id ? supabaseAdmin.from("crm_meetings").select("*").eq("id", input.id).maybeSingle().then((r) => r.data as CrmMeeting | null) : Promise.resolve(null),
+    supabaseAdmin.from("crm_clients").select("id, name, company, email, status").eq("agency_id", ag).eq("id", input.clientId).maybeSingle(),
+    input.id ? supabaseAdmin.from("crm_meetings").select("*").eq("agency_id", ag).eq("id", input.id).maybeSingle().then((r) => r.data as CrmMeeting | null) : Promise.resolve(null),
   ]);
   if (!client) return { ok: false, error: "That client is gone." };
   if (input.send && !client.email) return { ok: false, error: `${clientLabel(client)} has no email. Add one, or save without sending.` };
@@ -424,7 +445,7 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
   let meetingDetails = clean(input.meetingDetails, 2000);
   let zoomId = previous?.zoom_meeting_id ?? null;
   if (input.zoom) {
-    if (!zoomReady()) return { ok: false, error: "Zoom isn't connected: add ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET." };
+    if (!zoomReady() || !ctx.agency.is_home) return { ok: false, error: "Zoom isn't connected for your agency. Paste your meeting link instead." };
     try {
       const z = await upsertZoomMeeting({ id: zoomId, topic: title, startsAt, minutes, timezone: input.timezone });
       zoomId = z.id;
@@ -454,25 +475,25 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
     ...(previous && input.send ? { sequence: previous.sequence + 1, nudge_sent_at: null } : {}),
   };
   const res = previous
-    ? await supabaseAdmin.from("crm_meetings").update(row).eq("id", previous.id).select("*").single()
-    : await supabaseAdmin.from("crm_meetings").insert(row).select("*").single();
+    ? await supabaseAdmin.from("crm_meetings").update(row).eq("agency_id", ag).eq("id", previous.id).select("*").single()
+    : await supabaseAdmin.from("crm_meetings").insert({ ...row, agency_id: ag }).select("*").single();
   if (res.error) return { ok: false, error: "Couldn't save that meeting." };
   let meeting = res.data as CrmMeeting;
 
-  if (client.status === "lead" || client.status === "contacted") await supabaseAdmin.from("crm_clients").update({ status: "meeting" }).eq("id", client.id);
-  await stopFollowUps(client.id, "They have a meeting coming up");
+  if (client.status === "lead" || client.status === "contacted") await supabaseAdmin.from("crm_clients").update({ status: "meeting" }).eq("agency_id", ag).eq("id", client.id);
+  await stopFollowUps(ag, client.id, "They have a meeting coming up");
 
   let message = previous ? "Meeting saved." : "Meeting saved as a draft.";
   if (input.send) {
     try {
-      const settings = await getSettings();
+      const settings = await getSettings(ag);
       const kind = previous && previous.invited_at && previous.status !== "cancelled" ? "update" : "invite";
       if (meeting.status === "draft" || meeting.status === "cancelled") {
-        const upd = await supabaseAdmin.from("crm_meetings").update({ status: "invited", cancelled_at: null, cancelled_by: null, confirmed_at: null, reminder_sent_at: null, hour_reminder_sent_at: null, nudge_sent_at: null }).eq("id", meeting.id).select("*").single();
+        const upd = await supabaseAdmin.from("crm_meetings").update({ status: "invited", cancelled_at: null, cancelled_by: null, confirmed_at: null, reminder_sent_at: null, hour_reminder_sent_at: null, nudge_sent_at: null }).eq("agency_id", ag).eq("id", meeting.id).select("*").single();
         if (upd.data) meeting = upd.data as CrmMeeting;
       }
       const outcome = await sendMeetingEmail({ kind, meeting, client: { name: client.name, email: client.email! }, settings });
-      await supabaseAdmin.from("crm_meetings").update({ invited_at: new Date().toISOString() }).eq("id", meeting.id);
+      await supabaseAdmin.from("crm_meetings").update({ invited_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", meeting.id);
       message = describeOutcome(outcome, kind === "update" ? "Update" : "Invite");
     } catch (e) {
       console.error("crm invite failed", e);
@@ -485,13 +506,15 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
 }
 
 export async function cancelMeeting(id: string, notify: boolean): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const { data } = await supabaseAdmin.from("crm_meetings").select("*, client:crm_clients(name, company, email)").eq("id", id).maybeSingle();
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const { data } = await supabaseAdmin.from("crm_meetings").select("*, client:crm_clients(name, company, email)").eq("agency_id", ag).eq("id", id).maybeSingle();
   if (!data) return { ok: false, error: "That meeting is gone." };
   const m = data as CrmMeeting & { client: { name: string; email: string | null } };
   const { data: updated, error } = await supabaseAdmin
     .from("crm_meetings")
-    .update({ status: "cancelled", cancelled_at: new Date().toISOString(), cancelled_by: "staff", sequence: m.sequence + 1 })
+    .update({ status: "cancelled", cancelled_at: new Date().toISOString(), cancelled_by: "staff", sequence: m.sequence + 1 }).eq("agency_id", ag)
     .eq("id", id)
     .select("*")
     .single();
@@ -500,7 +523,7 @@ export async function cancelMeeting(id: string, notify: boolean): Promise<Result
   let message = "Meeting cancelled.";
   if (notify && m.invited_at && m.client.email) {
     try {
-      const outcome = await sendMeetingEmail({ kind: "cancel", meeting: updated as CrmMeeting, client: { name: m.client.name, email: m.client.email }, settings: await getSettings() });
+      const outcome = await sendMeetingEmail({ kind: "cancel", meeting: updated as CrmMeeting, client: { name: m.client.name, email: m.client.email }, settings: await getSettings(ag) });
       message = `Meeting cancelled. ${describeOutcome(outcome, "Cancellation")}`;
     } catch (e) {
       message = `Meeting cancelled, but the email didn't send: ${e instanceof Error ? e.message : "unknown error"}`;
@@ -511,8 +534,10 @@ export async function cancelMeeting(id: string, notify: boolean): Promise<Result
 }
 
 export async function deleteMeeting(id: string): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const { data } = await supabaseAdmin.from("crm_meetings").delete().eq("id", id).select("client_id, zoom_meeting_id").maybeSingle();
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const { data } = await supabaseAdmin.from("crm_meetings").delete().eq("agency_id", ag).eq("id", id).select("client_id, zoom_meeting_id").maybeSingle();
   if (data?.zoom_meeting_id && zoomReady()) await deleteZoomMeeting(data.zoom_meeting_id).catch(() => {});
   refresh(data?.client_id);
   return { ok: true };
@@ -526,23 +551,25 @@ export async function deleteMeeting(id: string): Promise<Result> {
  * (and, after "Follow up", optional check-in tasks; those are never emailed automatically).
  */
 export async function markOutcome(input: { meetingId: string; outcome: string; nextStep?: string; checkIns?: number[] }): Promise<Result> {
-  const who = await staff();
-  if (!who) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const who = ctx.member.email;
   if (!(MEETING_OUTCOMES as readonly string[]).includes(input.outcome)) return { ok: false, error: "Pick what happened." };
   const outcome = input.outcome as MeetingOutcome;
   const nextStep = input.nextStep && input.nextStep in NEXT_STEPS ? (input.nextStep as NextStep) : null;
   if (outcome === "showed" && !nextStep) return { ok: false, error: "Pick the next step." };
 
-  const { data } = await supabaseAdmin.from("crm_meetings").select("*, client:crm_clients(id, name, company, email, status)").eq("id", input.meetingId).maybeSingle();
+  const { data } = await supabaseAdmin.from("crm_meetings").select("*, client:crm_clients(id, name, company, email, status)").eq("agency_id", ag).eq("id", input.meetingId).maybeSingle();
   if (!data) return { ok: false, error: "That meeting is gone." };
   const m = data as CrmMeeting & { client: { id: string; name: string | null; company: string | null; email: string | null; status: ClientStatus } };
   if (m.status === "cancelled") return { ok: false, error: "That meeting was cancelled." };
   if (Date.parse(m.starts_at) > Date.now()) return { ok: false, error: "That meeting hasn't started yet." };
 
-  const { error } = await supabaseAdmin.from("crm_meetings").update({ outcome, outcome_at: new Date().toISOString() }).eq("id", m.id);
+  const { error } = await supabaseAdmin.from("crm_meetings").update({ outcome, outcome_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", m.id);
   if (error) return { ok: false, error: "Couldn't save that." };
 
-  const settings = await getSettings();
+  const settings = await getSettings(ag);
   const today = dayIn(settings.timezone, Date.now());
   const label = clientLabel(m.client);
   const tasks: { title: string; due_on: string }[] = [];
@@ -553,7 +580,7 @@ export async function markOutcome(input: { meetingId: string; outcome: string; n
     if (m.client.email && !m.rebook_sent_at) {
       try {
         const outcomeEmail = await sendMeetingEmail({ kind: "rebook", meeting: m, client: { name: m.client.name, email: m.client.email }, settings });
-        await supabaseAdmin.from("crm_meetings").update({ rebook_sent_at: new Date().toISOString() }).eq("id", m.id);
+        await supabaseAdmin.from("crm_meetings").update({ rebook_sent_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", m.id);
         message = `Marked as a no-show. ${describeOutcome(outcomeEmail, "Rebook email")} A "Call" task is on today's list.`;
       } catch (e) {
         message = `Marked as a no-show, but the rebook email didn't send: ${e instanceof Error ? e.message : "unknown error"}`;
@@ -568,13 +595,13 @@ export async function markOutcome(input: { meetingId: string; outcome: string; n
     if (nextStep === "won") tasks.push({ title: `Kick off with ${label}`, due_on: today });
     if (nextStep === "lost") tasks.push({ title: `Note why ${label} said no`, due_on: today });
     const status: ClientStatus | null = nextStep === "won" ? "client" : nextStep === "lost" ? "lost" : null;
-    if (status && status !== m.client.status) await supabaseAdmin.from("crm_clients").update({ status, updated_at: new Date().toISOString() }).eq("id", m.client.id);
+    if (status && status !== m.client.status) await supabaseAdmin.from("crm_clients").update({ status, updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", m.client.id);
     message = `Saved. ${tasks.length === 1 ? "A task was" : `${tasks.length} tasks were`} added.`;
   } else if (outcome === "rescheduled") {
     message = "Marked as rescheduled. Schedule the new time from the client's page.";
   }
 
-  if (tasks.length) await supabaseAdmin.from("crm_tasks").insert(tasks.map((t) => ({ ...t, client_id: m.client.id, meeting_id: m.id, created_by: who })));
+  if (tasks.length) await supabaseAdmin.from("crm_tasks").insert(tasks.map((t) => ({ ...t, agency_id: ag, client_id: m.client.id, meeting_id: m.id, created_by: who })));
   refresh(m.client.id);
   return { ok: true, message };
 }
@@ -584,29 +611,35 @@ export async function markOutcome(input: { meetingId: string; outcome: string; n
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function addTask(input: { clientId: string; title: string; dueOn: string; meetingId?: string | null }): Promise<Result> {
-  const who = await staff();
-  if (!who) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const who = ctx.member.email;
   if (!isUuid(input.clientId)) return { ok: false, error: "Pick a client." };
   const title = clean(input.title);
   if (!title) return { ok: false, error: "Say what needs doing." };
   if (!DAY.test(input.dueOn) || !DateTime.fromISO(input.dueOn).isValid) return { ok: false, error: "Pick a due date." };
-  const { error } = await supabaseAdmin.from("crm_tasks").insert({ client_id: input.clientId, title, due_on: input.dueOn, meeting_id: input.meetingId && isUuid(input.meetingId) ? input.meetingId : null, created_by: who });
+  const { error } = await supabaseAdmin.from("crm_tasks").insert({ agency_id: ag, client_id: input.clientId, title, due_on: input.dueOn, meeting_id: input.meetingId && isUuid(input.meetingId) ? input.meetingId : null, created_by: who });
   if (error) return { ok: false, error: "Couldn't add that task." };
   refresh(input.clientId);
   return { ok: true };
 }
 
 export async function setTaskDone(id: string, done: boolean): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const { data, error } = await supabaseAdmin.from("crm_tasks").update({ done_at: done ? new Date().toISOString() : null }).eq("id", id).select("client_id").maybeSingle();
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const { data, error } = await supabaseAdmin.from("crm_tasks").update({ done_at: done ? new Date().toISOString() : null }).eq("agency_id", ag).eq("id", id).select("client_id").maybeSingle();
   if (error || !data) return { ok: false, error: "Couldn't update that task." };
   refresh(data.client_id);
   return { ok: true };
 }
 
 export async function deleteTask(id: string): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const { data } = await supabaseAdmin.from("crm_tasks").delete().eq("id", id).select("client_id").maybeSingle();
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const { data } = await supabaseAdmin.from("crm_tasks").delete().eq("agency_id", ag).eq("id", id).select("client_id").maybeSingle();
   refresh(data?.client_id);
   return { ok: true };
 }
@@ -614,7 +647,9 @@ export async function deleteTask(id: string): Promise<Result> {
 // ---------- Settings ----------
 
 export async function saveSettings(input: { meetingUrl?: string; meetingDetails?: string; fromName: string; replyTo?: string; timezone: string; defaultMinutes: number }): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
   const fromName = clean(input.fromName, 80);
   if (!fromName) return { ok: false, error: "Add the name invites go out under." };
   const replyTo = clean(input.replyTo)?.toLowerCase() ?? null;
@@ -625,7 +660,7 @@ export async function saveSettings(input: { meetingUrl?: string; meetingDetails?
   const minutes = Math.round(Number(input.defaultMinutes));
   if (!(minutes >= 5 && minutes <= 480)) return { ok: false, error: "Default length must be 5 minutes to 8 hours." };
   const { error } = await supabaseAdmin.from("crm_settings").upsert({
-    id: true,
+    agency_id: ag,
     meeting_url: meetingUrl,
     meeting_details: clean(input.meetingDetails, 2000),
     from_name: fromName,

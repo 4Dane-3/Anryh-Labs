@@ -34,7 +34,7 @@ export function CalendarView({ view, anchor, meetings, callbacks = [], clients, 
   const [now] = useState(() => Date.now());
 
   const step = view === "month" ? { months: 1 } : { weeks: 1 };
-  const href = (d: DateTime, v = view) => `/admin/calendar?view=${v}&d=${d.toISODate()}`;
+  const href = (d: DateTime, v = view) => `/crm/calendar?view=${v}&d=${d.toISODate()}`;
   const title = view === "month" ? a.toFormat("LLLL yyyy") : `${weekStart(a).toFormat("LLL d")} – ${weekStart(a).plus({ days: 6 }).toFormat(weekStart(a).month === weekStart(a).plus({ days: 6 }).month ? "d, yyyy" : "LLL d, yyyy")}`;
   const shown: Shown[] = meetings.map((m) => ({ ...m, phase: meetingPhase(m, now, tz) }));
   const byDay = new Map<string, Shown[]>();
@@ -134,7 +134,7 @@ function CallChip({ c, tz, now }: { c: CalendarCallback; tz: string; now: number
   const label = c.company?.trim() || clientLabel(c);
   return (
     <Link
-      href={`/admin/clients/${c.id}`}
+      href={`/crm/clients/${c.id}`}
       onClick={(e) => e.stopPropagation()}
       title={`Call back ${label}${c.name && c.company ? ` (${c.name})` : ""}${c.phone ? ` · ${c.phone}` : ""}`}
       className={cn("flex w-full items-center gap-1 truncate rounded border border-dashed px-1.5 py-0.5 text-left text-[11px] hover:brightness-125", late ? "border-bad/40 bg-bad/10 text-fg" : "border-brand/40 bg-brand/5 text-fg")}

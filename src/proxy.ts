@@ -67,10 +67,18 @@ export async function proxy(request: NextRequest) {
     return new NextResponse("View only: you're looking at an agent's dashboard. Go back to the admin dashboard to stop viewing.", { status: 403 });
   }
 
+  // The CRM (/crm) signs in like the dashboard, then comes back to /crm
+  const crmBypass = process.env.NODE_ENV === "development" && process.env.DEV_ADMIN === "1";
   if (!user && !devBypass && (pathname.startsWith("/dashboard") || pathname.startsWith("/admin"))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
+    return NextResponse.redirect(url);
+  }
+  if (!user && !crmBypass && pathname.startsWith("/crm")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = `?next=${encodeURIComponent("/crm")}`;
     return NextResponse.redirect(url);
   }
 
@@ -78,7 +86,8 @@ export async function proxy(request: NextRequest) {
   // there (to sign out or use another email); only bounce them when there's no error to show.
   if ((user || devBypass) && pathname === "/login" && !request.nextUrl.searchParams.get("error")) {
     const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
+    const next = request.nextUrl.searchParams.get("next");
+    url.pathname = next === "/crm" || next?.startsWith("/crm/") ? next : "/dashboard";
     url.search = "";
     return NextResponse.redirect(url);
   }
@@ -87,5 +96,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/prepare", "/roof-replacement", "/roof-repair", "/storm-damage", "/roof-inspection", "/gutters", "/siding", "/dashboard/:path*", "/api/dashboard/:path*", "/admin/:path*", "/admin", "/login"],
+  matcher: ["/", "/prepare", "/roof-replacement", "/roof-repair", "/storm-damage", "/roof-inspection", "/gutters", "/siding", "/dashboard/:path*", "/api/dashboard/:path*", "/admin/:path*", "/admin", "/crm/:path*", "/crm", "/login"],
 };

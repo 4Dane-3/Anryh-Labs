@@ -297,7 +297,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
                         />
                       </td>
                       <td className="px-3 py-1.5">
-                        <Link href={`/admin/clients/${c.id}`} className="font-medium text-fg hover:text-brand">
+                        <Link href={`/crm/clients/${c.id}`} className="font-medium text-fg hover:text-brand">
                           {clientLabel(c)}
                         </Link>
                         {c.followup && (

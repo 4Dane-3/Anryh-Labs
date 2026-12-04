@@ -23,7 +23,7 @@ export const callbackWhen = (iso: string, zone: string) => DateTime.fromISO(iso)
 function who(c: CallbackClient) {
   const title = c.company?.trim() || clientLabel(c);
   const contact = c.company?.trim() && c.name?.trim() ? ` (${c.name.trim()})` : "";
-  return `*${title}*${contact}${c.phone ? ` · ${c.phone}` : ""} · <${appUrl()}/admin/clients/${c.id}|Open>`;
+  return `*${title}*${contact}${c.phone ? ` · ${c.phone}` : ""} · <${appUrl()}/crm/clients/${c.id}|Open>`;
 }
 
 export const callbackSetText = (c: CallbackClient, at: string, zone: string, changed: boolean) =>
