@@ -27,7 +27,7 @@ import {
   type OptionColor,
   normalizeIndustry,
 } from "@/lib/crm/types";
-import { callbackSetText, tellStaff } from "@/lib/crm/slack";
+import { callbackSetText, tellAgency } from "@/lib/crm/slack";
 
 type Result<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string };
 
@@ -209,7 +209,7 @@ export async function setCallback(clientId: string, local: string, note?: string
   const text = clean(note, 2000);
   await supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: clientId, body: `Callback set for ${at.toFormat("ccc, LLL d 'at' h:mm a")}${text ? `: ${text}` : "."}`, author: who });
   const moved = !!before?.callback_at && before.callback_at !== iso;
-  if (ctx.agency.is_home) await tellStaff(callbackSetText(data, iso, settings.timezone, moved)).catch((e) => console.error("crm callback slack failed", e));
+  await tellAgency(ag, callbackSetText(data, iso, settings.timezone, moved)).catch((e) => console.error("crm callback slack failed", e));
   refresh(clientId);
   return { ok: true, at: iso };
 }

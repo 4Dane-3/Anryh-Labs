@@ -270,7 +270,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
         <textarea id="se-body" rows={12} className={cn(inputClass, "font-sans leading-relaxed")} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
         <Placeholders />
       </div>
-      <p className="text-[12px] text-fg-faint">Sent from a no-reply address; the footer points questions to {copy.contact ?? "anryhlabs@gmail.com"}. Its button opens their own booking page; a booked call lands on your calendar{copy.home === false ? "" : " and pings you in Slack"}.</p>
+      <p className="text-[12px] text-fg-faint">Sent from a no-reply address; the footer points questions to {copy.contact ?? "anryhlabs@gmail.com"}. Its button opens their own booking page; a booked call lands on your calendar and Migz pings your team in Slack.</p>
       {error && <p className="text-[13px] text-bad">{error}</p>}
       <div className="flex items-center justify-between gap-2">
         <Button

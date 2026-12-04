@@ -6,7 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getInfoEmailSettings, getSettings } from "@/lib/crm/data";
 import { appUrl, describeOutcome, sendInfoEmail, unsubscribeUrl } from "@/lib/crm/email";
 import { INFO_CONTACT_EMAIL, infoEmail, infoVars, usesReference, type InfoVersion } from "@/lib/crm/info-email";
-import { infoSentText, tellStaff } from "@/lib/crm/slack";
+import { infoSentText, tellAgency } from "@/lib/crm/slack";
 
 // The info email ("just send me an email"): its template and booking hours, the preview, and sending it
 // to a client from the admin. Staff only.
@@ -168,7 +168,7 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
       .eq("id", client.id),
     supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: client.id, body: `Info email${usesReference(subject, body) && reference ? ` (referred by ${reference})` : ""} ${"sent" in outcome ? "sent" : "logged (dev, not sent)"} to ${to}: “${email.subject}”. It links to the booking page.`, author: who }),
   ]);
-  if (ctx.agency.is_home) await tellStaff(infoSentText(client, to, "sent" in outcome ? "sent" : "logged")).catch((e) => console.error("crm info slack failed", e));
+  await tellAgency(ag, infoSentText(client, to, "sent" in outcome ? "sent" : "logged")).catch((e) => console.error("crm info slack failed", e));
   revalidatePath("/crm/clients");
   revalidatePath(`/crm/clients/${client.id}`);
   return { ok: true, message: describeOutcome(outcome, "Info email") };

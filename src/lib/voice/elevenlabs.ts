@@ -77,24 +77,30 @@ export type OutboundResult =
   | { ok: false; error: string };
 
 /** POST /v1/convai/twilio/outbound-call. Resolves when ElevenLabs has handed the call to Twilio. */
-export async function placeOutboundCall(toNumber: string, dynamicVariables: Record<string, string>, opts: { agentId?: string } = {}): Promise<OutboundResult> {
+export async function placeOutboundCall(
+  toNumber: string,
+  dynamicVariables: Record<string, string>,
+  // Another agency's own ElevenLabs (CRM demo calls): its key, number and the number's provider
+  opts: { agentId?: string; apiKey?: string; phoneNumberId?: string; provider?: "twilio" | "sip_trunk" } = {},
+): Promise<OutboundResult> {
   const c = voiceConfig();
+  const apiKey = opts.apiKey ?? c.apiKey;
   const target = dialTarget(toNumber);
   if ("refused" in target) return { ok: false, error: target.refused };
   const body = {
     agent_id: opts.agentId ?? c.agentId,
-    agent_phone_number_id: c.phoneNumberId,
+    agent_phone_number_id: opts.phoneNumberId ?? c.phoneNumberId,
     to_number: target.to,
     conversation_initiation_client_data: { dynamic_variables: dynamicVariables },
   };
   if (target.simulated) {
     console.log("[voice] simulated outbound call (set VOICE_LIVE_CALLS=1 + VOICE_TEST_NUMBER to dial your own phone)", JSON.stringify({ ...body, agent_id: body.agent_id ? "set" : "MISSING" }));
-    return { ok: true, conversationId: `sim_${dynamicVariables.lead_id ?? dynamicVariables.job_id}_${Date.now()}`, callSid: null, simulated: true };
+    return { ok: true, conversationId: `sim_${dynamicVariables.lead_id ?? dynamicVariables.job_id ?? dynamicVariables.client_id}_${Date.now()}`, callSid: null, simulated: true };
   }
   try {
-    const res = await fetch(`${API}/v1/convai/twilio/outbound-call`, {
+    const res = await fetch(`${API}/v1/convai/${opts.provider === "sip_trunk" ? "sip-trunk" : "twilio"}/outbound-call`, {
       method: "POST",
-      headers: { "xi-api-key": c.apiKey, "content-type": "application/json" },
+      headers: { "xi-api-key": apiKey, "content-type": "application/json" },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(10_000),
     });

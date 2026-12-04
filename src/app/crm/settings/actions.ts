@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getCrm, type CrmMemberRole } from "@/lib/crm/agency";
 import { addMember } from "@/lib/crm/team";
+import { cleanSlackId } from "@/lib/crm/slack";
+import { connectAgencyVoice, disconnectAgencyVoice } from "@/lib/crm/voice";
 
 // CRM Settings: your own name (it signs the emails you send), and for owners, the agency's name and team.
 
@@ -25,6 +27,19 @@ export async function saveMyName(name: string): Promise<Result> {
   if (error) return { ok: false, error: "Couldn't save your name." };
   refresh();
   return { ok: true, message: "Saved. Your emails are signed by " + clean + "." };
+}
+
+/** Where Migz DMs you in Slack about this CRM: callbacks, info emails, online bookings. Empty turns it off. */
+export async function saveMySlack(raw: string): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const id = raw?.trim() ? cleanSlackId(raw) : null;
+  if (raw?.trim() && !id) return { ok: false, error: "That isn't a Slack member ID. It looks like U04ABCD1234." };
+  const { error } = await supabaseAdmin.from("crm_members").update({ slack_user_id: id }).eq("id", ctx.member.id);
+  if (error?.code === "42703" || error?.code === "PGRST204") return { ok: false, error: "Run migration 20261227000000_crm_agency_voice_slack.sql first." };
+  if (error) return { ok: false, error: "Couldn't save your Slack ID." };
+  refresh();
+  return { ok: true, message: id ? "Saved. Migz will DM you about callbacks, info emails and bookings." : "Slack pings are off for you." };
 }
 
 /** Renames the agency, and the name its emails and booking page go out under. */
@@ -85,4 +100,25 @@ export async function removeMember(memberId: string): Promise<Result> {
   if (error) return { ok: false, error: "Couldn't remove them." };
   refresh();
   return { ok: true, message: "Removed. They can't open this CRM anymore." };
+}
+
+/** Connects the agency's own ElevenLabs agent and number for demo calls. Owners only; Anryh Labs uses Emma. */
+export async function connectVoice(input: { apiKey: string; agentId: string; phoneNumberId: string }): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can connect ElevenLabs." };
+  if (ctx.agency.is_home) return { ok: false, error: "Anryh Labs' demo calls use Emma: Admin → Voice." };
+  const r = await connectAgencyVoice({ agencyId: ctx.agency.id, apiKey: input.apiKey ?? "", agentId: input.agentId ?? "", phoneNumberId: input.phoneNumberId ?? "", by: ctx.member.email });
+  if (!r.ok) return r;
+  refresh();
+  return { ok: true, message: `Connected${r.voice.agentName ? ` to ${r.voice.agentName}` : ""}. The Demo call button is on every client's page.` };
+}
+
+export async function disconnectVoice(): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can disconnect ElevenLabs." };
+  if (!(await disconnectAgencyVoice(ctx.agency.id))) return { ok: false, error: "Couldn't disconnect." };
+  refresh();
+  return { ok: true, message: "Disconnected. Your API key was deleted." };
 }

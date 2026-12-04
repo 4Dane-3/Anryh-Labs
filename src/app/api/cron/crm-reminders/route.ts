@@ -1,12 +1,11 @@
 import { isCronRequest } from "@/lib/cron-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getSettings } from "@/lib/crm/data";
-import { getHomeAgency } from "@/lib/crm/agency";
 import { sendMeetingEmail } from "@/lib/crm/email";
 import type { InviteKind } from "@/lib/crm/invite-email";
 import { runDueFollowUps } from "@/lib/crm/followup-send";
 import type { CrmMeeting, CrmSettings } from "@/lib/crm/types";
-import { callbackSoonText, staffSlackReady, tellStaff } from "@/lib/crm/slack";
+import { callbackSoonText, crmSlackReady, tellAgency } from "@/lib/crm/slack";
 
 export const maxDuration = 60;
 
@@ -84,19 +83,15 @@ async function runJob(job: Job, now: number, settingsFor: (agencyId: string) => 
 }
 
 /**
- * Callbacks due within the hour: one Slack ping to staff each ("Callback in 55 min: …"). The window is a
- * little over an hour so a 15-minute cron always catches it; callback_reminded_at claims it, and moving the
- * callback clears it so the new time gets its own reminder.
+ * Callbacks due within the hour: one Slack ping from Migz to the agency's team ("Callback in 55 min: …"). The
+ * window is a little over an hour so a 15-minute cron always catches it; callback_reminded_at claims it, and
+ * moving the callback clears it so the new time gets its own reminder.
  */
-async function remindCallbacks(now: number) {
-  if (!staffSlackReady()) return { due: 0, sent: 0, skipped: "Slack isn't set up (production, SLACK_BOT_TOKEN and ANRYH_ALERT_SLACK_ID)" };
-  // Slack is Anryh Labs' own, so only its callbacks get a ping
-  const home = await getHomeAgency();
-  const settings = await getSettings(home.id);
+async function remindCallbacks(now: number, settingsFor: ReturnType<typeof settingsCache>) {
+  if (!crmSlackReady()) return { due: 0, sent: 0, skipped: "Slack isn't set up (production and SLACK_BOT_TOKEN)" };
   const { data, error } = await supabaseAdmin
     .from("crm_clients")
-    .select("id, name, company, phone, callback_at")
-    .eq("agency_id", home.id)
+    .select("id, agency_id, name, company, phone, callback_at")
     .eq("status", "callback")
     .is("callback_reminded_at", null)
     .gt("callback_at", new Date(now).toISOString())
@@ -115,8 +110,8 @@ async function remindCallbacks(now: number) {
       .maybeSingle();
     if (!claimed) continue;
     try {
-      await tellStaff(callbackSoonText(c, c.callback_at!, settings.timezone));
-      sent++;
+      const settings = await settingsFor(c.agency_id);
+      if (await tellAgency(c.agency_id, callbackSoonText(c, c.callback_at!, settings.timezone))) sent++;
     } catch (e) {
       console.error("crm callback reminder failed", c.id, e);
       await supabaseAdmin.from("crm_clients").update({ callback_reminded_at: null }).eq("id", c.id);
@@ -139,7 +134,7 @@ export async function GET(req: Request) {
   }
   // Slack reminders for callbacks in the next hour
   try {
-    out.callbacks = await remindCallbacks(now);
+    out.callbacks = await remindCallbacks(now, settingsFor);
   } catch (e) {
     out.callbacks = { error: e instanceof Error ? e.message : String(e) };
   }
