@@ -74,7 +74,7 @@ function Form({ client, timezone, onClose, onSaved }: { client: Who; timezone: s
         <Label htmlFor="cb-note">Note (optional)</Label>
         <input id="cb-note" className={inputClass} placeholder="Asked to call after 2pm, ask for the practice manager" value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
-      <p className="text-[12px] text-fg-faint">It goes on the calendar, and you get a Slack message now and an hour before.</p>
+      <p className="text-[12px] text-fg-faint">It goes on the calendar, and Migz pings your team in Slack now and an hour before (add your Slack ID in CRM Settings).</p>
       {error && <p className="text-[13px] text-bad">{error}</p>}
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" variant="ghost" onClick={onClose}>

@@ -1,21 +1,26 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Trash2, UserPlus } from "lucide-react";
-import { inviteMember, removeMember, saveAgencyName, saveMyName, setMemberRole } from "@/app/crm/settings/actions";
+import { Phone, Trash2, UserPlus } from "lucide-react";
+import { connectVoice, disconnectVoice, inviteMember, removeMember, saveAgencyName, saveMyName, saveMySlack, setMemberRole } from "@/app/crm/settings/actions";
+import type { AgencyVoice } from "@/lib/crm/voice";
 import { Badge, Button, inputClass, Label, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { selectClass } from "@/components/admin/crm/shared";
 
 type Member = { id: string; email: string; name: string | null; role: string; joined: boolean };
 
-export function CrmSettingsView({ me, agency, canManage, visiting, members }: { me: { id: string; email: string; name: string | null }; agency: { name: string; fromName: string }; canManage: boolean; visiting: boolean; members: Member[] }) {
+export function CrmSettingsView({ me, agency, canManage, home, voice, visiting, members }: { me: { id: string; email: string; name: string | null; slack: string }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; voice: AgencyVoice; visiting: boolean; members: Member[] }) {
   return (
     <div className="space-y-6">
       <Panel>
         <PanelHeader title="You" description={visiting ? "Your own name, from your agency. It signs what you send while you're helping here." : "Your name signs the emails you send: the info email and your follow-ups."} />
         <div className="p-5">
           <NameForm initial={me.name ?? ""} email={me.email} />
+          <div className="mt-5 border-t border-white/10 pt-5">
+            <SlackForm initial={me.slack} home={home} />
+          </div>
         </div>
       </Panel>
 
@@ -23,6 +28,19 @@ export function CrmSettingsView({ me, agency, canManage, visiting, members }: { 
         <PanelHeader title="Agency" description="Emails, invites and the booking page go out under this name." />
         <div className="p-5">
           <AgencyForm initial={agency.name} canManage={canManage} />
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader title="Voice demo calls" description="Your own ElevenLabs agent calls a prospect while you're on the phone with them, so they hear it for themselves." />
+        <div className="p-5">
+          {home ? (
+            <p className="text-sm text-fg-muted">
+              Anryh Labs&apos; demo calls use Emma: <Link className="underline" href="/admin/demo-call">Admin → Voice</Link>.
+            </p>
+          ) : (
+            <VoiceForm voice={voice} canManage={canManage} />
+          )}
         </div>
       </Panel>
 
@@ -84,6 +102,107 @@ function NameForm({ initial, email }: { initial: string; email: string }) {
       <div className="flex justify-end">
         <Button type="submit" variant="primary" disabled={pending || !name.trim() || name.trim() === initial}>
           {pending ? "Saving…" : "Save"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function SlackForm({ initial, home }: { initial: string; home: boolean }) {
+  const [id, setId] = useState(initial);
+  const { run, pending, note } = useSave();
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => saveMySlack(id));
+      }}
+    >
+      <Label htmlFor="me-slack">Slack member ID</Label>
+      <input id="me-slack" className={`${inputClass} font-mono`} value={id} onChange={(e) => setId(e.target.value)} placeholder="U04ABCD1234" />
+      <p className="text-[12px] text-fg-faint">
+        Migz DMs you when a callback is set and an hour before it, when an info email goes out, when someone books a call, and when a client confirms or can&apos;t make a meeting.
+        {home ? " Anryh Labs' alert channel still gets them too." : ""} In Slack, click your profile picture → Profile → ⋮ → Copy member ID. Leave it empty to turn pings off.
+      </p>
+      {note}
+      <div className="flex justify-end">
+        <Button type="submit" variant="primary" disabled={pending || id.trim() === initial}>
+          {pending ? "Saving…" : "Save"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function VoiceForm({ voice, canManage }: { voice: AgencyVoice; canManage: boolean }) {
+  const [f, setF] = useState({ apiKey: "", agentId: voice.agentId ?? "", phoneNumberId: voice.phoneNumberId ?? "" });
+  const [editing, setEditing] = useState(!voice.connected);
+  const { run, pending, note } = useSave();
+  if (!voice.ready) return <p className="text-sm text-fg-muted">Run migration 20261227000000_crm_agency_voice_slack.sql first.</p>;
+  if (voice.connected && !editing)
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 px-4 py-3">
+          <Phone className="size-4 text-fg-muted" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm">{voice.agentName || voice.agentId}</p>
+            <p className="truncate text-[12px] text-fg-muted">
+              Calls from {voice.phoneNumber ?? voice.phoneNumberId} · {voice.provider === "sip_trunk" ? "SIP trunk" : "Twilio"}
+            </p>
+          </div>
+          <Badge tone="good">Connected</Badge>
+        </div>
+        <p className="text-[12px] text-fg-faint">Use the Demo call button on any client&apos;s page. Only call people who said yes.</p>
+        {note}
+        {canManage && (
+          <div className="flex justify-end gap-2">
+            <Button variant="danger" disabled={pending} onClick={() => confirm("Disconnect ElevenLabs? Your API key is deleted and demo calls stop until you reconnect.") && run(() => disconnectVoice(), () => setEditing(true))}>
+              Disconnect
+            </Button>
+            <Button onClick={() => setEditing(true)}>Change</Button>
+          </div>
+        )}
+      </div>
+    );
+  if (!canManage) return <p className="text-sm text-fg-muted">{voice.broken ? "The ElevenLabs connection needs to be set up again by an owner." : "Not connected yet. An owner can connect your agency's ElevenLabs agent here."}</p>;
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => connectVoice(f), () => {
+          setF((x) => ({ ...x, apiKey: "" }));
+          setEditing(false);
+        });
+      }}
+    >
+      {voice.broken && <p className="text-[13px] text-bad">The saved key can&apos;t be read anymore. Paste it again to reconnect.</p>}
+      <div>
+        <Label htmlFor="el-key">ElevenLabs API key</Label>
+        <input id="el-key" type="password" autoComplete="off" className={`${inputClass} font-mono`} value={f.apiKey} onChange={(e) => setF({ ...f, apiKey: e.target.value })} placeholder={voice.connected ? "Saved. Paste a new one to replace it" : "sk_…"} />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor="el-agent">Agent ID</Label>
+          <input id="el-agent" className={`${inputClass} font-mono`} value={f.agentId} onChange={(e) => setF({ ...f, agentId: e.target.value })} placeholder="agent_…" />
+        </div>
+        <div>
+          <Label htmlFor="el-phone">Phone number ID</Label>
+          <input id="el-phone" className={`${inputClass} font-mono`} value={f.phoneNumberId} onChange={(e) => setF({ ...f, phoneNumberId: e.target.value })} placeholder="phnum_…" />
+        </div>
+      </div>
+      <div className="space-y-1 text-[12px] text-fg-faint">
+        <p>In ElevenLabs: build your agent under Agents, import a Twilio or SIP number under Phone Numbers, and make an API key under Developers → API Keys. We check all three with ElevenLabs before saving. The key is stored encrypted and never shown again.</p>
+        <p>
+          Each call fills these in your agent&apos;s prompt: <code>{"{{first_name}}"}</code> <code>{"{{company}}"}</code> <code>{"{{city}}"}</code> <code>{"{{interest}}"}</code> <code>{"{{caller_name}}"}</code> <code>{"{{agency_name}}"}</code>.
+        </p>
+      </div>
+      {note}
+      <div className="flex justify-end gap-2">
+        {voice.connected && <Button type="button" onClick={() => setEditing(false)}>Cancel</Button>}
+        <Button type="submit" variant="primary" disabled={pending}>
+          {pending ? "Checking with ElevenLabs…" : "Connect"}
         </Button>
       </div>
     </form>

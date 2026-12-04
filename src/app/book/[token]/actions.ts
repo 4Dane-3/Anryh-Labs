@@ -6,7 +6,7 @@ import { getBusy, getClientByToken, getInfoEmailSettings, getSettings, isHomeAge
 import { isOpenSlot } from "@/lib/crm/booking";
 import { sendMeetingEmail } from "@/lib/crm/email";
 import { upsertZoomMeeting, zoomReady } from "@/lib/crm/zoom";
-import { bookedText, tellStaff } from "@/lib/crm/slack";
+import { bookedText, tellAgency } from "@/lib/crm/slack";
 import type { CrmMeeting } from "@/lib/crm/types";
 
 // A prospect books a call from the info email's link. Public: the unguessable token in the link is the
@@ -81,7 +81,7 @@ export async function bookCall(token: string, startIso: string): Promise<{ ok: t
   if (client.email) {
     await sendMeetingEmail({ kind: "invite", meeting, client: { name: client.name, email: client.email }, settings }).catch((e) => console.error("booking: invite email failed", e));
   }
-  if (home) await tellStaff(bookedText(client, startsAt, cfg.timezone, cfg.minutes)).catch((e) => console.error("booking slack failed", e));
+  await tellAgency(ag, bookedText(client, startsAt, cfg.timezone, cfg.minutes)).catch((e) => console.error("booking slack failed", e));
 
   revalidatePath(`/book/${token}`);
   revalidatePath("/crm/calendar");

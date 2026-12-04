@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { ArrowLeft, CalendarPlus, Link2, Mail, Pencil, Phone, Send, Trash2, Video } from "lucide-react";
+import { ArrowLeft, AudioLines, CalendarPlus, Link2, Mail, Pencil, Phone, Send, Trash2, Video } from "lucide-react";
 import { addNote, deleteClient, deleteNote, setClientField } from "@/app/admin/crm/actions";
 import { CLIENT_STATUSES, clientLabel, meetingPhase, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings, type CrmTask } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel, PanelHeader } from "@/components/dashboard/ui";
@@ -15,6 +15,7 @@ import { SendInfoEmailForm, type InfoEmailCopy } from "@/components/admin/crm/In
 import { ColumnEditor } from "@/components/admin/crm/ColumnEditor";
 import { MeetingForm } from "@/components/admin/crm/MeetingForm";
 import { OutcomeDialog } from "@/components/admin/crm/OutcomeDialog";
+import { DemoCallDialog, type DemoVoice } from "@/components/admin/crm/DemoCallDialog";
 import { ClientTasks } from "@/components/admin/crm/Tasks";
 import { FollowUpPanel } from "@/components/admin/crm/FollowUps";
 import type { CrmFollowUp, CrmFollowUpEmail, FollowUpCopy } from "@/lib/crm/followups";
@@ -23,9 +24,9 @@ import { cn } from "@/lib/utils";
 
 const TONE_TEXT = { neutral: "text-fg", accent: "text-brand", good: "text-good", bad: "text-bad" } as const;
 
-export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopy & { ready: boolean }; infoCopy: InfoEmailCopy }) {
+export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopy & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice }) {
   const router = useRouter();
-  const [modal, setModal] = useState<null | "edit" | "meeting" | "column" | "callback" | "info">(null);
+  const [modal, setModal] = useState<null | "edit" | "meeting" | "column" | "callback" | "info" | "demo">(null);
   const [openMeeting, setOpenMeeting] = useState<CrmMeeting | null>(null);
   const [status, setStatus] = useState<ClientStatus>(client.status);
   const [pending, start] = useTransition();
@@ -102,6 +103,15 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                 onClick={() => navigator.clipboard?.writeText(`${appUrl}/book/${client.email_token}`).then(() => alert("Booking link copied."))}
               >
                 <Link2 /> Booking link
+              </Button>
+            )}
+            {voice.home ? (
+              <Link href="/admin/demo-call" className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-ink-high px-3 text-[13px] font-medium hover:bg-white/[0.06] [&_svg]:size-4">
+                <AudioLines /> Demo call
+              </Link>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => setModal("demo")}>
+                <AudioLines /> Demo call
               </Button>
             )}
             <Button size="sm" variant="secondary" onClick={() => setModal("info")}>
@@ -218,6 +228,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
 
       {outcomeFor && <OutcomeDialog open meetingId={outcomeFor.id} label={clientLabel(client)} onClose={() => setOutcomeFor(null)} />}
       <ClientForm open={modal === "edit"} onClose={() => setModal(null)} client={client} timezone={settings.timezone} />
+      <DemoCallDialog open={modal === "demo"} onClose={() => setModal(null)} client={client} voice={voice} />
       <SendInfoEmailForm open={modal === "info"} onClose={() => setModal(null)} client={client} copy={infoCopy} />
       <CallbackForm client={modal === "callback" ? client : null} timezone={settings.timezone} onClose={() => setModal(null)} onSaved={() => setStatus("callback")} />
       <ColumnEditor open={modal === "column"} onClose={() => { setModal(null); router.refresh(); }} />

@@ -19,6 +19,8 @@ export type CrmMember = {
   email: string;
   user_id: string | null;
   name: string | null;
+  /** Where Migz DMs them in Slack (U…), once migration 20261227000000 has run */
+  slack_user_id?: string | null;
   role: CrmMemberRole;
   invited_by: string | null;
   created_at: string;
