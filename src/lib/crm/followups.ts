@@ -170,8 +170,11 @@ export function followUpEmail(input: {
   client: { name: string | null; company: string | null };
   copy: FollowUpCopy;
   unsubscribeUrl: string;
+  /** Who signs it: the person who started the follow-ups (their name in the CRM). None = no sign-off. */
+  sender?: string | null;
 }) {
   const { step, total, from, copy } = input;
+  const sender = input.sender?.trim() || null;
   const first = clientFirstName(input.client) ?? "there";
   const co = input.client.company?.trim() || "your team";
   const s = input.cadence && isOngoing(input.cadence) ? MONTHLY[(step - 1) % MONTHLY.length] : step >= total && total > 1 ? LAST : STEPS[(step - 1) % STEPS.length];
@@ -239,6 +242,7 @@ export function followUpEmail(input: {
             <p style="margin:0 0 16px;font:400 15px/1.6 ${FONT};color:${BODY};">${esc(ask)}</p>
             ${copy.ctaUrl ? `<a href="${esc(copy.ctaUrl)}" style="display:inline-block;padding:14px 26px;border-radius:999px;font:600 15px/1 ${FONT};text-decoration:none;background:${INK};color:#ffffff;">${esc(copy.ctaLabel)}</a>` : ""}
             <p style="margin:14px 0 0;font:400 14px/1.55 ${FONT};color:${MUTED};">${esc(replyLine)}</p>
+            ${sender ? `<p style="margin:18px 0 0;font:400 15px/1.6 ${FONT};color:${BODY};">Best,<br />${esc(sender)}</p>` : ""}
           </td>
         </tr>
         <tr>
@@ -268,6 +272,8 @@ export function followUpEmail(input: {
     ask,
     copy.ctaUrl ? `${copy.ctaLabel}: ${copy.ctaUrl}` : "",
     replyLine,
+    "",
+    sender ? `Best,\n${sender}` : "",
     "",
     "--",
     `Unsubscribe: ${input.unsubscribeUrl}`,

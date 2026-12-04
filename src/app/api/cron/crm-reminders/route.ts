@@ -1,6 +1,7 @@
 import { isCronRequest } from "@/lib/cron-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getSettings } from "@/lib/crm/data";
+import { getHomeAgency } from "@/lib/crm/agency";
 import { sendMeetingEmail } from "@/lib/crm/email";
 import type { InviteKind } from "@/lib/crm/invite-email";
 import { runDueFollowUps } from "@/lib/crm/followup-send";
@@ -38,7 +39,16 @@ const JOBS: Job[] = [
 
 type Row = CrmMeeting & { client: { name: string | null; email: string | null } };
 
-async function runJob(job: Job, now: number, settings: CrmSettings) {
+/** Each agency's settings (name, reply-to, timezone), read once per run. */
+function settingsCache() {
+  const seen = new Map<string, Promise<CrmSettings>>();
+  return (agencyId: string) => {
+    if (!seen.has(agencyId)) seen.set(agencyId, getSettings(agencyId));
+    return seen.get(agencyId)!;
+  };
+}
+
+async function runJob(job: Job, now: number, settingsFor: (agencyId: string) => Promise<CrmSettings>) {
   const { data, error } = await supabaseAdmin
     .from("crm_meetings")
     .select("*, client:crm_clients(name, company, email)")
@@ -63,7 +73,7 @@ async function runJob(job: Job, now: number, settings: CrmSettings) {
       .maybeSingle();
     if (!claimed) continue;
     try {
-      await sendMeetingEmail({ kind: job.kind, meeting: claimed as CrmMeeting, client: { name: m.client.name, email: m.client.email }, settings });
+      await sendMeetingEmail({ kind: job.kind, meeting: claimed as CrmMeeting, client: { name: m.client.name, email: m.client.email }, settings: await settingsFor(m.agency_id!) });
       sent++;
     } catch (e) {
       console.error(`crm ${job.kind} failed`, m.id, e);
@@ -78,11 +88,15 @@ async function runJob(job: Job, now: number, settings: CrmSettings) {
  * little over an hour so a 15-minute cron always catches it; callback_reminded_at claims it, and moving the
  * callback clears it so the new time gets its own reminder.
  */
-async function remindCallbacks(now: number, settings: CrmSettings) {
+async function remindCallbacks(now: number) {
   if (!staffSlackReady()) return { due: 0, sent: 0, skipped: "Slack isn't set up (production, SLACK_BOT_TOKEN and ANRYH_ALERT_SLACK_ID)" };
+  // Slack is Anryh Labs' own, so only its callbacks get a ping
+  const home = await getHomeAgency();
+  const settings = await getSettings(home.id);
   const { data, error } = await supabaseAdmin
     .from("crm_clients")
     .select("id, name, company, phone, callback_at")
+    .eq("agency_id", home.id)
     .eq("status", "callback")
     .is("callback_reminded_at", null)
     .gt("callback_at", new Date(now).toISOString())
@@ -114,18 +128,18 @@ async function remindCallbacks(now: number, settings: CrmSettings) {
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return new Response("Unauthorized", { status: 401 });
   const now = Date.now();
-  const settings = await getSettings();
+  const settingsFor = settingsCache();
   const out: Record<string, { due: number; sent: number; skipped?: string } | { error: string }> = {};
   for (const job of JOBS) {
     try {
-      out[job.kind] = await runJob(job, now, settings);
+      out[job.kind] = await runJob(job, now, settingsFor);
     } catch (e) {
       out[job.kind] = { error: e instanceof Error ? e.message : String(e) };
     }
   }
   // Slack reminders for callbacks in the next hour
   try {
-    out.callbacks = await remindCallbacks(now, settings);
+    out.callbacks = await remindCallbacks(now);
   } catch (e) {
     out.callbacks = { error: e instanceof Error ? e.message : String(e) };
   }

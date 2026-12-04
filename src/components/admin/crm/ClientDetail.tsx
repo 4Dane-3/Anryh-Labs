@@ -41,7 +41,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/admin/clients" className="inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg">
+        <Link href="/crm/clients" className="inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg">
           <ArrowLeft className="size-3.5" /> Clients
         </Link>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
@@ -88,7 +88,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                 if (!confirm(`Delete ${label}, with their notes and meetings? This can't be undone.`)) return;
                 start(async () => {
                   await deleteClient(client.id);
-                  router.push("/admin/clients");
+                  router.push("/crm/clients");
                 });
               }}
             >

@@ -37,7 +37,7 @@ function TaskRow({ task, today, client }: { task: CrmTask; today: string; client
       <div className="min-w-0 flex-1">
         <p className={cn("truncate text-[13px]", done ? "text-fg-faint line-through" : "text-fg")}>{task.title}</p>
         {client && (
-          <Link href={`/admin/clients/${client.id}`} className="text-[12px] text-fg-muted hover:text-brand">
+          <Link href={`/crm/clients/${client.id}`} className="text-[12px] text-fg-muted hover:text-brand">
             {clientLabel(client)}
           </Link>
         )}
@@ -137,7 +137,7 @@ export function DueToday({ tasks, meetings, timezone }: { tasks: DueTask[]; meet
                   {phase === "call" ? `Call to confirm: ${m.title}` : `Mark what happened: ${m.title}`}
                   <span className="text-fg-muted"> · {s.toFormat(phase === "call" ? "h:mm a" : "ccc LLL d, h:mm a")}</span>
                 </p>
-                <Link href={`/admin/clients/${m.client.id}`} className="text-[12px] text-fg-muted hover:text-brand">
+                <Link href={`/crm/clients/${m.client.id}`} className="text-[12px] text-fg-muted hover:text-brand">
                   {clientLabel(m.client)}
                 </Link>
               </div>

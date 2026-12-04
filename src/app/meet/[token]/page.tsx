@@ -14,8 +14,9 @@ export const metadata: Metadata = { title: "Your meeting", robots: { index: fals
 // like the other pages clients and prospects see.
 export default async function MeetingPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const [m, settings] = await Promise.all([getMeetingByToken(token), getSettings()]);
-  if (!m) notFound();
+  const m = await getMeetingByToken(token);
+  if (!m?.agency_id) notFound();
+  const settings = await getSettings(m.agency_id);
   const w = whenText(m);
   const first = clientFirstName(m.client) ?? clientLabel(m.client);
   const past = new Date(m.ends_at) < new Date();

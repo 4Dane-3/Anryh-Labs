@@ -12,8 +12,9 @@ export const metadata: Metadata = { title: "Unsubscribe", robots: { index: false
 // then a confirmation. White and slate, like the other pages clients see.
 export default async function UnsubscribePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const [c, settings] = await Promise.all([clientByEmailToken(token), getSettings()]);
+  const c = await clientByEmailToken(token);
   if (!c) notFound();
+  const settings = await getSettings(c.agency_id);
   async function confirm() {
     "use server";
     await unsubscribe(token);

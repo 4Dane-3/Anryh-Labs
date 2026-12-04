@@ -66,6 +66,12 @@ export async function sendMeetingEmail(input: {
 
 export const unsubscribeUrl = (token: string) => `${appUrl()}/unsubscribe/${token}`;
 
+/** The From name: "Dane Martinez at Anryh Labs" when a person sends it, else just the agency. */
+export const fromDisplay = (agencyName: string, sender?: string | null) => {
+  const s = sender?.trim();
+  return (s && s.toLowerCase() !== agencyName.trim().toLowerCase() ? `${s} at ${agencyName}` : agencyName).replace(/[<>"]/g, "");
+};
+
 /**
  * A follow-up email (offer and process recap). Same rules as the meeting emails: logged in dev unless
  * CRM_EMAIL_TEST_TO or CRM_EMAIL_LIVE=1. Carries one-click unsubscribe headers.
@@ -77,6 +83,8 @@ export async function sendFollowUpEmail(input: {
   token: string;
   email: { subject: string; html: string; text: string };
   settings: CrmSettings;
+  /** The person it's from (their name in the CRM), for the From line */
+  sender?: string | null;
 }): Promise<SendOutcome> {
   const { email, settings } = input;
   const live = process.env.NODE_ENV === "production" || process.env.CRM_EMAIL_LIVE === "1";
@@ -96,7 +104,7 @@ export async function sendFollowUpEmail(input: {
       "Idempotency-Key": `crm-followup/${input.clientId}/${input.step}`,
     },
     body: JSON.stringify({
-      from: `${settings.from_name.replace(/[<>"]/g, "")} <${process.env.BOOKING_EMAIL_FROM}>`,
+      from: `${fromDisplay(settings.from_name, input.sender)} <${process.env.BOOKING_EMAIL_FROM}>`,
       to: [to],
       ...(settings.reply_to ? { reply_to: settings.reply_to } : {}),
       subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
@@ -117,12 +125,12 @@ export const noReplyFrom = () => process.env.CRM_NOREPLY_FROM?.trim() || process
  * The info email, from the no-reply address with no reply-to. Same rules as the other CRM emails: logged
  * in dev unless CRM_EMAIL_TEST_TO or CRM_EMAIL_LIVE=1. Carries one-click unsubscribe headers.
  */
-export async function sendInfoEmail(input: { clientId: string; to: string; token: string; email: { subject: string; html: string; text: string }; settings: CrmSettings }): Promise<SendOutcome> {
+export async function sendInfoEmail(input: { clientId: string; to: string; token: string; email: { subject: string; html: string; text: string }; settings: CrmSettings; sender?: string | null }): Promise<SendOutcome> {
   const { email, settings } = input;
   const live = process.env.NODE_ENV === "production" || process.env.CRM_EMAIL_LIVE === "1";
   const testTo = process.env.CRM_EMAIL_TEST_TO?.trim();
   if (!live && !testTo) {
-    console.info(`[crm info email: logged, not sent] → ${input.to}\n  From: ${noReplyFrom() || "(no sender set)"}\n  Subject: ${email.subject}\n${email.text.replace(/^/gm, "  | ")}`);
+    console.info(`[crm info email: logged, not sent] → ${input.to}\n  From: ${fromDisplay(settings.from_name, input.sender)} <${noReplyFrom() || "(no sender set)"}>\n  Subject: ${email.subject}\n${email.text.replace(/^/gm, "  | ")}`);
     return { logged: true, reason: "Dev: the email was logged to the server console, not sent. Set CRM_EMAIL_TEST_TO to send it to yourself." };
   }
   if (!process.env.RESEND_API_KEY || !noReplyFrom()) return { skipped: true, reason: "Email isn't set up: add RESEND_API_KEY and CRM_NOREPLY_FROM (or BOOKING_EMAIL_FROM)." };
@@ -137,7 +145,7 @@ export async function sendInfoEmail(input: { clientId: string; to: string; token
       "Idempotency-Key": `crm-info/${input.clientId}/${Math.floor(Date.now() / 60_000)}`,
     },
     body: JSON.stringify({
-      from: `${settings.from_name.replace(/[<>"]/g, "")} <${noReplyFrom()}>`,
+      from: `${fromDisplay(settings.from_name, input.sender)} <${noReplyFrom()}>`,
       to: [to],
       subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
       html: email.html,

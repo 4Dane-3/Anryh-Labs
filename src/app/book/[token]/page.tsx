@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Book a call", robots: { index: false
 async function load(token: string) {
   const client = await getClientByToken(token);
   if (!client) return null;
-  const [settings, info] = await Promise.all([getSettings(), getInfoEmailSettings()]);
+  const [settings, info] = await Promise.all([getSettings(client.agency_id), getInfoEmailSettings(client.agency_id)]);
   const cfg = info.booking;
   const now = Date.now();
   const { data: ahead } = await supabaseAdmin
@@ -27,7 +27,7 @@ async function load(token: string) {
     .order("starts_at")
     .limit(1);
   const booked = ahead?.[0] ?? null;
-  const slots = booked || !info.ready ? [] : openSlots(cfg, await getBusy(new Date(now).toISOString(), new Date(now + (cfg.daysAhead + 1) * 86_400_000).toISOString()), now);
+  const slots = booked || !info.ready ? [] : openSlots(cfg, await getBusy(client.agency_id, new Date(now).toISOString(), new Date(now + (cfg.daysAhead + 1) * 86_400_000).toISOString()), now);
   return { client, settings, info, cfg, booked, slots };
 }
 

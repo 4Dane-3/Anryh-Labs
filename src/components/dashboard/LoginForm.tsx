@@ -6,7 +6,7 @@ import { Loader2, MailCheck } from "lucide-react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { Button, Label, inputClass } from "@/components/dashboard/ui";
 
-export function LoginForm({ linkError, noAccount = false }: { linkError: boolean; noAccount?: boolean }) {
+export function LoginForm({ linkError, noAccount = false, next = null }: { linkError: boolean; noAccount?: boolean; next?: string | null }) {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -14,7 +14,7 @@ export function LoginForm({ linkError, noAccount = false }: { linkError: boolean
     linkError
       ? "That sign-in link expired or was already used. Request a new one."
       : noAccount
-        ? "You're signed in, but that email isn't linked to an agent account. Sign out and use the email your account was set up with."
+        ? "You're signed in, but that email isn't linked to an account. Sign out and use the email your account (or your CRM invite) was set up with."
         : null,
   );
   const [signingOut, setSigningOut] = useState(false);
@@ -24,7 +24,7 @@ export function LoginForm({ linkError, noAccount = false }: { linkError: boolean
     await createSupabaseBrowser().auth.signOut();
     // A full reload on purpose: nothing from the signed-in session survives in memory
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = "/login";
+    window.location.href = next ? `/login?next=${encodeURIComponent(next)}` : "/login";
   }
 
   async function submit(e: React.FormEvent) {
@@ -37,7 +37,7 @@ export function LoginForm({ linkError, noAccount = false }: { linkError: boolean
       email,
       options: {
         shouldCreateUser: false,
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        emailRedirectTo: `${window.location.origin}/auth/callback${next ? `?next=${encodeURIComponent(next)}` : ""}`,
       },
     });
     setBusy(false);
@@ -66,7 +66,7 @@ export function LoginForm({ linkError, noAccount = false }: { linkError: boolean
         <div className="mb-6 flex size-9 items-center justify-center rounded-lg bg-brand text-sm font-bold text-brand-fg">
           A
         </div>
-        <h1 className="text-xl font-semibold tracking-tight">Sign in to your dashboard</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{next?.startsWith("/crm") ? "Sign in to your CRM" : "Sign in to your dashboard"}</h1>
         <p className="mt-1 text-sm text-fg-muted">Enter your email and we&apos;ll send you a link. No password.</p>
       </div>
 

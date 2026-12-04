@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   BarChart3,
   BellRing,
+  Building2,
   CalendarDays,
   Gauge,
   Gift,
@@ -18,6 +19,7 @@ import {
   Menu,
   PhoneCall,
   Search,
+  Settings,
   Users,
   UsersRound,
   Wallet,
@@ -45,8 +47,10 @@ const GROUPS: Group[] = [
     id: "sales",
     label: "Sales",
     places: [
-      { href: "/admin/clients", label: "Clients", icon: Users, hint: "Your CRM" },
-      { href: "/admin/calendar", label: "Calendar", icon: CalendarDays, hint: "Meetings and invites" },
+      { href: "/crm/clients", label: "Clients", icon: Users, hint: "Your CRM" },
+      { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, hint: "Meetings and invites" },
+      { href: "/crm/settings", label: "CRM settings", icon: Settings, hint: "Your name, your team" },
+      { href: "/admin/agencies", label: "Agencies", icon: Building2, hint: "Other agencies on the CRM" },
     ],
   },
   {
@@ -68,8 +72,8 @@ const GROUPS: Group[] = [
 // The pill: the group's main page, with the group's name as the label
 const PILL = [
   { href: "/admin", label: "Overview", icon: Gauge, match: (p: string) => p === "/admin" },
-  { href: "/admin/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/admin/clients") },
-  { href: "/admin/calendar", label: "Calendar", icon: CalendarDays, match: (p: string) => p.startsWith("/admin/calendar") },
+  { href: "/crm/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/crm/clients") || p.startsWith("/crm/settings") || p.startsWith("/admin/agencies") },
+  { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, match: (p: string) => p.startsWith("/crm/calendar") },
   { href: "/admin/competitors", label: "Competitors", icon: Crosshair, match: (p: string) => p.startsWith("/admin/competitors") },
   { href: "/admin/demo-call", label: "Voice", icon: PhoneCall, match: (p: string) => p.startsWith("/admin/demo-call") || p.startsWith("/admin/inbound") },
 ];

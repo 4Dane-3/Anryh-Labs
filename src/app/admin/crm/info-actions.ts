@@ -1,12 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isAnryhAdmin } from "@/lib/auth";
-import { createSupabaseServer } from "@/lib/supabase-server";
+import { getCrm, senderName } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getInfoEmailSettings, getSettings } from "@/lib/crm/data";
 import { appUrl, describeOutcome, sendInfoEmail, unsubscribeUrl } from "@/lib/crm/email";
-import { infoEmail, infoVars, usesReference, type InfoVersion } from "@/lib/crm/info-email";
+import { INFO_CONTACT_EMAIL, infoEmail, infoVars, usesReference, type InfoVersion } from "@/lib/crm/info-email";
 import { infoSentText, tellStaff } from "@/lib/crm/slack";
 
 // The info email ("just send me an email"): its template and booking hours, the preview, and sending it
@@ -14,11 +13,11 @@ import { infoSentText, tellStaff } from "@/lib/crm/slack";
 
 type Result<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string };
 
-async function staff() {
-  if (!(await isAnryhAdmin())) return null;
-  const { data } = await (await createSupabaseServer()).auth.getUser();
-  return data.user?.email ?? "staff";
+/** The signed-in CRM user and their agency (every read and write below is scoped to ctx.agency.id). */
+async function crm() {
+  return getCrm().catch(() => null);
 }
+const SIGNED_OUT = "Sign in to the CRM again.";
 const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NEEDS_MIGRATION = "Run migration 20261224000000_crm_info_email_booking.sql first.";
@@ -42,7 +41,9 @@ export async function saveInfoEmailSettings(input: {
   noticeHours: number;
   daysAhead: number;
 }): Promise<Result> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
   const subject = input.subject.trim().slice(0, 200);
   const body = input.body.trim().slice(0, 8000);
   if (!subject || !body) return { ok: false, error: "Add a subject and a message." };
@@ -57,7 +58,7 @@ export async function saveInfoEmailSettings(input: {
   const noticeHours = Math.max(0, Math.min(168, Math.round(Number(input.noticeHours) || 0)));
   const daysAhead = Math.max(1, Math.min(60, Math.round(Number(input.daysAhead) || 14)));
   const { error } = await supabaseAdmin.from("crm_settings").upsert({
-    id: true,
+    agency_id: ag,
     info_subject: subject,
     info_body: body,
     booking_minutes: minutes,
@@ -70,41 +71,50 @@ export async function saveInfoEmailSettings(input: {
   });
   if (migrationError(error)) return { ok: false, error: NEEDS_MIGRATION };
   if (error) return { ok: false, error: "Couldn't save the email." };
-  const saved = await getInfoEmailSettings();
+  const saved = await getInfoEmailSettings(ag);
   if (refSubject !== saved.referral.subject || refBody !== saved.referral.body) {
-    const ref = await supabaseAdmin.from("crm_settings").update({ info_ref_subject: refSubject, info_ref_body: refBody }).eq("id", true);
+    const ref = await supabaseAdmin.from("crm_settings").update({ info_ref_subject: refSubject, info_ref_body: refBody }).eq("agency_id", ag);
     if (noReferenceColumns(ref.error)) return { ok: false, error: `The first version saved. ${NEEDS_REFERENCE_MIGRATION}` };
     if (ref.error) return { ok: false, error: "Couldn't save the referral version." };
   }
-  revalidatePath("/admin/clients");
+  revalidatePath("/crm/clients");
   return { ok: true, message: "Saved." };
 }
 
-async function clientFor(id: string | null | undefined) {
+async function clientFor(ag: string, id: string | null | undefined) {
   if (!id || !isUuid(id)) return null;
-  const { data } = await supabaseAdmin.from("crm_clients").select("*").eq("id", id).maybeSingle();
+  const { data } = await supabaseAdmin.from("crm_clients").select("*").eq("agency_id", ag).eq("id", id).maybeSingle();
   return data as { id: string; name: string | null; company: string | null; email: string | null; phone: string | null; status: string; email_token: string; unsubscribed_at: string | null; reference?: string | null } | null;
 }
 
 /** The saved subject and body for a version. */
 const savedCopy = (saved: Awaited<ReturnType<typeof getInfoEmailSettings>>, version: InfoVersion | undefined) => (version === "referral" ? saved.referral : saved);
 
+/** Where the info email's footer sends questions: Anryh Labs' inbox, else the agency's reply-to, else the sender. */
+function contactEmail(ctx: { agency: { is_home: boolean }; member: { email: string } }, replyTo: string | null) {
+  return ctx.agency.is_home ? INFO_CONTACT_EMAIL : replyTo?.trim() || ctx.member.email;
+}
+
 /**
  * The email as it would go out: for a client, or a sample clinic. Uses the given subject/body, else the
  * saved ones for the version; `reference` (who referred us) overrides the client's for this preview.
  */
 export async function previewInfoEmail(input: { clientId?: string | null; version?: InfoVersion; reference?: string; subject?: string; body?: string }): Promise<Result<{ subject: string; html: string }>> {
-  if (!(await staff())) return { ok: false, error: "Staff only." };
-  const [settings, saved, client] = await Promise.all([getSettings(), getInfoEmailSettings(), clientFor(input.clientId)]);
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const [settings, saved, client] = await Promise.all([getSettings(ag), getInfoEmailSettings(ag), clientFor(ag, input.clientId)]);
   const base = client ?? { name: "Dr. Jane Smith", company: "Example Hair Clinic", email_token: "preview", reference: "Sarah at the front desk" };
   const who = input.reference === undefined ? base : { ...base, reference: cleanReference(input.reference) };
   const copy = savedCopy(saved, input.version);
   const e = infoEmail({
     subject: input.subject?.trim() || copy.subject,
     body: input.body?.trim() || copy.body,
-    vars: infoVars(who, settings.from_name, await bookingUrl(who.email_token), input.version ?? "direct"),
+    // Signed with your name from Settings, else the agency's
+    vars: infoVars(who, senderName(ctx.member, settings.from_name), await bookingUrl(who.email_token), input.version ?? "direct"),
     from: settings.from_name,
     unsubscribeUrl: unsubscribeUrl(who.email_token),
+    contact: contactEmail(ctx, settings.reply_to),
   });
   return { ok: true, subject: e.subject, html: e.html };
 }
@@ -114,11 +124,15 @@ export async function previewInfoEmail(input: { clientId?: string | null; versio
  * on the client). Logs a note, moves a lead to Contacted, and pings staff in Slack.
  */
 export async function sendInfoEmailToClient(input: { clientId: string; to: string; version?: InfoVersion; reference?: string; subject: string; body: string }): Promise<Result> {
-  const who = await staff();
-  if (!who) return { ok: false, error: "Staff only." };
-  const [client, settings, saved] = await Promise.all([clientFor(input.clientId), getSettings(), getInfoEmailSettings()]);
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const ag = ctx.agency.id;
+  const who = ctx.member.email;
+  const [client, settings, saved] = await Promise.all([clientFor(ag, input.clientId), getSettings(ag), getInfoEmailSettings(ag)]);
   if (!client) return { ok: false, error: "That client is gone." };
   if (!saved.ready) return { ok: false, error: NEEDS_MIGRATION };
+  // The built-in email is Anryh Labs' own pitch; another agency writes theirs first
+  if (!ctx.agency.is_home && !saved.custom) return { ok: false, error: "Write your agency's info email first: Clients → Info email. The one shown is Anryh Labs' sample." };
   if (client.unsubscribed_at) return { ok: false, error: "They unsubscribed from emails." };
   const to = input.to.trim().toLowerCase();
   if (!EMAIL.test(to)) return { ok: false, error: "Add a valid email address." };
@@ -132,14 +146,15 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
   if (to !== client.email) changes.email = to;
   if (input.reference !== undefined && reference !== cleanReference(client.reference)) changes.reference = reference;
   if (Object.keys(changes).length) {
-    const { error } = await supabaseAdmin.from("crm_clients").update({ ...changes, updated_at: new Date().toISOString() }).eq("id", client.id);
+    const { error } = await supabaseAdmin.from("crm_clients").update({ ...changes, updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", client.id);
     if (noReferenceColumns(error)) return { ok: false, error: NEEDS_REFERENCE_MIGRATION };
     if (error) return { ok: false, error: error.code === "23505" ? "Another client already has that email." : "Couldn't save their details." };
   }
-  const email = infoEmail({ subject, body, vars: infoVars({ ...client, reference }, settings.from_name, await bookingUrl(client.email_token), input.version ?? "direct"), from: settings.from_name, unsubscribeUrl: unsubscribeUrl(client.email_token) });
+  const sender = senderName(ctx.member, settings.from_name);
+  const email = infoEmail({ subject, body, vars: infoVars({ ...client, reference }, sender, await bookingUrl(client.email_token), input.version ?? "direct"), from: settings.from_name, unsubscribeUrl: unsubscribeUrl(client.email_token), contact: contactEmail(ctx, settings.reply_to) });
   let outcome;
   try {
-    outcome = await sendInfoEmail({ clientId: client.id, to, token: client.email_token, email, settings });
+    outcome = await sendInfoEmail({ clientId: client.id, to, token: client.email_token, email, settings, sender: ctx.member.name });
   } catch (e) {
     console.error("crm info email failed", client.id, e);
     return { ok: false, error: `The email didn't send: ${e instanceof Error ? e.message : "unknown error"}` };
@@ -149,12 +164,12 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
   await Promise.all([
     supabaseAdmin
       .from("crm_clients")
-      .update({ info_email_sent_at: now, ...(client.status === "lead" ? { status: "contacted" } : {}), updated_at: now })
+      .update({ info_email_sent_at: now, ...(client.status === "lead" ? { status: "contacted" } : {}), updated_at: now }).eq("agency_id", ag)
       .eq("id", client.id),
-    supabaseAdmin.from("crm_notes").insert({ client_id: client.id, body: `Info email${usesReference(subject, body) && reference ? ` (referred by ${reference})` : ""} ${"sent" in outcome ? "sent" : "logged (dev, not sent)"} to ${to}: “${email.subject}”. It links to the booking page.`, author: who }),
+    supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: client.id, body: `Info email${usesReference(subject, body) && reference ? ` (referred by ${reference})` : ""} ${"sent" in outcome ? "sent" : "logged (dev, not sent)"} to ${to}: “${email.subject}”. It links to the booking page.`, author: who }),
   ]);
-  await tellStaff(infoSentText(client, to, "sent" in outcome ? "sent" : "logged")).catch((e) => console.error("crm info slack failed", e));
-  revalidatePath("/admin/clients");
-  revalidatePath(`/admin/clients/${client.id}`);
+  if (ctx.agency.is_home) await tellStaff(infoSentText(client, to, "sent" in outcome ? "sent" : "logged")).catch((e) => console.error("crm info slack failed", e));
+  revalidatePath("/crm/clients");
+  revalidatePath(`/crm/clients/${client.id}`);
   return { ok: true, message: describeOutcome(outcome, "Info email") };
 }

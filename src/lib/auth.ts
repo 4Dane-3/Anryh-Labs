@@ -55,7 +55,12 @@ export async function requireAgent(): Promise<Agent> {
   const agent = await getCurrentAgent();
   // Signed in but not linked to an agent: /login (with a reason) rather than a bare /login, which the
   // proxy would send straight back to /dashboard, looping forever
-  if (!agent) redirect("/login?error=noaccount");
+  if (!agent) {
+    // No agent account, but on an agency's CRM team: that's where they belong
+    const { getCrm } = await import("@/lib/crm/agency");
+    if (await getCrm().catch(() => null)) redirect("/crm");
+    redirect("/login?error=noaccount");
+  }
   return agent;
 }
 

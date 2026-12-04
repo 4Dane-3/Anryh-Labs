@@ -1,0 +1,88 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getCrm, type CrmMemberRole } from "@/lib/crm/agency";
+import { addMember } from "@/lib/crm/team";
+
+// CRM Settings: your own name (it signs the emails you send), and for owners, the agency's name and team.
+
+type Result = { ok: true; message?: string } | { ok: false; error: string };
+const SIGNED_OUT = "Sign in to the CRM again.";
+const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
+
+const refresh = () => {
+  revalidatePath("/crm/settings");
+  revalidatePath("/crm/clients");
+};
+
+export async function saveMyName(name: string): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const clean = name?.trim().replace(/\s+/g, " ").slice(0, 120) || null;
+  if (!clean) return { ok: false, error: "Add your name. It signs the emails you send." };
+  const { error } = await supabaseAdmin.from("crm_members").update({ name: clean }).eq("id", ctx.member.id);
+  if (error) return { ok: false, error: "Couldn't save your name." };
+  refresh();
+  return { ok: true, message: "Saved. Your emails are signed by " + clean + "." };
+}
+
+/** Renames the agency, and the name its emails and booking page go out under. */
+export async function saveAgencyName(name: string): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can rename it." };
+  const clean = name?.trim().replace(/\s+/g, " ").slice(0, 80);
+  if (!clean) return { ok: false, error: "Name the agency." };
+  const [a, s] = await Promise.all([
+    supabaseAdmin.from("crm_agencies").update({ name: clean }).eq("id", ctx.agency.id),
+    supabaseAdmin.from("crm_settings").upsert({ agency_id: ctx.agency.id, from_name: clean, updated_at: new Date().toISOString() }),
+  ]);
+  if (a.error || s.error) return { ok: false, error: "Couldn't rename the agency." };
+  refresh();
+  return { ok: true, message: "Saved." };
+}
+
+const role = (r: unknown): CrmMemberRole => (r === "owner" ? "owner" : "member");
+
+export async function inviteMember(input: { email: string; name?: string; role: string }): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can add people." };
+  const r = await addMember({ agencyId: ctx.agency.id, email: input.email, name: input.name, role: role(input.role), invitedBy: ctx.member.email });
+  if (r.ok) refresh();
+  return r;
+}
+
+/** Owners can't remove or demote the last owner, so an agency always has someone who can manage it. */
+async function ownersLeft(agencyId: string, without: string) {
+  const { count } = await supabaseAdmin.from("crm_members").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("role", "owner").neq("id", without);
+  return count ?? 0;
+}
+
+export async function setMemberRole(memberId: string, next: string): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can change roles." };
+  if (!isUuid(memberId)) return { ok: false, error: "That person is gone." };
+  if (role(next) === "member" && (await ownersLeft(ctx.agency.id, memberId)) === 0) return { ok: false, error: "The agency needs at least one owner." };
+  const { error } = await supabaseAdmin.from("crm_members").update({ role: role(next) }).eq("agency_id", ctx.agency.id).eq("id", memberId);
+  if (error) return { ok: false, error: "Couldn't change that." };
+  refresh();
+  return { ok: true };
+}
+
+export async function removeMember(memberId: string): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can remove people." };
+  if (!isUuid(memberId)) return { ok: false, error: "That person is gone." };
+  if (memberId === ctx.member.id) return { ok: false, error: "You can't remove yourself." };
+  const { data: m } = await supabaseAdmin.from("crm_members").select("role").eq("agency_id", ctx.agency.id).eq("id", memberId).maybeSingle();
+  if (!m) return { ok: false, error: "That person is gone." };
+  if (m.role === "owner" && (await ownersLeft(ctx.agency.id, memberId)) === 0) return { ok: false, error: "The agency needs at least one owner." };
+  const { error } = await supabaseAdmin.from("crm_members").delete().eq("agency_id", ctx.agency.id).eq("id", memberId);
+  if (error) return { ok: false, error: "Couldn't remove them." };
+  refresh();
+  return { ok: true, message: "Removed. They can't open this CRM anymore." };
+}
