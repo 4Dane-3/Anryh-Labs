@@ -5,6 +5,15 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { clientLabel } from "@/lib/crm/types";
 import { appUrl } from "@/lib/crm/email";
 
+// Every agency's pings come from Migz in the Anryh Labs Slack, the same workspace client agents join from
+// the dashboard (SLACK_INVITE_URL). Migz DMs each person, so nobody sees anyone else's pings.
+
+/** Where members join the Anryh Labs Slack, when it's set. */
+export const slackInvite = () => {
+  const url = process.env.SLACK_INVITE_URL?.trim();
+  return url && /^https:\/\//.test(url) ? url : null;
+};
+
 /** Can the CRM send Slack pings? Production only, with Migz's bot token. */
 export const crmSlackReady = () => process.env.NODE_ENV === "production" && !!process.env.SLACK_BOT_TOKEN;
 
@@ -31,14 +40,31 @@ export async function slackRecipients(agencyId: string) {
  * isn't set up, or no one has an ID). Throws only when every send failed, so a caller can retry.
  */
 export async function tellAgency(agencyId: string, text: string) {
-  if (!crmSlackReady()) return false;
   const to = await slackRecipients(agencyId);
-  if (!to.length) return false;
+  if (!crmSlackReady() || !to.length) return false;
   const results = await Promise.allSettled(to.map((id) => sendSlackMessage(id, text)));
   const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
   for (const f of failed) console.error("crm slack ping failed", f.reason);
   if (failed.length === to.length) throw failed[0].reason;
   return true;
+}
+
+/**
+ * A hello from Migz when someone saves their Slack ID, so a wrong ID (or not having joined the workspace yet)
+ * shows up right away instead of as missing pings. Null when it went through or can't be checked (not production).
+ */
+export async function slackHello(id: string): Promise<string | null> {
+  if (!crmSlackReady()) return null;
+  try {
+    await sendSlackMessage(id, "👋 Hi, it's Migz. I'll DM you here about your CRM: callbacks, info emails, bookings and meeting answers. Only you see these.");
+    return null;
+  } catch (e) {
+    const code = e instanceof Error ? e.message : "";
+    if (/channel_not_found|user_not_found|cannot_dm_bot|user_disabled/.test(code))
+      return "Migz can't message that ID. Make sure you've joined the Anryh Labs Slack, then copy your own member ID from your profile there.";
+    console.error("crm slack hello failed", e);
+    return "Couldn't reach Slack to check that ID. Try again in a minute.";
+  }
 }
 
 type CallbackClient = { id: string; name: string | null; company: string | null; phone: string | null };

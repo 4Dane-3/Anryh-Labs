@@ -15,8 +15,8 @@ import { ClientForm } from "@/components/admin/crm/ClientForm";
 import { CallbackForm } from "@/components/admin/crm/CallbackForm";
 import { InfoEmailSettingsForm, type InfoEmailCopy } from "@/components/admin/crm/InfoEmail";
 import { MeetingBadge, selectClass, STATUS_TONE } from "@/components/admin/crm/shared";
-import { BulkFollowUp, FollowUpCopyForm } from "@/components/admin/crm/FollowUps";
-import { CADENCES, type FollowUpCopy } from "@/lib/crm/followups";
+import { BulkFollowUp, FollowUpCopyForm, type FollowUpCopyView } from "@/components/admin/crm/FollowUps";
+import { CADENCES } from "@/lib/crm/followups";
 import { cn } from "@/lib/utils";
 
 const TONE_TEXT = { neutral: "text-fg-muted", accent: "text-brand", good: "text-good", bad: "text-bad" } as const;
@@ -27,7 +27,7 @@ function csvEscape(v: unknown) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy }: { clients: CrmClient[]; columns: CrmColumn[]; settings: CrmSettings; followUpCopy: FollowUpCopy; infoCopy: InfoEmailCopy }) {
+export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy }: { clients: CrmClient[]; columns: CrmColumn[]; settings: CrmSettings; followUpCopy: FollowUpCopyView; infoCopy: InfoEmailCopy }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [now] = useState(() => Date.now());

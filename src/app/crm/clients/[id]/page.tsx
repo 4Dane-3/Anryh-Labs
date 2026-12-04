@@ -18,7 +18,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   if (!detail) notFound();
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-16 pt-6 sm:px-8">
-      <ClientDetail {...detail} followUp={follow.followUp} followUpEmails={follow.emails} followUpCopy={copy} infoCopy={{ ...info, home: agency.is_home, contact: agency.is_home ? INFO_CONTACT_EMAIL : detail.settings.reply_to?.trim() || member.email }} voice={{ home: agency.is_home, connected: voice.connected, phoneNumber: voice.phoneNumber ?? null }} zoom={zoomReady() && agency.is_home} appUrl={appUrl()} />
+      <ClientDetail {...detail} followUp={follow.followUp} followUpEmails={follow.emails} followUpCopy={{ ...copy, home: agency.is_home }} infoCopy={{ ...info, home: agency.is_home, contact: agency.is_home ? INFO_CONTACT_EMAIL : detail.settings.reply_to?.trim() || member.email }} voice={{ home: agency.is_home, connected: voice.connected, phoneNumber: voice.phoneNumber ?? null }} zoom={zoomReady() && agency.is_home} appUrl={appUrl()} />
     </div>
   );
 }

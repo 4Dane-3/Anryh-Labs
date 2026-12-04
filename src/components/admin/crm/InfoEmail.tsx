@@ -14,7 +14,18 @@ import { cn } from "@/lib/utils";
 // The info email ("just send me an email") in the admin: the template and booking hours (from Clients),
 // and sending it to one client with a preview (from their page). It goes from the no-reply address.
 
-export type InfoEmailCopy = { ready: boolean; subject: string; body: string; referral: { ready: boolean; subject: string; body: string }; booking: BookingSettings; /** Anryh Labs (Slack pings, its own inbox in the footer) */ home?: boolean; /** Where the footer sends questions */ contact?: string };
+export type InfoEmailCopy = { ready: boolean; /** The agency saved its own (the built-in copy is Anryh Labs') */ custom?: boolean; subject: string; body: string; referral: { ready: boolean; custom?: boolean; subject: string; body: string }; booking: BookingSettings; /** Anryh Labs (Slack pings, its own inbox in the footer) */ home?: boolean; /** Where the footer sends questions */ contact?: string };
+
+/** Another agency looking at Anryh Labs' built-in copy for this version: it can't be sent until they write their own. */
+const isSample = (copy: InfoEmailCopy, v: InfoVersion) => !copy.home && !(v === "referral" ? copy.referral.custom : copy.custom);
+
+function SampleNote({ editing }: { editing: boolean }) {
+  return (
+    <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">
+      {editing ? "This is Anryh Labs' sample, not yours. Rewrite the subject and message for your agency and save, then you can send it." : "This version is still Anryh Labs' sample, so it can't be sent. Write your own first: Clients → Info email."}
+    </p>
+  );
+}
 
 const VERSIONS: [InfoVersion, string, string][] = [
   ["direct", "I spoke with them", "For the person you talked to on the phone."],
@@ -108,6 +119,7 @@ function SettingsForm({ copy, onClose }: { copy: InfoEmailCopy; onClose: () => v
     >
       {!copy.ready && <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">Run migration 20261224000000_crm_info_email_booking.sql to save this and open the booking page.</p>}
       <VersionPicker value={version} onChange={setVersion} />
+      {isSample(copy, version) && <SampleNote editing />}
       {version === "referral" && !copy.referral.ready && <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">Run migration 20261225000000_crm_reference.sql to save changes to this version.</p>}
       <div>
         <Label htmlFor="ie-subject">Subject</Label>
@@ -242,6 +254,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
       {client.unsubscribed_at && <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">They unsubscribed, so this can&apos;t be sent.</p>}
       {client.info_email_sent_at && <p className="text-[12px] text-fg-faint">Last sent {new Date(client.info_email_sent_at).toLocaleString()}.</p>}
       <VersionPicker value={version} onChange={pick} />
+      {isSample(copy, version) && <SampleNote editing={false} />}
       {version === "referral" || needsReference ? (
         <div>
           <Label htmlFor="se-ref">Referred by</Label>
