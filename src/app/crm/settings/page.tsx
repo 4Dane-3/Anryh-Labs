@@ -4,6 +4,7 @@ import { requireCrm } from "@/lib/crm/agency";
 import { getSettings } from "@/lib/crm/data";
 import { listMembers } from "@/lib/crm/team";
 import { getAgencyVoice } from "@/lib/crm/voice";
+import { slackInvite } from "@/lib/crm/slack";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings · CRM" };
@@ -19,6 +20,7 @@ export default async function CrmSettingsPage() {
         agency={{ name: ctx.agency.name, fromName: settings.from_name }}
         canManage={ctx.canManage}
         home={ctx.agency.is_home}
+        slackInvite={ctx.agency.is_home || ctx.visiting ? null : slackInvite()}
         voice={voice}
         visiting={ctx.visiting}
         members={members.map((m) => ({ id: m.id, email: m.email, name: m.name, role: m.role, joined: !!m.joined_at || !!m.user_id }))}

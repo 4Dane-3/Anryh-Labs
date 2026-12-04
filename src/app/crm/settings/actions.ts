@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getCrm, type CrmMemberRole } from "@/lib/crm/agency";
 import { addMember } from "@/lib/crm/team";
-import { cleanSlackId } from "@/lib/crm/slack";
+import { cleanSlackId, slackHello } from "@/lib/crm/slack";
 import { connectAgencyVoice, disconnectAgencyVoice } from "@/lib/crm/voice";
 
 // CRM Settings: your own name (it signs the emails you send), and for owners, the agency's name and team.
@@ -35,11 +35,14 @@ export async function saveMySlack(raw: string): Promise<Result> {
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const id = raw?.trim() ? cleanSlackId(raw) : null;
   if (raw?.trim() && !id) return { ok: false, error: "That isn't a Slack member ID. It looks like U04ABCD1234." };
+  const changed = id && id !== ctx.member.slack_user_id;
+  const problem = changed ? await slackHello(id) : null;
+  if (problem) return { ok: false, error: problem };
   const { error } = await supabaseAdmin.from("crm_members").update({ slack_user_id: id }).eq("id", ctx.member.id);
   if (error?.code === "42703" || error?.code === "PGRST204") return { ok: false, error: "Run migration 20261227000000_crm_agency_voice_slack.sql first." };
   if (error) return { ok: false, error: "Couldn't save your Slack ID." };
   refresh();
-  return { ok: true, message: id ? "Saved. Migz will DM you about callbacks, info emails and bookings." : "Slack pings are off for you." };
+  return { ok: true, message: id ? changed ? "Saved. Migz just said hi in Slack, and will DM you about callbacks, info emails and bookings." : "Saved." : "Slack pings are off for you." };
 }
 
 /** Renames the agency, and the name its emails and booking page go out under. */

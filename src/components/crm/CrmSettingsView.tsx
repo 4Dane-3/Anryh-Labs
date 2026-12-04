@@ -11,7 +11,7 @@ import { selectClass } from "@/components/admin/crm/shared";
 
 type Member = { id: string; email: string; name: string | null; role: string; joined: boolean };
 
-export function CrmSettingsView({ me, agency, canManage, home, voice, visiting, members }: { me: { id: string; email: string; name: string | null; slack: string }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; voice: AgencyVoice; visiting: boolean; members: Member[] }) {
+export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, visiting, members }: { me: { id: string; email: string; name: string | null; slack: string }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; visiting: boolean; members: Member[] }) {
   return (
     <div className="space-y-6">
       <Panel>
@@ -19,7 +19,7 @@ export function CrmSettingsView({ me, agency, canManage, home, voice, visiting, 
         <div className="p-5">
           <NameForm initial={me.name ?? ""} email={me.email} />
           <div className="mt-5 border-t border-white/10 pt-5">
-            <SlackForm initial={me.slack} home={home} />
+            <SlackForm initial={me.slack} home={home || visiting} invite={slackInvite} />
           </div>
         </div>
       </Panel>
@@ -108,7 +108,7 @@ function NameForm({ initial, email }: { initial: string; email: string }) {
   );
 }
 
-function SlackForm({ initial, home }: { initial: string; home: boolean }) {
+function SlackForm({ initial, home, invite }: { initial: string; home: boolean; invite: string | null }) {
   const [id, setId] = useState(initial);
   const { run, pending, note } = useSave();
   return (
@@ -120,6 +120,15 @@ function SlackForm({ initial, home }: { initial: string; home: boolean }) {
       }}
     >
       <Label htmlFor="me-slack">Slack member ID</Label>
+      {invite && (
+        <p className="text-[13px] text-fg-muted">
+          1.{" "}
+          <a className="underline" href={invite} target="_blank" rel="noopener noreferrer">
+            Join the Anryh Labs Slack
+          </a>{" "}
+          (free). 2. Paste your member ID from there below. Migz DMs you privately: no one else there sees your pings.
+        </p>
+      )}
       <input id="me-slack" className={`${inputClass} font-mono`} value={id} onChange={(e) => setId(e.target.value)} placeholder="U04ABCD1234" />
       <p className="text-[12px] text-fg-faint">
         Migz DMs you when a callback is set and an hour before it, when an info email goes out, when someone books a call, and when a client confirms or can&apos;t make a meeting.
