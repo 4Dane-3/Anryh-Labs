@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getCrm, type CrmMemberRole } from "@/lib/crm/agency";
 import { addMember } from "@/lib/crm/team";
-import { cleanSlackId, slackHello } from "@/lib/crm/slack";
+import { cleanSlackId, crmSlackReady, slackHello } from "@/lib/crm/slack";
 import { connectAgencyVoice, disconnectAgencyVoice } from "@/lib/crm/voice";
 
 // CRM Settings: your own name (it signs the emails you send), and for owners, the agency's name and team.
@@ -42,7 +42,9 @@ export async function saveMySlack(raw: string): Promise<Result> {
   if (error?.code === "42703" || error?.code === "PGRST204") return { ok: false, error: "Run migration 20261227000000_crm_agency_voice_slack.sql first." };
   if (error) return { ok: false, error: "Couldn't save your Slack ID." };
   refresh();
-  return { ok: true, message: id ? changed ? "Saved. Migz just said hi in Slack, and will DM you about callbacks, info emails and bookings." : "Saved." : "Slack pings are off for you." };
+  if (!id) return { ok: true, message: "Slack pings are off for you." };
+  if (!changed) return { ok: true, message: "Saved." };
+  return { ok: true, message: crmSlackReady() ? "Saved. Migz just said hi in Slack, and will DM you about callbacks, info emails and bookings." : "Saved. Migz will DM you about callbacks, info emails and bookings." };
 }
 
 /** Renames the agency, and the name its emails and booking page go out under. */

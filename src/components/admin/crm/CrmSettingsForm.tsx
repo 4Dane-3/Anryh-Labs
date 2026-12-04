@@ -57,11 +57,11 @@ function Form({ settings, zoom, onClose }: { settings: CrmSettings; zoom: boolea
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="s-from">Invites come from</Label>
-          <input id="s-from" className={inputClass} value={f.fromName} onChange={set("fromName")} placeholder="Dane at Anryh Labs" />
+          <input id="s-from" className={inputClass} value={f.fromName} onChange={set("fromName")} placeholder="Jordan at Northside Marketing" />
         </div>
         <div>
           <Label htmlFor="s-reply">Replies go to</Label>
-          <input id="s-reply" type="email" className={inputClass} value={f.replyTo} onChange={set("replyTo")} placeholder="you@anryhlabs.com" />
+          <input id="s-reply" type="email" className={inputClass} value={f.replyTo} onChange={set("replyTo")} placeholder="you@youragency.com" />
         </div>
         <div>
           <Label htmlFor="s-tz">Calendar timezone</Label>

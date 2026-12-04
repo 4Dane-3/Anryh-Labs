@@ -89,7 +89,7 @@ export type InfoVars = { firstName: string; company: string; reference: string; 
 export function infoVars(client: { name: string | null; company: string | null; reference?: string | null }, sender: string, bookingUrl: string, version: InfoVersion = "referral"): InfoVars {
   const reference = client.reference?.trim() || null;
   const greet = version === "direct" && reference ? clientFirstName({ name: reference }) : clientFirstName(client);
-  return { firstName: greet ?? "there", company: client.company?.trim() || "your clinic", reference: reference || "Your team", sender, bookingUrl };
+  return { firstName: greet ?? "there", company: client.company?.trim() || "your business", reference: reference || "Your team", sender, bookingUrl };
 }
 
 /** Fills the placeholders; {booking_button} is left for the renderer to turn into the button. */

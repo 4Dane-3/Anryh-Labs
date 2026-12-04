@@ -150,7 +150,7 @@ export async function previewFollowUp(input: { clientId?: string | null; step: n
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const ag = ctx.agency.id;
   const [settings, saved] = await Promise.all([getSettings(ag), getFollowUpCopy(ag)]);
-  let client = { name: "Alex Rivera", company: "Rivera Roofing" } as { name: string | null; company: string | null };
+  let client = { name: "Alex Rivera", company: ctx.agency.is_home ? "Rivera Roofing" : "Rivera & Co" } as { name: string | null; company: string | null };
   if (input.clientId && isUuid(input.clientId)) {
     const { data } = await supabaseAdmin.from("crm_clients").select("name, company").eq("agency_id", ag).eq("id", input.clientId).maybeSingle();
     if (data) client = data;
@@ -160,7 +160,7 @@ export async function previewFollowUp(input: { clientId?: string | null; step: n
     : saved;
   const step = Math.max(1, Math.min(30, Math.round(input.step)));
   const total = Math.max(step, Math.min(30, Math.round(input.total)));
-  const e = followUpEmail({ step, total, cadence: isCadence(input.cadence) ? input.cadence : undefined, from: settings.from_name, client, copy, unsubscribeUrl: unsubscribeUrl("preview"), sender: ctx.member.name });
+  const e = followUpEmail({ step, total, cadence: isCadence(input.cadence) ? input.cadence : undefined, from: settings.from_name, client, copy, home: ctx.agency.is_home, unsubscribeUrl: unsubscribeUrl("preview"), sender: ctx.member.name });
   return { ok: true, subject: e.subject, html: e.html };
 }
 

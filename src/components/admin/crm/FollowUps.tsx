@@ -15,6 +15,9 @@ const CADENCE_KEYS = Object.keys(CADENCES) as Cadence[];
 const STATUS_BADGE = { active: { tone: "good", label: "On" }, paused: { tone: "accent", label: "Paused" }, stopped: { tone: "bad", label: "Stopped" }, finished: { tone: "neutral", label: "Finished" } } as const;
 
 /** How often + how many + first email now: shared by the client panel and the bulk start in the list. */
+/** The follow-up copy as the CRM shows it: whether the agency wrote its own, and whether it's Anryh Labs. */
+export type FollowUpCopyView = FollowUpCopy & { custom?: boolean; home?: boolean };
+
 function StartFields({ cadence, setCadence, max, setMax, now, setNow, many }: { cadence: Cadence; setCadence: (c: Cadence) => void; max: number; setMax: (n: number) => void; now: boolean; setNow: (b: boolean) => void; many?: boolean }) {
   return (
     <div className="space-y-3">
@@ -51,7 +54,7 @@ function StartFields({ cadence, setCadence, max, setMax, now, setNow, many }: { 
   );
 }
 
-export function FollowUpPanel({ client, followUp, emails, hasUpcomingMeeting, copy, timezone }: { client: CrmClient; followUp: CrmFollowUp | null; emails: CrmFollowUpEmail[]; hasUpcomingMeeting: boolean; copy: FollowUpCopy & { ready: boolean }; timezone: string }) {
+export function FollowUpPanel({ client, followUp, emails, hasUpcomingMeeting, copy, timezone }: { client: CrmClient; followUp: CrmFollowUp | null; emails: CrmFollowUpEmail[]; hasUpcomingMeeting: boolean; copy: FollowUpCopyView & { ready: boolean }; timezone: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -233,7 +236,7 @@ export function PreviewModal({ open, onClose, clientId, total, startStep = 1, co
 }
 
 /** What every follow-up says: the offer, the process steps, the button, and the postal address. */
-export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClose: () => void; copy: FollowUpCopy }) {
+export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClose: () => void; copy: FollowUpCopyView }) {
   const router = useRouter();
   const [f, setF] = useState({ offer: copy.offer, process: copy.process, ctaUrl: copy.ctaUrl ?? "", ctaLabel: copy.ctaLabel, postalAddress: copy.postalAddress ?? "" });
   const [error, setError] = useState<string | null>(null);
@@ -255,6 +258,9 @@ export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClo
           });
         }}
       >
+        {copy.home === false && !copy.custom && (
+          <p className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px]">This is Anryh Labs&apos; sample, not yours. Rewrite your offer and process for your agency and save, then you can start follow-ups.</p>
+        )}
         <div>
           <Label htmlFor="fc-offer">Your offer</Label>
           <textarea id="fc-offer" rows={6} className={inputClass} value={f.offer} onChange={set("offer")} />

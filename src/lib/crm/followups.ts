@@ -132,6 +132,37 @@ const MONTHLY = [
     lead: (first: string) => `Hi ${first}, hope the season's going well. If you ever want a second opinion on your ads or a backup plan for leads, here's how we work.`,
   },
 ];
+// Other agencies: openers with no claims of their own (no niche, no guarantee). Their offer and process,
+// written in Clients → Follow-up email, carry the pitch. The ones above are Anryh Labs' roofing sequence.
+const GENERIC_STEPS: typeof STEPS = [
+  {
+    subject: (co: string) => `Quick recap for ${co}`,
+    heading: "Catching you up",
+    lead: (first: string, from: string) => `Hi ${first}, here's a quick recap of what we do at ${from}, all in one place.`,
+  },
+  {
+    subject: () => "How we'd work together",
+    heading: "How it works",
+    lead: (first: string) => `Hi ${first}, following up with the short version of how we work, step by step.`,
+  },
+  {
+    subject: (co: string) => `Still a fit for ${co}?`,
+    heading: "Still a fit?",
+    lead: (first: string) => `Hi ${first}, checking in. If the timing's right, here's where we'd start.`,
+  },
+];
+const GENERIC_MONTHLY: typeof MONTHLY = [
+  {
+    subject: (co: string) => `Your monthly check-in from us, ${co}`,
+    heading: "Still here when you need us",
+    lead: (first: string, from: string) => `Hi ${first}, a quick monthly note from ${from}. No pressure; here's what we do, in case it's useful now or down the road.`,
+  },
+  {
+    subject: (co: string) => `How are things going at ${co}?`,
+    heading: "Checking in",
+    lead: (first: string) => `Hi ${first}, hope things are going well. If you ever want a hand, here's how we work.`,
+  },
+];
 const LAST = {
   subject: () => "Should I keep in touch?",
   heading: "One last check-in",
@@ -169,6 +200,8 @@ export function followUpEmail(input: {
   from: string;
   client: { name: string | null; company: string | null };
   copy: FollowUpCopy;
+  /** Anryh Labs' own sequence (its roofing openers and guarantee); every other agency gets the neutral one */
+  home: boolean;
   unsubscribeUrl: string;
   /** Who signs it: the person who started the follow-ups (their name in the CRM). None = no sign-off. */
   sender?: string | null;
@@ -177,7 +210,9 @@ export function followUpEmail(input: {
   const sender = input.sender?.trim() || null;
   const first = clientFirstName(input.client) ?? "there";
   const co = input.client.company?.trim() || "your team";
-  const s = input.cadence && isOngoing(input.cadence) ? MONTHLY[(step - 1) % MONTHLY.length] : step >= total && total > 1 ? LAST : STEPS[(step - 1) % STEPS.length];
+  const openers = input.home ? STEPS : GENERIC_STEPS;
+  const monthlies = input.home ? MONTHLY : GENERIC_MONTHLY;
+  const s = input.cadence && isOngoing(input.cadence) ? monthlies[(step - 1) % monthlies.length] : step >= total && total > 1 ? LAST : openers[(step - 1) % openers.length];
   const subject = s.subject(co);
   const lead = s.lead(first, from);
   const steps = processSteps(copy.process);

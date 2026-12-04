@@ -1,7 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { memberNameByEmail } from "@/lib/crm/agency";
-import { getFollowUpCopy, getSettings } from "@/lib/crm/data";
+import { getFollowUpCopy, getSettings, isHomeAgency } from "@/lib/crm/data";
 import { sendFollowUpEmail, unsubscribeUrl, type SendOutcome } from "@/lib/crm/email";
 import { blockedReason, followUpEmail, isOngoing, nextSendAt, type CrmFollowUp } from "@/lib/crm/followups";
 import type { CrmClient } from "@/lib/crm/types";
@@ -35,13 +35,14 @@ export async function sendNextFollowUp(clientId: string, opts: { due?: boolean; 
   if (!f) return { ok: false, reason: "Nothing to send: the sequence isn't active, or an email is already going out." };
   const ag = f.agency_id;
 
-  const [{ data: client }, { data: upcoming }, settings, copy, sender] = await Promise.all([
+  const [{ data: client }, { data: upcoming }, settings, copy, sender, home] = await Promise.all([
     supabaseAdmin.from("crm_clients").select("*").eq("agency_id", ag).eq("id", clientId).maybeSingle(),
     supabaseAdmin.from("crm_meetings").select("id").eq("agency_id", ag).eq("client_id", clientId).neq("status", "cancelled").gte("starts_at", new Date(now).toISOString()).limit(1),
     getSettings(ag),
     getFollowUpCopy(ag),
     // Signed by whoever started the follow-ups
     memberNameByEmail(ag, f.started_by),
+    isHomeAgency(ag),
   ]);
   const c = client as CrmClient | null;
   if (!c) return { ok: false, reason: "That client is gone." };
@@ -52,7 +53,7 @@ export async function sendNextFollowUp(clientId: string, opts: { due?: boolean; 
   }
 
   const step = f.sent_count + 1;
-  const email = followUpEmail({ step, total: f.max_emails, cadence: f.cadence, from: settings.from_name, client: c, copy, unsubscribeUrl: unsubscribeUrl(c.email_token!), sender });
+  const email = followUpEmail({ step, total: f.max_emails, cadence: f.cadence, from: settings.from_name, client: c, copy, home, unsubscribeUrl: unsubscribeUrl(c.email_token!), sender });
   let outcome: SendOutcome;
   try {
     outcome = await sendFollowUpEmail({ clientId, step, to: c.email!, token: c.email_token!, email, settings, sender });

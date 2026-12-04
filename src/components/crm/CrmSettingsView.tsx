@@ -90,7 +90,7 @@ function NameForm({ initial, email }: { initial: string; email: string }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="me-name">Your name</Label>
-          <input id="me-name" className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Dane Martinez" />
+          <input id="me-name" className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Jordan Lee" />
         </div>
         <div>
           <Label htmlFor="me-email">Signed in as</Label>

@@ -17,14 +17,14 @@ import { MeetingForm } from "@/components/admin/crm/MeetingForm";
 import { OutcomeDialog } from "@/components/admin/crm/OutcomeDialog";
 import { DemoCallDialog, type DemoVoice } from "@/components/admin/crm/DemoCallDialog";
 import { ClientTasks } from "@/components/admin/crm/Tasks";
-import { FollowUpPanel } from "@/components/admin/crm/FollowUps";
-import type { CrmFollowUp, CrmFollowUpEmail, FollowUpCopy } from "@/lib/crm/followups";
+import { FollowUpPanel, type FollowUpCopyView } from "@/components/admin/crm/FollowUps";
+import type { CrmFollowUp, CrmFollowUpEmail } from "@/lib/crm/followups";
 import { MeetingBadge, selectClass, STATUS_TONE } from "@/components/admin/crm/shared";
 import { cn } from "@/lib/utils";
 
 const TONE_TEXT = { neutral: "text-fg", accent: "text-brand", good: "text-good", bad: "text-bad" } as const;
 
-export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopy & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice }) {
+export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopyView & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice }) {
   const router = useRouter();
   const [modal, setModal] = useState<null | "edit" | "meeting" | "column" | "callback" | "info" | "demo">(null);
   const [openMeeting, setOpenMeeting] = useState<CrmMeeting | null>(null);

@@ -133,6 +133,7 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
   if (!saved.ready) return { ok: false, error: NEEDS_MIGRATION };
   // The built-in email is Anryh Labs' own pitch; another agency writes theirs first
   if (!ctx.agency.is_home && !saved.custom) return { ok: false, error: "Write your agency's info email first: Clients → Info email. The one shown is Anryh Labs' sample." };
+  if (!ctx.agency.is_home && input.version === "referral" && !saved.referral.custom) return { ok: false, error: "Write your agency's referral version first: Clients → Info email → Someone referred me. The one shown is Anryh Labs' sample." };
   if (client.unsubscribed_at) return { ok: false, error: "They unsubscribed from emails." };
   const to = input.to.trim().toLowerCase();
   if (!EMAIL.test(to)) return { ok: false, error: "Add a valid email address." };

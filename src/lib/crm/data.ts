@@ -43,7 +43,7 @@ export type InfoEmailSettings = {
   subject: string;
   body: string;
   /** The version for someone we were referred to; ready is false until migration 20261225000000 runs. */
-  referral: { ready: boolean; subject: string; body: string };
+  referral: { ready: boolean; custom: boolean; subject: string; body: string };
   booking: BookingSettings;
 };
 
@@ -61,6 +61,7 @@ export async function getInfoEmailSettings(agencyId: string): Promise<InfoEmailS
     body: data?.info_body?.trim() || DEFAULT_INFO_BODY,
     referral: {
       ready: !ref.error,
+      custom: !!ref.data?.info_ref_body?.trim(),
       subject: ref.data?.info_ref_subject?.trim() || DEFAULT_REFERRAL_SUBJECT,
       body: ref.data?.info_ref_body?.trim() || DEFAULT_REFERRAL_BODY,
     },
