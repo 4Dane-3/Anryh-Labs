@@ -18,14 +18,18 @@ import { OutcomeDialog } from "@/components/admin/crm/OutcomeDialog";
 import { DemoCallDialog, type DemoVoice } from "@/components/admin/crm/DemoCallDialog";
 import { ClientTasks } from "@/components/admin/crm/Tasks";
 import { FollowUpPanel, type FollowUpCopyView } from "@/components/admin/crm/FollowUps";
+import { CallBar, CallsPanel, useCrmCall, type CallingView } from "@/components/admin/crm/Calls";
 import type { CrmFollowUp, CrmFollowUpEmail } from "@/lib/crm/followups";
 import { MeetingBadge, selectClass, STATUS_TONE } from "@/components/admin/crm/shared";
 import { cn } from "@/lib/utils";
 
 const TONE_TEXT = { neutral: "text-fg", accent: "text-brand", good: "text-good", bad: "text-bad" } as const;
 
-export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopyView & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice }) {
+export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice, calling }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopyView & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice; calling: CallingView }) {
   const router = useRouter();
+  const phoneCall = useCrmCall(client.id);
+  const canCall = calling.enabled && !!client.phone;
+  const onCall = phoneCall.phase === "connecting" || phoneCall.phase === "ringing" || phoneCall.phase === "live";
   const [modal, setModal] = useState<null | "edit" | "meeting" | "column" | "callback" | "info" | "demo">(null);
   const [openMeeting, setOpenMeeting] = useState<CrmMeeting | null>(null);
   const [status, setStatus] = useState<ClientStatus>(client.status);
@@ -77,7 +81,12 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
               <span className="font-mono text-[11px] text-fg-faint">added {fmt(client.created_at, settings.timezone).toFormat("LLL d, yyyy")}{client.source === "csv" ? " from a CSV" : ""}</span>
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canCall && (
+              <Button size="sm" variant="primary" disabled={onCall} onClick={phoneCall.start} title={`Call ${client.phone} from your browser (recorded)`}>
+                <Phone /> {onCall ? "On a call" : "Call"}
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => setModal("edit")}>
               <Pencil /> Edit
             </Button>
@@ -221,11 +230,13 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
 
         <div className="space-y-6">
           <FollowUpPanel client={client} followUp={followUp} emails={followUpEmails} hasUpcomingMeeting={upcoming.some((m) => m.status !== "cancelled")} copy={followUpCopy} timezone={settings.timezone} />
+          {(calling.enabled || calling.calls.length > 0) && <CallsPanel calls={calling.calls} ready={calling.ready} timezone={settings.timezone} canCall={canCall && !onCall} onCall={phoneCall.start} />}
           <ClientTasks clientId={client.id} tasks={tasks} timezone={settings.timezone} />
           <Notes clientId={client.id} notes={notes} timezone={settings.timezone} />
         </div>
       </div>
 
+      <CallBar ctl={phoneCall} label={label} phone={client.phone} />
       {outcomeFor && <OutcomeDialog open meetingId={outcomeFor.id} label={clientLabel(client)} onClose={() => setOutcomeFor(null)} />}
       <ClientForm open={modal === "edit"} onClose={() => setModal(null)} client={client} timezone={settings.timezone} />
       <DemoCallDialog open={modal === "demo"} onClose={() => setModal(null)} client={client} voice={voice} />
