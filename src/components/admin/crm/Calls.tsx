@@ -1,0 +1,195 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { DateTime } from "luxon";
+import { Grid3x3, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
+import type { Call, Device } from "@twilio/voice-sdk";
+import { Button, EmptyState, Panel, PanelHeader } from "@/components/dashboard/ui";
+import { callStatusLabel, clock, type CrmCall } from "@/lib/crm/calls-core";
+import { cn } from "@/lib/utils";
+
+// Calling a client from the browser (Twilio Voice) and replaying past calls. The browser asks /api/crm/call/token
+// for a token, connects with only the client's id, and the server dials their number from our caller ID,
+// recording both sides. The recording shows up in the list a few seconds after hanging up.
+
+type Phase = "idle" | "connecting" | "ringing" | "live" | "ended";
+
+export type CallingView = { enabled: boolean; ready: boolean; calls: CrmCall[] };
+
+export function useCrmCall(clientId: string) {
+  const router = useRouter();
+  const device = useRef<Device | null>(null);
+  const call = useRef<Call | null>(null);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [muted, setMuted] = useState(false);
+  const [since, setSince] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const cleanup = () => {
+    call.current = null;
+    device.current?.destroy();
+    device.current = null;
+    setMuted(false);
+    setSince(null);
+  };
+
+  const finish = (message?: string) => {
+    cleanup();
+    if (message) setError(message);
+    setPhase("ended");
+    // The call row updates right away; the recording lands a few seconds later
+    setTimeout(() => router.refresh(), 2500);
+    setTimeout(() => router.refresh(), 12000);
+    setTimeout(() => setPhase((p) => (p === "ended" ? "idle" : p)), 4000);
+  };
+
+  const start = async () => {
+    if (phase !== "idle" && phase !== "ended") return;
+    setError(null);
+    setPhase("connecting");
+    try {
+      const res = await fetch("/api/crm/call/token", { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
+      if (!res.ok || !body.token) throw new Error(body.error || "Couldn't start the call.");
+      const { Device } = await import("@twilio/voice-sdk");
+      const d = new Device(body.token, { closeProtection: "You're on a call. Leave and hang up?" });
+      device.current = d;
+      const c = await d.connect({ params: { clientId } });
+      call.current = c;
+      c.on("ringing", () => setPhase("ringing"));
+      c.on("accept", () => {
+        setPhase("live");
+        setSince(Date.now());
+      });
+      c.on("disconnect", () => finish());
+      c.on("cancel", () => finish());
+      c.on("reject", () => finish("The call was rejected."));
+      c.on("error", (e: { message?: string }) => finish(e?.message?.includes("Permission") ? "Allow the microphone to call from the browser." : "The call dropped."));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Couldn't start the call.";
+      cleanup();
+      setPhase("idle");
+      setError(/permission|NotAllowed/i.test(msg) ? "Allow the microphone to call from the browser." : msg);
+    }
+  };
+
+  const hangUp = () => {
+    if (call.current) call.current.disconnect();
+    else finish();
+  };
+  const toggleMute = () => {
+    if (!call.current) return;
+    call.current.mute(!muted);
+    setMuted(!muted);
+  };
+  const digit = (d: string) => call.current?.sendDigits(d);
+
+  useEffect(() => () => device.current?.destroy(), []);
+
+  return { phase, muted, since, error, start, hangUp, toggleMute, digit, clearError: () => setError(null) };
+}
+
+export type CrmCallControls = ReturnType<typeof useCrmCall>;
+
+const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
+
+/** The bar at the bottom of the screen while a call is on. */
+export function CallBar({ ctl, label, phone }: { ctl: CrmCallControls; label: string; phone: string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [keypad, setKeypad] = useState(false);
+  useEffect(() => {
+    if (ctl.phase !== "live") return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [ctl.phase]);
+  if (ctl.phase === "idle" && !ctl.error) return null;
+  const words = { idle: "", connecting: "Connecting…", ringing: "Ringing…", live: ctl.since ? clock((now - ctl.since) / 1000) : "0:00", ended: "Call ended" }[ctl.phase];
+  const onCall = ctl.phase === "connecting" || ctl.phase === "ringing" || ctl.phase === "live";
+  return (
+    <div role="status" className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+      <div className="w-full max-w-md rounded-2xl border border-line bg-ink p-4 shadow-2xl">
+        <div className="flex items-center gap-3">
+          <span className={cn("grid size-9 shrink-0 place-items-center rounded-full", ctl.phase === "live" ? "bg-good/20 text-good" : "bg-white/[0.06] text-fg-muted")}>
+            <Phone className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-medium text-fg">{label}</p>
+            <p className="font-mono text-[12px] text-fg-muted">
+              {ctl.error ? <span className="text-bad">{ctl.error}</span> : words}
+              {phone && !ctl.error && <span className="text-fg-faint"> · {phone}</span>}
+            </p>
+          </div>
+          {onCall ? (
+            <div className="flex items-center gap-2">
+              <button aria-label="Keypad" onClick={() => setKeypad((k) => !k)} className={cn("grid size-10 place-items-center rounded-full border border-line hover:bg-white/[0.06]", keypad && "bg-white/[0.08]")}>
+                <Grid3x3 className="size-4" />
+              </button>
+              <button aria-label={ctl.muted ? "Unmute" : "Mute"} disabled={ctl.phase !== "live"} onClick={ctl.toggleMute} className={cn("grid size-10 place-items-center rounded-full border border-line hover:bg-white/[0.06] disabled:opacity-40", ctl.muted && "bg-bad/20 text-bad")}>
+                {ctl.muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+              </button>
+              <button aria-label="Hang up" onClick={ctl.hangUp} className="grid size-10 place-items-center rounded-full bg-bad text-white hover:bg-bad/80">
+                <PhoneOff className="size-4" />
+              </button>
+            </div>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={ctl.clearError}>
+              Close
+            </Button>
+          )}
+        </div>
+        {onCall && keypad && (
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {KEYS.map((k) => (
+              <button key={k} onClick={() => ctl.digit(k)} className="h-11 rounded-lg border border-line font-mono text-[16px] hover:bg-white/[0.06]">
+                {k}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Past calls with the recordings to replay. */
+export function CallsPanel({ calls, ready, timezone, canCall, onCall }: { calls: CrmCall[]; ready: boolean; timezone: string; canCall: boolean; onCall?: () => void }) {
+  return (
+    <Panel className="self-start">
+      <PanelHeader
+        title="Calls"
+        description="Recorded both sides. Many states need everyone's OK to record, so say so at the start."
+        action={canCall && onCall ? <button onClick={onCall} className="text-[12px] text-fg-muted hover:text-fg">+ Call</button> : undefined}
+      />
+      {!ready ? (
+        <EmptyState title="Run the calls migration">Run supabase/migrations/20261228000000_crm_calls.sql to keep a history of calls and recordings.</EmptyState>
+      ) : calls.length === 0 ? (
+        <EmptyState title="No calls yet">{canCall ? "Press Call to ring them from your browser. The recording shows up here." : "Calls placed from the CRM show up here."}</EmptyState>
+      ) : (
+        <ol className="divide-y divide-line">
+          {calls.map((c) => {
+            const at = DateTime.fromISO(c.started_at).setZone(timezone);
+            const answered = c.status === "completed";
+            return (
+              <li key={c.id} className="px-5 py-3.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-fg-faint">
+                  <span title={at.toFormat("ccc, LLL d yyyy, h:mm a ZZZZ")}>{at.toFormat("LLL d, yyyy · h:mm a")}</span>
+                  {c.caller && <span className="truncate">· {c.caller}</span>}
+                  <span className={cn("ml-auto rounded-full px-2 py-0.5 text-[11px]", answered ? "bg-good/15 text-good" : "bg-white/[0.06] text-fg-muted")}>
+                    {callStatusLabel(c.status)}
+                    {answered && c.duration_seconds != null ? ` · ${clock(c.duration_seconds)}` : ""}
+                  </span>
+                </div>
+                {c.recording_sid ? (
+                  <audio controls preload="none" src={`/api/crm/calls/${c.id}/audio`} className="mt-2 h-9 w-full" aria-label={`Recording of the call on ${at.toFormat("LLL d")}`} />
+                ) : answered ? (
+                  <p className="mt-1 text-[12px] text-fg-muted">The recording is on its way. Refresh in a moment.</p>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Panel>
+  );
+}
