@@ -42,6 +42,19 @@ The **Call** button appears once all of these are set. Then run migration `supab
 - While on a call: mute, a keypad for phone menus ("press 1 for the front desk"), and hang up.
 - The call shows in the Calls panel straight away. The recording lands a few seconds after you hang up.
 
+## Call notes (transcript, summary, tasks, Slack reminders)
+
+After each recorded call, within a minute or so:
+
+1. ElevenLabs Scribe transcribes the recording, each side on its own channel, so the transcript knows who said what. It shows under the waveform in the Calls panel; click a line to jump there.
+2. Claude (Opus) writes a 2 to 5 line summary. It's saved as a note ("Migz (call notes)") and shown on the call.
+3. Each next step it heard becomes a task: "Email Dr. Lee the before/after examples" due today, "Call back about pricing" due Thursday at 2:00 PM when they said "Thursday afternoon". Morning = 9 AM, afternoon = 2 PM, evening = 5 PM.
+4. Migz DMs the team in Slack with the summary and the tasks, then again when each task is due: 15 minutes before a set time, or 9 AM on the day.
+
+Needs migration `supabase/migrations/20261229000000_crm_call_notes.sql`, plus `ELEVENLABS_API_KEY` and `ANTHROPIC_API_KEY` (both already set). Optional: `CRM_CALL_NOTES=off` turns it off, `CRM_TRANSCRIBE_MODEL` picks another Scribe model (default `scribe_v2`). Calls under 5 seconds are skipped. If a write-up fails, the crm-reminders cron tries again every 15 minutes, up to 3 times. Slack pings reach members who added their Slack ID (and `ANRYH_ALERT_SLACK_ID`), production only.
+
+Cost per call: ElevenLabs bills transcription per minute for each channel (so twice the call length), and the Claude write-up is a few cents.
+
 ## Recording consent
 
 Many states require everyone on the call to agree to recording, including California, Florida, Washington, Pennsylvania, Massachusetts and Illinois. Say it at the start of the call, for example: "Quick heads up, I record my calls so I don't miss anything." This is not legal advice.

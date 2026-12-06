@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { Grid3x3, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
+import { Grid3x3, Loader2, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 import type { Call, Device } from "@twilio/voice-sdk";
 import { Button, EmptyState, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { callStatusLabel, clock, type CrmCall } from "@/lib/crm/calls-core";
@@ -154,7 +154,20 @@ export function CallBar({ ctl, label, phone }: { ctl: CrmCallControls; label: st
 }
 
 /** Past calls with the recordings to replay. */
+/** Notes are still coming for this call: recorded, and not written up (or given up on) yet. */
+const notesPending = (c: CrmCall) => !!c.recording_sid && "notes_status" in c && (c.notes_status === "working" || c.notes_status == null);
+
 export function CallsPanel({ calls, ready, timezone, canCall, onCall, client }: { calls: CrmCall[]; ready: boolean; timezone: string; canCall: boolean; onCall?: () => void; client: string }) {
+  const router = useRouter();
+  const [now] = useState(() => Date.now());
+  // While a recent call is being transcribed and written up, look again every 10 seconds (for up to 5 minutes)
+  const waiting = calls.some((c) => notesPending(c) && Date.parse(c.started_at) > now - 2 * 60 * 60_000);
+  useEffect(() => {
+    if (!waiting) return;
+    const stop = Date.now() + 5 * 60_000;
+    const t = setInterval(() => (Date.now() > stop ? clearInterval(t) : router.refresh()), 10_000);
+    return () => clearInterval(t);
+  }, [waiting, router]);
   return (
     <Panel className="self-start">
       <PanelHeader
@@ -182,9 +195,21 @@ export function CallsPanel({ calls, ready, timezone, canCall, onCall, client }: 
                   </span>
                 </div>
                 {c.recording_sid ? (
-                  <CallRecording id={c.id} caller={c.caller || "Caller"} client={client} label={`Recording of the call on ${at.toFormat("LLL d")}`} />
+                  <CallRecording id={c.id} caller={c.caller || "Caller"} client={client} lines={c.transcript} label={`Recording of the call on ${at.toFormat("LLL d")}`} />
                 ) : answered ? (
                   <p className="mt-1 text-[12px] text-fg-muted">The recording is on its way. Refresh in a moment.</p>
+                ) : null}
+                {c.summary ? (
+                  <div className="mt-2.5 rounded-lg border border-line bg-white/[0.02] px-3 py-2">
+                    <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-fg-faint">Summary</p>
+                    <p className="whitespace-pre-line text-[13px] leading-relaxed text-fg">{c.summary}</p>
+                  </div>
+                ) : notesPending(c) ? (
+                  <p className="mt-2 flex items-center gap-1.5 text-[12px] text-fg-muted">
+                    <Loader2 className="size-3 animate-spin" /> Transcribing and writing up the call. The summary goes in Notes and next steps in Tasks.
+                  </p>
+                ) : c.notes_status === "failed" ? (
+                  <p className="mt-2 text-[12px] text-fg-muted">Couldn&apos;t write up this call yet. It tries again every 15 minutes.</p>
                 ) : null}
               </li>
             );

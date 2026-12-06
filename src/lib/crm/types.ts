@@ -125,6 +125,8 @@ export type CrmTask = {
   meeting_id: string | null;
   title: string;
   due_on: string; // yyyy-MM-dd
+  due_at?: string | null; // a time of day, when one was given (next steps from a call)
+  call_id?: string | null; // added from a call's notes
   done_at: string | null;
   created_by: string | null;
   created_at: string;
