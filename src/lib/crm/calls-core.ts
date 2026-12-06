@@ -80,3 +80,38 @@ export const clock = (seconds: number | null | undefined) => {
   const s = Math.max(0, Math.round(seconds ?? 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
+
+/**
+ * How loud each slice of a recording is, one row per channel, each 0..1, so the player can draw where people
+ * talk. Each channel is scaled to its own loudest slice (the browser side and the phone side record at very
+ * different levels), and a square-root curve keeps quiet speech visible.
+ */
+export function waveformPeaks(channels: ArrayLike<number>[], buckets: number): number[][] {
+  const n = Math.max(1, Math.floor(buckets));
+  return channels.map((data) => {
+    const rms: number[] = [];
+    for (let b = 0; b < n; b++) {
+      const start = Math.floor((b * data.length) / n);
+      const end = Math.floor(((b + 1) * data.length) / n);
+      let sum = 0;
+      for (let i = start; i < end; i++) sum += data[i] * data[i];
+      rms.push(end > start ? Math.sqrt(sum / (end - start)) : 0);
+    }
+    const top = rms.reduce((m, v) => Math.max(m, v), 0);
+    return rms.map((v) => (top > 0 ? Math.min(1, Math.sqrt(v / top)) : 0));
+  });
+}
+
+/** A slice counts as talking above this level (line hiss sits well under it). */
+export const TALKING = 0.35;
+
+/** Each channel's share of the talking, in whole percent, e.g. [38, 62]. Null when nobody spoke. */
+export function talkShare(lanes: number[][]): number[] | null {
+  const counts = lanes.map((lane) => lane.filter((v) => v >= TALKING).length);
+  const total = counts.reduce((a, b) => a + b, 0);
+  if (!total) return null;
+  const shares = counts.map((c) => Math.round((c / total) * 100));
+  // Keep the shares adding to 100 after rounding
+  if (shares.length > 1) shares[shares.length - 1] = 100 - shares.slice(0, -1).reduce((a, b) => a + b, 0);
+  return shares;
+}

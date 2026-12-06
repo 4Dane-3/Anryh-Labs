@@ -230,7 +230,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
 
         <div className="space-y-6">
           <FollowUpPanel client={client} followUp={followUp} emails={followUpEmails} hasUpcomingMeeting={upcoming.some((m) => m.status !== "cancelled")} copy={followUpCopy} timezone={settings.timezone} />
-          {(calling.enabled || calling.calls.length > 0) && <CallsPanel calls={calling.calls} ready={calling.ready} timezone={settings.timezone} canCall={canCall && !onCall} onCall={phoneCall.start} />}
+          {(calling.enabled || calling.calls.length > 0) && <CallsPanel calls={calling.calls} ready={calling.ready} timezone={settings.timezone} canCall={canCall && !onCall} onCall={phoneCall.start} client={client.name || client.company || "Client"} />}
           <ClientTasks clientId={client.id} tasks={tasks} timezone={settings.timezone} />
           <Notes clientId={client.id} notes={notes} timezone={settings.timezone} />
         </div>

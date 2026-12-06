@@ -8,6 +8,7 @@ import type { Call, Device } from "@twilio/voice-sdk";
 import { Button, EmptyState, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { callStatusLabel, clock, type CrmCall } from "@/lib/crm/calls-core";
 import { cn } from "@/lib/utils";
+import { CallRecording } from "@/components/admin/crm/CallRecording";
 
 // Calling a client from the browser (Twilio Voice) and replaying past calls. The browser asks /api/crm/call/token
 // for a token, connects with only the client's id, and the server dials their number from our caller ID,
@@ -153,7 +154,7 @@ export function CallBar({ ctl, label, phone }: { ctl: CrmCallControls; label: st
 }
 
 /** Past calls with the recordings to replay. */
-export function CallsPanel({ calls, ready, timezone, canCall, onCall }: { calls: CrmCall[]; ready: boolean; timezone: string; canCall: boolean; onCall?: () => void }) {
+export function CallsPanel({ calls, ready, timezone, canCall, onCall, client }: { calls: CrmCall[]; ready: boolean; timezone: string; canCall: boolean; onCall?: () => void; client: string }) {
   return (
     <Panel className="self-start">
       <PanelHeader
@@ -181,7 +182,7 @@ export function CallsPanel({ calls, ready, timezone, canCall, onCall }: { calls:
                   </span>
                 </div>
                 {c.recording_sid ? (
-                  <audio controls preload="none" src={`/api/crm/calls/${c.id}/audio`} className="mt-2 h-9 w-full" aria-label={`Recording of the call on ${at.toFormat("LLL d")}`} />
+                  <CallRecording id={c.id} caller={c.caller || "Caller"} client={client} label={`Recording of the call on ${at.toFormat("LLL d")}`} />
                 ) : answered ? (
                   <p className="mt-1 text-[12px] text-fg-muted">The recording is on its way. Refresh in a moment.</p>
                 ) : null}
