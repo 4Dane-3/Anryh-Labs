@@ -23,16 +23,14 @@ export const callingReady = () => !!callingConfig();
 
 /** A client's calls, newest first (empty before migration 20261228000000). */
 export async function getClientCalls(agencyId: string, clientId: string): Promise<{ ready: boolean; calls: CrmCall[] }> {
-  const { data, error } = await supabaseAdmin
-    .from("crm_calls")
-    .select("id, agency_id, client_id, member_id, caller, to_phone, from_phone, call_sid, status, duration_seconds, recording_sid, recording_seconds, started_at, ended_at")
-    .eq("agency_id", agencyId)
-    .eq("client_id", clientId)
-    .order("started_at", { ascending: false })
-    .limit(100);
+  const base = "id, agency_id, client_id, member_id, caller, to_phone, from_phone, call_sid, status, duration_seconds, recording_sid, recording_seconds, started_at, ended_at";
+  const read = (cols: string) => supabaseAdmin.from("crm_calls").select(cols).eq("agency_id", agencyId).eq("client_id", clientId).order("started_at", { ascending: false }).limit(100);
+  let { data, error } = await read(`${base}, transcript, summary, notes_status`);
+  // Before the call notes migration (20261229000000) those columns aren't there yet
+  if (error?.code === "42703") ({ data, error } = await read(base));
   if (missingTable(error)) return { ready: false, calls: [] };
   if (error) throw new Error(error.message);
-  return { ready: true, calls: (data ?? []) as CrmCall[] };
+  return { ready: true, calls: (data ?? []) as unknown as CrmCall[] };
 }
 
 /** Twilio posts form fields; this reads them into a plain object for the signature check. */

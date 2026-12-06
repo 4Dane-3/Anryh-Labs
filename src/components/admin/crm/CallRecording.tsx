@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Loader2, Pause, Play } from "lucide-react";
-import { clock, talkShare, TALKING, waveformPeaks } from "@/lib/crm/calls-core";
+import { clock, talkShare, TALKING, waveformPeaks, type TranscriptLine } from "@/lib/crm/calls-core";
 import { cn } from "@/lib/utils";
 
 // A call recording drawn as two waveforms, the caller on top and the client underneath, so you can see who
@@ -36,7 +36,7 @@ function loadOnce(id: string) {
   return p;
 }
 
-export function CallRecording({ id, caller, client, label }: { id: string; caller: string; client: string; label: string }) {
+export function CallRecording({ id, caller, client, label, lines }: { id: string; caller: string; client: string; label: string; lines?: TranscriptLine[] | null }) {
   const box = useRef<HTMLDivElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const [data, setData] = useState<Loaded | null>(null);
@@ -195,6 +195,37 @@ export function CallRecording({ id, caller, client, label }: { id: string; calle
           {rate}×
         </button>
       </div>
+
+      {lines && lines.length > 0 && (
+        <details className="group mt-2 pl-12">
+          <summary className="cursor-pointer list-none text-[12px] text-fg-muted hover:text-fg">
+            <span className="group-open:hidden">Show transcript</span>
+            <span className="hidden group-open:inline">Hide transcript</span>
+          </summary>
+          <ol className="mt-2 max-h-80 space-y-1 overflow-y-auto pr-1">
+            {lines.map((l, i) => {
+              const next = lines[i + 1]?.start ?? Infinity;
+              const current = playing && time >= l.start && time < next;
+              return (
+                <li key={i}>
+                  <button
+                    onClick={() => {
+                      seekTo(l.start);
+                      if (audio.current?.paused) void audio.current.play();
+                    }}
+                    disabled={!data}
+                    className={cn("flex w-full gap-2 rounded px-1.5 py-1 text-left text-[13px] hover:bg-white/[0.04]", current && "bg-white/[0.06]")}
+                  >
+                    <span className="w-9 shrink-0 pt-px font-mono text-[11px] text-fg-faint">{clock(l.start)}</span>
+                    <span className={cn("shrink-0 font-medium", l.who === 0 ? "text-fg" : "text-brand")}>{l.who === 0 ? caller : client}</span>
+                    <span className="min-w-0 text-fg-muted">{l.text}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </details>
+      )}
 
       {data && (
         <audio

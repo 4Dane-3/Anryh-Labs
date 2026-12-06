@@ -12,7 +12,7 @@ import { dueLabel, MeetingBadge } from "@/components/admin/crm/shared";
 import { OutcomeDialog } from "@/components/admin/crm/OutcomeDialog";
 import { cn } from "@/lib/utils";
 
-function TaskRow({ task, today, client }: { task: CrmTask; today: string; client?: ClientRef }) {
+function TaskRow({ task, today, client, timezone }: { task: CrmTask; today: string; client?: ClientRef; timezone: string }) {
   const router = useRouter();
   const [done, setDone] = useState(!!task.done_at);
   const [pending, start] = useTransition();
@@ -35,14 +35,19 @@ function TaskRow({ task, today, client }: { task: CrmTask; today: string; client
         className="size-4 shrink-0 accent-[var(--color-brand)]"
       />
       <div className="min-w-0 flex-1">
-        <p className={cn("truncate text-[13px]", done ? "text-fg-faint line-through" : "text-fg")}>{task.title}</p>
+        <p className={cn("truncate text-[13px]", done ? "text-fg-faint line-through" : "text-fg")}>
+          {task.call_id && <Phone aria-label="From a call" className="mr-1.5 inline size-3 -translate-y-px text-fg-faint" />}
+          {task.title}
+        </p>
         {client && (
           <Link href={`/crm/clients/${client.id}`} className="text-[12px] text-fg-muted hover:text-brand">
             {clientLabel(client)}
           </Link>
         )}
       </div>
-      <span className={cn("shrink-0 font-mono text-[11px]", overdue ? "text-bad" : "text-fg-faint")}>{dueLabel(task.due_on, today)}</span>
+      <span className={cn("shrink-0 font-mono text-[11px]", overdue ? "text-bad" : "text-fg-faint")}>{dueLabel(task.due_on, today)}
+        {task.due_at && ` · ${DateTime.fromISO(task.due_at).setZone(timezone).toFormat("h:mm a")}`}
+      </span>
       <button
         aria-label={`Delete task: ${task.title}`}
         className="rounded p-1 text-fg-faint opacity-0 hover:bg-white/[0.06] hover:text-bad group-hover:opacity-100"
@@ -101,10 +106,10 @@ export function ClientTasks({ clientId, tasks, timezone }: { clientId: string; t
       ) : (
         <ul className="divide-y divide-line">
           {open.map((t) => (
-            <TaskRow key={t.id} task={t} today={today} />
+            <TaskRow key={t.id} task={t} today={today} timezone={timezone} />
           ))}
           {done.map((t) => (
-            <TaskRow key={t.id} task={t} today={today} />
+            <TaskRow key={t.id} task={t} today={today} timezone={timezone} />
           ))}
         </ul>
       )}
@@ -152,7 +157,7 @@ export function DueToday({ tasks, meetings, timezone }: { tasks: DueTask[]; meet
           );
         })}
         {tasks.map((t) => (
-          <TaskRow key={t.id} task={t} today={today} client={t.client} />
+          <TaskRow key={t.id} task={t} today={today} client={t.client} timezone={timezone} />
         ))}
       </ul>
       {outcomeFor && <OutcomeDialog open meetingId={outcomeFor.id} label={clientLabel(outcomeFor.client)} onClose={() => setOutcomeFor(null)} />}

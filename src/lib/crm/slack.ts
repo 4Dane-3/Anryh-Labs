@@ -91,3 +91,15 @@ export const infoSentText = (c: CallbackClient, to: string, outcome: string) => 
 
 export const bookedText = (c: CallbackClient, startsAt: string, zone: string, minutes: number) =>
   `🗓️ Call booked online: ${who(c)}\n${callbackWhen(startsAt, zone)} · ${minutes} min · on your calendar`;
+
+/** "⏰ Due at 2:00 PM: Call back about pricing" with the client line, when a task's reminder time comes. */
+export const taskDueText = (c: CallbackClient, title: string, dueAt: string | null, zone: string) =>
+  `⏰ ${dueAt ? `Due at ${DateTime.fromISO(dueAt).setZone(zone).toFormat("h:mm a ZZZZ")}` : "Due today"}: ${title}\n${who(c)}`;
+
+/** The DM after a call is written up: what happened and the tasks it added. */
+export const callNotesText = (c: CallbackClient, summary: string, tasks: { title: string; when: string }[]) =>
+  [
+    `📞 Call notes: ${who(c)}`,
+    summary.split("\n").slice(0, 3).join("\n"),
+    tasks.length ? `*Next steps added to Tasks* (I'll remind you when each is due):\n${tasks.map((t) => `• ${t.title} · ${t.when}`).join("\n")}` : "No next steps came up.",
+  ].join("\n\n");

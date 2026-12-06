@@ -1,3 +1,4 @@
+import { DateTime } from "luxon";
 import { createHmac } from "node:crypto";
 
 // Calling from the CRM in the browser, the pure parts (tested in scripts/crm/calls.test.mts).
@@ -19,7 +20,14 @@ export type CrmCall = {
   recording_seconds: number | null;
   started_at: string;
   ended_at: string | null;
+  // Call notes (migration 20261229000000): the transcript, Claude's summary, and how far along they are
+  transcript?: TranscriptLine[] | null;
+  summary?: string | null;
+  notes_status?: "working" | "done" | "failed" | "skipped" | null;
 };
+
+/** One stretch of one person talking. who: 0 = the caller (our side), 1 = the client. start in seconds. */
+export type TranscriptLine = { who: 0 | 1; start: number; text: string };
 
 /** Twilio client identities allow letters, digits and underscores only. */
 export const identityFor = (memberId: string) => `m_${memberId.replace(/-/g, "_")}`;
@@ -114,4 +122,62 @@ export function talkShare(lanes: number[][]): number[] | null {
   // Keep the shares adding to 100 after rounding
   if (shares.length > 1) shares[shares.length - 1] = 100 - shares.slice(0, -1).reduce((a, b) => a + b, 0);
   return shares;
+}
+
+type SttWord = { text: string; type?: string; start?: number | null; end?: number | null; channel_index?: number | null };
+
+/**
+ * ElevenLabs' per-channel transcripts into who-said-what lines, in time order. A new line starts when the same
+ * person pauses for more than 1.5 seconds (or a line runs long), so the transcript reads like a conversation.
+ */
+export function transcriptLines(transcripts: { words?: SttWord[] }[]): TranscriptLine[] {
+  const lines: TranscriptLine[] = [];
+  transcripts.forEach((t, i) => {
+    let cur: TranscriptLine | null = null;
+    let lastEnd = -Infinity;
+    for (const w of t.words ?? []) {
+      if (w.type === "audio_event") continue;
+      const who = (Math.min(1, Math.max(0, w.channel_index ?? i)) as 0 | 1);
+      if (w.type === "spacing") {
+        if (cur) cur.text += w.text;
+        continue;
+      }
+      const start = w.start ?? lastEnd;
+      if (!cur || start - lastEnd > 1.5 || cur.text.length > 400) {
+        if (cur?.text.trim()) lines.push({ ...cur, text: cur.text.trim() });
+        cur = { who, start: Math.max(0, Math.round((start ?? 0) * 10) / 10), text: "" };
+      }
+      cur.text += w.text;
+      lastEnd = w.end ?? start;
+    }
+    if (cur?.text.trim()) lines.push({ ...cur, text: cur.text.trim() });
+  });
+  return lines.sort((a, b) => a.start - b.start || a.who - b.who);
+}
+
+/** The transcript as Claude reads it: "[1:05] Dane: …". */
+export const transcriptText = (lines: TranscriptLine[], names: [string, string]) => lines.map((l) => `[${clock(l.start)}] ${names[l.who]}: ${l.text}`).join("\n");
+
+/** A next step Claude heard on the call. due_time "" and part_of_day "none" when no time was said. */
+export type CallStep = { title: string; kind: "email" | "call" | "meeting" | "other"; due_date: string; due_time: string; part_of_day: "morning" | "afternoon" | "evening" | "none" };
+
+const PART_HOUR = { morning: 9, afternoon: 14, evening: 17 } as const;
+
+/**
+ * When a next step is due and when Slack reminds about it, in the staff timezone. A said time ("at 3") or part of
+ * the day ("tomorrow afternoon" = 2 PM) gives a due time, reminded 15 minutes before; a day alone is reminded at
+ * 9 AM that day. Dates in the past become today and nothing is more than a year out. A reminder whose time
+ * has already passed goes out on the next run.
+ */
+export function resolveDue(step: Pick<CallStep, "due_date" | "due_time" | "part_of_day">, zone: string, now: number) {
+  const today = DateTime.fromMillis(now, { zone }).startOf("day");
+  let day = DateTime.fromISO(step.due_date, { zone });
+  if (!day.isValid || day < today) day = today;
+  if (day > today.plus({ years: 1 })) day = today.plus({ years: 1 });
+  const m = /^(\d{1,2}):(\d{2})$/.exec(step.due_time.trim());
+  const hour = m ? Math.min(23, Number(m[1])) : step.part_of_day !== "none" ? PART_HOUR[step.part_of_day] : null;
+  const minute = m ? Math.min(59, Number(m[2])) : 0;
+  const dueAt = hour === null ? null : day.set({ hour, minute });
+  const remind = dueAt ? dueAt.minus({ minutes: 15 }) : day.set({ hour: 9 });
+  return { due_on: day.toISODate()!, due_at: dueAt ? dueAt.toUTC().toISO()! : null, remind_at: DateTime.max(remind, DateTime.fromMillis(now)).toUTC().toISO()! };
 }

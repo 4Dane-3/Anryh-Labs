@@ -5,9 +5,11 @@ import { sendMeetingEmail } from "@/lib/crm/email";
 import type { InviteKind } from "@/lib/crm/invite-email";
 import { runDueFollowUps } from "@/lib/crm/followup-send";
 import type { CrmMeeting, CrmSettings } from "@/lib/crm/types";
-import { callbackSoonText, crmSlackReady, tellAgency } from "@/lib/crm/slack";
+import { callbackSoonText, crmSlackReady, taskDueText, tellAgency } from "@/lib/crm/slack";
+import { runPendingCallNotes } from "@/lib/crm/call-notes";
 
-export const maxDuration = 60;
+// Transcribing a call that the webhook didn't finish can take a minute or two
+export const maxDuration = 300;
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -120,6 +122,41 @@ async function remindCallbacks(now: number, settingsFor: ReturnType<typeof setti
   return { due: data?.length ?? 0, sent };
 }
 
+/**
+ * Tasks whose reminder time has come (next steps from a call get one: 15 minutes before a set time, or 9 AM on
+ * the day): one Slack ping each. reminded_at claims it. Reminders more than 6 hours late are dropped quietly
+ * (marked, not sent) so a Slack outage doesn't end in a burst of stale pings.
+ */
+async function remindTasks(now: number, settingsFor: ReturnType<typeof settingsCache>) {
+  if (!crmSlackReady()) return { due: 0, sent: 0, skipped: "Slack isn't set up (production and SLACK_BOT_TOKEN)" };
+  const { data, error } = await supabaseAdmin
+    .from("crm_tasks")
+    .select("id, agency_id, title, due_at, remind_at, client:crm_clients(id, name, company, phone)")
+    .is("done_at", null)
+    .is("reminded_at", null)
+    .not("remind_at", "is", null)
+    .lte("remind_at", new Date(now).toISOString())
+    .limit(50);
+  if (error) {
+    if (/remind_at|reminded_at/.test(error.message)) return { due: 0, sent: 0, skipped: "Run migration 20261229000000_crm_call_notes.sql" };
+    throw new Error(`tasks: ${error.message}`);
+  }
+  type Row = { id: string; agency_id: string; title: string; due_at: string | null; remind_at: string; client: { id: string; name: string | null; company: string | null; phone: string | null } | null };
+  let sent = 0;
+  for (const t of (data ?? []) as unknown as Row[]) {
+    const { data: claimed } = await supabaseAdmin.from("crm_tasks").update({ reminded_at: new Date().toISOString() }).eq("id", t.id).is("reminded_at", null).select("id").maybeSingle();
+    if (!claimed || !t.client || now - Date.parse(t.remind_at) > 6 * HOUR) continue;
+    try {
+      const settings = await settingsFor(t.agency_id);
+      if (await tellAgency(t.agency_id, taskDueText(t.client, t.title, t.due_at, settings.timezone))) sent++;
+    } catch (e) {
+      console.error("crm task reminder failed", t.id, e);
+      await supabaseAdmin.from("crm_tasks").update({ reminded_at: null }).eq("id", t.id);
+    }
+  }
+  return { due: data?.length ?? 0, sent };
+}
+
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return new Response("Unauthorized", { status: 401 });
   const now = Date.now();
@@ -138,11 +175,23 @@ export async function GET(req: Request) {
   } catch (e) {
     out.callbacks = { error: e instanceof Error ? e.message : String(e) };
   }
+  // Slack reminders for tasks that are due (next steps from calls)
+  try {
+    out.tasks = await remindTasks(now, settingsFor);
+  } catch (e) {
+    out.tasks = { error: e instanceof Error ? e.message : String(e) };
+  }
   // Follow-up emails (offer and process recap) that are due
   try {
     out.followups = await runDueFollowUps();
   } catch (e) {
     out.followups = { error: e instanceof Error ? e.message : String(e) };
+  }
+  // Calls whose transcript and notes didn't get written right after the recording (or failed): try again (last, as it's the slowest)
+  try {
+    out.callNotes = await runPendingCallNotes();
+  } catch (e) {
+    out.callNotes = { error: e instanceof Error ? e.message : String(e) };
   }
   return Response.json(out);
 }

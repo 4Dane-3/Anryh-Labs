@@ -1,7 +1,7 @@
 // Pure checks for calling from the CRM: the access token, identities, the TwiML and labels.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { callStatusLabel, clock, dialTwiml, identityFor, memberFromIdentity, sayTwiml, talkShare, voiceAccessToken, waveformPeaks } from "../../src/lib/crm/calls-core.ts";
+import { callStatusLabel, clock, resolveDue, transcriptLines, transcriptText, dialTwiml, identityFor, memberFromIdentity, sayTwiml, talkShare, voiceAccessToken, waveformPeaks } from "../../src/lib/crm/calls-core.ts";
 
 // Identity round trip (Twilio allows letters, digits, underscores)
 const member = "3f2b8c1e-9a4d-4e2f-8b1c-0d9e8f7a6b5c";
@@ -64,5 +64,33 @@ assert.equal(waveformPeaks([new Float32Array(3)], 8)[0].length, 8, "more slices 
 assert.deepEqual(talkShare([a, b]), [50, 50]);
 assert.deepEqual(talkShare([[1, 1, 0.1], [0.9, 0, 0]]), [67, 33]);
 assert.equal(talkShare([[0.1], [0.2]]), null);
+
+// Transcript: per-channel words into time-ordered lines, split on pauses
+const w = (text: string, start: number, end: number, ch: number) => [{ text, type: "word", start, end, channel_index: ch }, { text: " ", type: "spacing", start: end, end, channel_index: ch }];
+const lines = transcriptLines([
+  { words: [...w("Hi,", 0, 0.4, 0), ...w("it's", 0.5, 0.7, 0), ...w("Dane.", 0.8, 1.1, 0), ...w("Thursday", 6, 6.5, 0), ...w("works.", 6.6, 7, 0)] },
+  { words: [{ text: "(laughter)", type: "audio_event", start: 1, end: 1.5, channel_index: 1 }, ...w("Hello", 2, 2.4, 1), ...w("there.", 2.5, 2.9, 1)] },
+]);
+assert.deepEqual(lines, [
+  { who: 0, start: 0, text: "Hi, it's Dane." },
+  { who: 1, start: 2, text: "Hello there." },
+  { who: 0, start: 6, text: "Thursday works." },
+]);
+assert.equal(transcriptText(lines, ["Dane", "Dr. Lee"]).split("\n")[1], "[0:02] Dr. Lee: Hello there.");
+assert.deepEqual(transcriptLines([]), []);
+
+// Due times: Monday Dec 7 2026, 10:00 AM in Los Angeles
+const zone = "America/Los_Angeles";
+const mon = Date.parse("2026-12-07T18:00:00Z");
+assert.deepEqual(resolveDue({ due_date: "2026-12-08", due_time: "15:00", part_of_day: "none" }, zone, mon), { due_on: "2026-12-08", due_at: "2026-12-08T23:00:00.000Z", remind_at: "2026-12-08T22:45:00.000Z" });
+assert.equal(resolveDue({ due_date: "2026-12-09", due_time: "", part_of_day: "afternoon" }, zone, mon).due_at, "2026-12-09T22:00:00.000Z", "afternoon = 2 PM");
+const dayOnly = resolveDue({ due_date: "2026-12-10", due_time: "", part_of_day: "none" }, zone, mon);
+assert.equal(dayOnly.due_at, null);
+assert.equal(dayOnly.remind_at, "2026-12-10T17:00:00.000Z", "a day alone is reminded at 9 AM there");
+const past = resolveDue({ due_date: "2026-12-01", due_time: "", part_of_day: "morning" }, zone, mon);
+assert.equal(past.due_on, "2026-12-07", "past dates become today");
+assert.equal(past.remind_at, new Date(mon).toISOString(), "a reminder already due goes on the next run");
+assert.equal(resolveDue({ due_date: "nonsense", due_time: "99:99", part_of_day: "none" }, zone, mon).due_on, "2026-12-07");
+assert.equal(resolveDue({ due_date: "2031-01-01", due_time: "", part_of_day: "none" }, zone, mon).due_on, "2027-12-07");
 
 console.log("crm calls: ok");
