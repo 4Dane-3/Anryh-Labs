@@ -1,7 +1,7 @@
 // Pure checks for calling from the CRM: the access token, identities, the TwiML and labels.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { callStatusLabel, clock, dialTwiml, identityFor, memberFromIdentity, sayTwiml, voiceAccessToken } from "../../src/lib/crm/calls-core.ts";
+import { callStatusLabel, clock, dialTwiml, identityFor, memberFromIdentity, sayTwiml, talkShare, voiceAccessToken, waveformPeaks } from "../../src/lib/crm/calls-core.ts";
 
 // Identity round trip (Twilio allows letters, digits, underscores)
 const member = "3f2b8c1e-9a4d-4e2f-8b1c-0d9e8f7a6b5c";
@@ -50,5 +50,19 @@ assert.equal(clock(75), "1:15");
 assert.equal(clock(5), "0:05");
 assert.equal(clock(null), "0:00");
 assert.equal(clock(3600), "60:00");
+
+// Waveform: one row per channel, each scaled to its own loudest slice, silence stays at 0
+const quiet = new Float32Array(800);
+const loud = new Float32Array(800);
+for (let i = 0; i < 400; i++) loud[i] = i % 2 ? 0.5 : -0.5; // talking in the first half only
+for (let i = 400; i < 800; i++) quiet[i] = i % 2 ? 0.01 : -0.01; // much quieter, second half only
+const [a, b] = waveformPeaks([loud, quiet], 4);
+assert.deepEqual(a, [1, 1, 0, 0]);
+assert.deepEqual(b, [0, 0, 1, 1], "each channel scaled on its own");
+assert.equal(waveformPeaks([new Float32Array(10)], 5)[0].every((v) => v === 0), true, "silence is flat");
+assert.equal(waveformPeaks([new Float32Array(3)], 8)[0].length, 8, "more slices than samples still fills");
+assert.deepEqual(talkShare([a, b]), [50, 50]);
+assert.deepEqual(talkShare([[1, 1, 0.1], [0.9, 0, 0]]), [67, 33]);
+assert.equal(talkShare([[0.1], [0.2]]), null);
 
 console.log("crm calls: ok");
