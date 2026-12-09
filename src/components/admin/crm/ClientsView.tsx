@@ -2,10 +2,10 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { DateTime } from "luxon";
-import { ChevronLeft, ChevronRight, Download, FileUp, Mail, Pencil, Plus, Search, Send, Trash2, UserPlus } from "lucide-react";
-import { deleteClient, moveColumn, setClientField } from "@/app/admin/crm/actions";
+import { ChevronLeft, ChevronRight, Download, RotateCcw, FileUp, Mail, Pencil, Plus, Search, Send, Trash2, UserPlus } from "lucide-react";
+import { deleteClients, moveColumn, undoDelete, setClientField } from "@/app/admin/crm/actions";
 import { CLIENT_STATUSES, clientLabel, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmSettings } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel } from "@/components/dashboard/ui";
 import { CustomCell } from "@/components/admin/crm/CustomCell";
@@ -38,6 +38,12 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [modal, setModal] = useState<null | "add" | "import" | "column" | "followup" | "copy" | "info">(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const params = useSearchParams();
+  // The last delete, with its Undo button. A delete from a client's page lands here with ?undo=
+  const [undo, setUndo] = useState<{ trashId: string; n: number } | null>(() => {
+    const id = params.get("undo");
+    return id ? { trashId: id, n: Number(params.get("n")) || 1 } : null;
+  });
   const [editCol, setEditCol] = useState<CrmColumn | null>(null);
   const [pending, start] = useTransition();
   const [statusOverride, setStatusOverride] = useState<Record<string, ClientStatus>>({});
@@ -178,7 +184,12 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
 
       {selected.size > 0 && (
         <div className="flex items-center gap-3 rounded-lg border border-line bg-ink-raised px-4 py-2 text-[13px]">
-          <span>{selected.size} selected</span>
+          <span>{selected.size.toLocaleString()} selected</span>
+          {allShownSelected && shown.length > selected.size && (
+            <button className="text-brand hover:underline" onClick={() => setSelected(new Set(shown.map((c) => c.id)))}>
+              Select all {shown.length.toLocaleString()} matching
+            </button>
+          )}
           <Button size="sm" variant="secondary" onClick={() => setModal("followup")}>
             <Mail /> Start follow-ups
           </Button>
@@ -187,10 +198,12 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
             variant="danger"
             disabled={pending}
             onClick={() => {
-              if (!confirm(`Delete ${selected.size} client${selected.size === 1 ? "" : "s"}, with their notes and meetings? This can't be undone.`)) return;
+              if (!confirm(`Delete ${selected.size.toLocaleString()} client${selected.size === 1 ? "" : "s"}, with their notes and meetings? You can undo it for 10 minutes.`)) return;
               start(async () => {
-                for (const id of selected) await deleteClient(id);
+                const r = await deleteClients([...selected]);
                 setSelected(new Set());
+                if (r.ok && r.trashId) setUndo({ trashId: r.trashId, n: r.deleted });
+                else if (!r.ok) setNotice(r.error);
                 router.refresh();
               });
             }}
@@ -200,6 +213,41 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
           <button className="text-fg-muted hover:text-fg" onClick={() => setSelected(new Set())}>
             Clear
           </button>
+        </div>
+      )}
+
+      {undo && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-ink-raised px-4 py-2 text-[13px] text-fg">
+          <span>
+            Deleted {undo.n.toLocaleString()} client{undo.n === 1 ? "" : "s"}.
+          </span>
+          <span className="flex items-center gap-3">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const r = await undoDelete(undo.trashId);
+                  setUndo(null);
+                  setNotice(r.ok ? `Restored ${r.restored.toLocaleString()} client${r.restored === 1 ? "" : "s"}.` : r.error);
+                  router.replace("/crm/clients");
+                  router.refresh();
+                })
+              }
+            >
+              <RotateCcw /> {pending ? "Restoring…" : "Undo"}
+            </Button>
+            <button
+              className="text-fg-muted hover:text-fg"
+              onClick={() => {
+                setUndo(null);
+                if (params.get("undo")) router.replace("/crm/clients");
+              }}
+            >
+              Dismiss
+            </button>
+          </span>
         </div>
       )}
 

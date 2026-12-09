@@ -95,10 +95,11 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
               variant="danger"
               disabled={pending}
               onClick={() => {
-                if (!confirm(`Delete ${label}, with their notes and meetings? This can't be undone.`)) return;
+                if (!confirm(`Delete ${label}, with their notes and meetings? You can undo it for 10 minutes.`)) return;
                 start(async () => {
-                  await deleteClient(client.id);
-                  router.push("/crm/clients");
+                  const r = await deleteClient(client.id);
+                  if (!r.ok) return alert(r.error);
+                  router.push(r.trashId ? `/crm/clients?undo=${r.trashId}&n=1` : "/crm/clients");
                 });
               }}
             >

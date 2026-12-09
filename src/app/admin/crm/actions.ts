@@ -28,6 +28,7 @@ import {
   normalizeIndustry,
 } from "@/lib/crm/types";
 import { callbackSetText, tellAgency } from "@/lib/crm/slack";
+import { trashClients, undoTrash } from "@/lib/crm/trash";
 
 type Result<T = object> = ({ ok: true; message?: string } & T) | { ok: false; error: string };
 
@@ -104,19 +105,39 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
   return { ok: true, id: data.id };
 }
 
-export async function deleteClient(id: string): Promise<Result> {
+/** Deletes clients (one from their page, or a selection from the list), keeping a copy so it can be undone. */
+export async function deleteClients(ids: string[]): Promise<Result<{ deleted: number; trashId: string | null }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
-  const ag = ctx.agency.id;
-  const { data: zooms } = await supabaseAdmin.from("crm_meetings").select("zoom_meeting_id").eq("agency_id", ag).eq("client_id", id).not("zoom_meeting_id", "is", null).gte("starts_at", new Date().toISOString());
-  if (zoomReady()) for (const z of zooms ?? []) await deleteZoomMeeting(z.zoom_meeting_id!).catch(() => {});
-  const { error } = await supabaseAdmin.from("crm_clients").delete().eq("agency_id", ag).eq("id", id);
-  if (error) return { ok: false, error: "Couldn't delete that client." };
-  refresh();
-  return { ok: true };
+  try {
+    const { trashId, deleted } = await trashClients(ctx.agency.id, [...new Set(ids.filter(isUuid))]);
+    refresh();
+    return { ok: true, deleted, trashId };
+  } catch {
+    refresh();
+    return { ok: false, error: "Couldn't delete those clients." };
+  }
 }
 
-function coerce(col: Pick<CrmColumn, "type" | "options">, value: unknown): CustomValue | undefined {
+export async function deleteClient(id: string) {
+  return deleteClients([id]);
+}
+
+/** The Undo button after a delete. */
+export async function undoDelete(trashId: string): Promise<Result<{ restored: number }>> {
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!isUuid(trashId)) return { ok: false, error: "Nothing to undo." };
+  try {
+    const { restored, clientId } = await undoTrash(ctx.agency.id, trashId);
+    refresh(clientId);
+    return { ok: true, restored };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error && /too late/.test(e.message) ? e.message : "Couldn't undo that delete." };
+  }
+}
+
+function coerce(col:Pick<CrmColumn, "type" | "options">, value: unknown): CustomValue | undefined {
   if (value === null || value === "" || value === undefined) return null;
   switch (col.type) {
     case "checkbox":
