@@ -28,7 +28,8 @@ export type Task =
   | "competitors" // Sonnet: competitor offers, the roofer's proof, ads that beat theirs
   | "buyer" // Sonnet: the blind harsh-buyer test of new ads against competitors'
   | "ad_reader" // Haiku vision: reads competitors' Google text ads from their images
-  | "call_notes"; // Opus: a CRM call's summary and the next steps said on it, from the transcript
+  | "call_notes" // Opus: a CRM call's summary and the next steps said on it, from the transcript
+  | "founder_shots"; // Sonnet: a clinic's founder footage shot list (what to wear, where, what to say)
 
 const TASK_TIER: Record<Task, ModelTier> = {
   audit: "haiku",
@@ -48,6 +49,7 @@ const TASK_TIER: Record<Task, ModelTier> = {
   buyer: "sonnet",
   ad_reader: "haiku",
   call_notes: "opus",
+  founder_shots: "sonnet",
 };
 
 export type { Budget };
