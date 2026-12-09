@@ -124,7 +124,7 @@ function ClipCard({ clip, inUse, onSaved }: { clip: ReviewClip; inUse: boolean; 
     });
   return (
     <li className="space-y-2">
-      {clip.url ? <video src={clip.url} controls playsInline preload="metadata" className="aspect-[9/16] max-h-80 w-full rounded-lg bg-black object-contain" /> : <div className="aspect-[9/16] max-h-80 w-full rounded-lg bg-white/[0.04]" />}
+      {clip.url ? <video src={clip.url} crossOrigin="anonymous" controls playsInline preload="metadata" className="aspect-[9/16] max-h-80 w-full rounded-lg bg-black object-contain" /> : <div className="aspect-[9/16] max-h-80 w-full rounded-lg bg-white/[0.04]" />}
       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-fg-faint">
         <Badge tone={CLIP_TONE[clip.status]}>{CLIP_LABEL[clip.status]}</Badge>
         {inUse && <Badge tone="good">Presenter recording</Badge>}
