@@ -1,6 +1,6 @@
 // The filters every new headline and description passes. Pure, so the tests cover it.
-//   Filter 1, the rules: length, banned words, roofing claims we never make, every claim and number provable from
-//     the roofer's proof, no competitor names, no phone numbers, symbols, all caps or "!" in a headline.
+//   Filter 1, the rules: length, banned words, the industry's claims we never make, every claim and number provable from
+//     the client's proof, no competitor names, no phone numbers, symbols, all caps or "!" in a headline.
 //   Filter 2, the harsh buyer, runs with the model (writer.ts): ours has to be picked over theirs in 4 of 5 blind runs.
 //   Filter 3, variety: near-copies of a line already kept die, and the kept set covers at least 4 of the 6 angles with
 //     no angle over a third of it.
@@ -19,7 +19,7 @@ export const ANGLES: Exclude<Angle, "keyword">[] = ["offer", "speed", "price", "
 export const PUBLISH_CONFIDENCE = 9; // out of 10: nothing goes out we're not 9/10 sure beats theirs
 
 export const BANNED = ["#1", "number one", "best", "top-rated", "top rated", "cheapest", "lowest price", "fastest", "unbeatable", "amazing", "shocking", "miracle", "revolutionary", "world-class", "game-changer", "game changer", "secret", "hack", "click here", "risk-free", "100% guaranteed", "act now", "don't miss", "limited time"];
-/** Words that claim something: each needs the same claim in the roofer's proof. */
+/** Words that claim something: each needs the same claim in the client's proof. */
 export const CLAIM_WORDS: [RegExp, RegExp][] = [
   [/\bguarantee(d|s)?\b/i, /guarantee/i],
   [/\bwarrant(y|ies)\b/i, /warrant/i],
@@ -76,7 +76,7 @@ export function similarity(a: string, b: string) {
 }
 
 /** Filter 1 for one line: the reason it fails, or null. */
-export function checkLine(text: string, kind: "headline" | "description", input: { proof: string; competitors: string[] }): string | null {
+export function checkLine(text: string, kind: "headline" | "description", input: { proof: string; competitors: string[]; copyProblem?: (t: string) => string | null }): string | null {
   const t = text.trim();
   const max = kind === "headline" ? HEADLINE_MAX : DESCRIPTION_MAX;
   if (!t) return "Empty";
@@ -84,8 +84,8 @@ export function checkLine(text: string, kind: "headline" | "description", input:
   const lower = t.toLowerCase();
   const banned = BANNED.find((b) => new RegExp(`(^|[^a-z])${b.replace(/[.*+?^${}()|[\]\\#]/g, "\\$&")}([^a-z]|$)`, "i").test(lower));
   if (banned) return `Banned word: "${banned}"`;
-  const roof = roofingCopyProblem(t);
-  if (roof) return roof;
+  const industryRule = (input.copyProblem ?? roofingCopyProblem)(t);
+  if (industryRule) return industryRule;
   if (kind === "headline" && t.includes("!")) return 'No "!" in a headline';
   if ((t.match(/!/g) ?? []).length > 1) return 'At most one "!"';
   if (/[!?.]{2,}/.test(t)) return "Repeated punctuation";
@@ -107,7 +107,7 @@ export function checkLine(text: string, kind: "headline" | "description", input:
 }
 
 /** Runs filter 1 over a pool, then marks near-copies of an earlier line (filter 3's first half). Mutates and returns. */
-export function applyRules(pool: Headline[], kind: "headline" | "description", input: { proof: string; competitors: string[] }) {
+export function applyRules(pool: Headline[], kind: "headline" | "description", input: { proof: string; competitors: string[]; copyProblem?: (t: string) => string | null }) {
   for (const h of pool) {
     const why = checkLine(h.text, kind, input);
     if (why) Object.assign(h, { stage: "rules", reason: why });

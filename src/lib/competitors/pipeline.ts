@@ -9,6 +9,7 @@ import { readPage } from "@/lib/competitors/web";
 import { buildContext, readSite, siteOf } from "@/lib/competitors/context";
 import { buildQuestions, askBuyer, finalPick, landingVersus, matchups, rulesPass, stripBrands, tally, verdict, writeLanding, writeLines, HEADLINES_TO_WRITE, DESCRIPTIONS_TO_WRITE, type Question } from "@/lib/competitors/writer";
 import { pickBest, KEEP_DESCRIPTIONS, KEEP_HEADLINES } from "@/lib/competitors/gates";
+import { displayPath, industryFor, type Industry } from "@/lib/competitors/industry";
 import { getAdContext, getRun, logLine, saveAdContext, saveRun, type Job, type Run } from "@/lib/competitors/store";
 import type { Advertiser, CompAd, Drafts, Headline, LandingPage } from "@/lib/competitors/types";
 
@@ -29,19 +30,23 @@ type Step = { run: Run; waiting?: boolean };
 const isOpen = (j: Job) => !!j.runId && !finished(j.status as never) && j.status !== "SKIPPED";
 const sumCost = (jobs: Job[]) => Math.round(jobs.reduce((s, j) => s + (j.usd || 0), 0) * 100) / 100;
 
+/** The run's industry: what staff typed when starting it, else the client's own business type. */
+const indOf = (run: Pick<Run, "progress">, agent: Agent): Industry => industryFor(typeof run.progress?.industry === "string" ? run.progress.industry : null, agent.vertical);
+
 async function agentOf(id: string) {
   const { data } = await supabaseAdmin.from("agents").select("*").eq("id", id).single();
   return data as Agent;
 }
 
-/** Starts a run for a roofer. Returns its id, or an error. */
-export async function createRun(agent: Agent, opts: { budgetUsd: number; benchmark: string | null; by: string | null; small?: boolean }) {
+/** Starts a run for a client, in the industry staff picked (default: the client's business type). Returns its id, or an error. */
+export async function createRun(agent: Agent, opts: { budgetUsd: number; benchmark: string | null; by: string | null; small?: boolean; industry?: string | null }) {
+  const ind = industryFor(opts.industry, agent.vertical);
   if (!apifyReady()) return { ok: false as const, error: "Add APIFY_API to the environment first." };
   const markets = marketsFor(agent.service_area, agent.licensed_states?.[0], opts.benchmark ?? "");
-  if (!markets.some((m) => m.kind === "local")) return { ok: false as const, error: "This roofer has no service area yet (Client Setup → Plan your first campaign)." };
+  if (!markets.some((m) => m.kind === "local")) return { ok: false as const, error: "This client has no service area yet (Client Setup → Plan your first campaign)." };
   const { data, error } = await supabaseAdmin
     .from("competitor_runs")
-    .insert({ agent_id: agent.id, markets, budget_usd: Math.max(1, Math.min(100, opts.budgetUsd)), created_by: opts.by, progress: { small: !!opts.small }, log: [{ at: new Date().toISOString(), text: `Started${opts.small ? " a small test" : ""}: ${markets.map((m) => m.label).join(" and ")}, Apify budget $${opts.budgetUsd}` }] })
+    .insert({ agent_id: agent.id, markets, budget_usd: Math.max(1, Math.min(100, opts.budgetUsd)), created_by: opts.by, progress: { small: !!opts.small, industry: ind.label }, log: [{ at: new Date().toISOString(), text: `Started${opts.small ? " a small test" : ""} (${ind.label}): ${markets.map((m) => m.label).join(" and ")}, Apify budget $${opts.budgetUsd}` }] })
     .select("id")
     .single();
   if (error) return { ok: false as const, error: /competitor_runs/.test(error.message) ? "Run migration 20261215000000_competitor_research.sql first." : error.message };
@@ -104,7 +109,7 @@ async function itemsOf(j: Job | undefined, limit = 2000) {
   return datasetItems(j.datasetId, limit).catch(() => []);
 }
 
-/** The roofer's own Google reviews: once their place is found, the reviews scraper. Runs alongside everything else. */
+/** The client's own Google reviews: once their place is found, the reviews scraper. Runs alongside everything else. */
 async function kickReviews(run: Run) {
   const place = run.jobs.find((j) => j.key === "own:place");
   if (!place || isOpen(place) || run.jobs.some((j) => j.key === "own:reviews")) return;
@@ -123,9 +128,9 @@ async function maps(run: Run, agent: Agent): Promise<Step> {
   const missing = run.markets.filter((m) => !run.jobs.some((j) => j.key === `maps:${m.key}`));
   const localMarket = run.markets.find((m) => m.kind === "local");
   if (missing.length || (localMarket && !run.jobs.some((j) => j.key === "own:place"))) {
-    if (!run.jobs.some((j) => j.key.startsWith("maps:"))) run.log = logLine(run, "Looking up the top roofers on Google Maps");
+    if (!run.jobs.some((j) => j.key.startsWith("maps:"))) run.log = logLine(run, `Looking up the top ${indOf(run, agent).pros} on Google Maps`);
     const n = sizeOf(run).advertisers;
-    for (const m of missing) await startJob(run, `maps:${m.key}`, ACTORS.maps, mapsInput(m, n), n <= 10 ? 0.5 : 0.6, { market: m.key }, n * 2);
+    for (const m of missing) await startJob(run, `maps:${m.key}`, ACTORS.maps, mapsInput(m, n, indOf(run, agent)), n <= 10 ? 0.5 : 0.6, { market: m.key }, n * 2);
     if (localMarket) await startJob(run, "own:place", ACTORS.maps, { ...mapsInput(localMarket, 1), searchStringsArray: [agent.full_name] }, 0.5, {}, 3);
     return { run, waiting: true };
   }
@@ -133,16 +138,16 @@ async function maps(run: Run, agent: Agent): Promise<Step> {
   const site = await siteOf(agent.id);
   const own = { name: agent.full_name, domain: domainOf(site?.website) };
   const advertisers: Advertiser[] = [];
-  for (const m of run.markets) advertisers.push(...advertisersFrom((await itemsOf(run.jobs.find((j) => j.key === `maps:${m.key}`))) as Record<string, unknown>[], m.key, own).slice(0, sizeOf(run).advertisers));
+  for (const m of run.markets) advertisers.push(...advertisersFrom((await itemsOf(run.jobs.find((j) => j.key === `maps:${m.key}`))) as Record<string, unknown>[], m.key, own, indOf(run, agent)).slice(0, sizeOf(run).advertisers));
   // Nothing to research without competitors: stop here instead of paying for the rest
   const local = run.markets.find((m) => m.kind === "local");
   if (!advertisers.some((a) => a.market === local?.key)) {
     const job = run.jobs.find((j) => j.key === `maps:${local?.key}`);
-    throw new Error(`Google Maps found no roofers around ${local?.label ?? "the service area"}${job?.error ? ` (${job.error})` : job?.status && job.status !== "SUCCEEDED" ? ` (the Maps run ${job.status.toLowerCase()})` : ""}.`);
+    throw new Error(`Google Maps found no ${indOf(run, agent).pros} around ${local?.label ?? "the service area"}${job?.error ? ` (${job.error})` : job?.status && job.status !== "SUCCEEDED" ? ` (the Maps run ${job.status.toLowerCase()})` : ""}.`);
   }
   run.advertisers = advertisers;
   run.stage = "homepages";
-  run.log = logLine(run, `Found ${advertisers.length} roofers (${run.markets.map((m) => `${advertisers.filter((a) => a.market === m.key).length} in ${m.label}`).join(", ")})`);
+  run.log = logLine(run, `Found ${advertisers.length} ${indOf(run, agent).pros} (${run.markets.map((m) => `${advertisers.filter((a) => a.market === m.key).length} in ${m.label}`).join(", ")})`);
   return { run };
 }
 
@@ -287,8 +292,8 @@ async function read(run: Run, agent: Agent, deadline: number): Promise<Step> {
 async function rank(run: Run, agent: Agent): Promise<Step> {
   rankAds(run.ads, run.markets);
   const ranked = run.ads.filter((a) => !a.excluded).slice(0, 400);
-  await readOffers(agent.id, ranked);
-  await rankOffers(agent.id, ranked);
+  await readOffers(agent.id, ranked, indOf(run, agent));
+  await rankOffers(agent.id, ranked, indOf(run, agent));
   run.stage = "context";
   run.log = logLine(run, `Kept ${run.ads.filter((a) => a.top).length} top ads (best 15% per list) and found ${ranked.filter((a) => a.offer).length} real offers`);
   return { run };
@@ -299,9 +304,9 @@ async function context(run: Run, agent: Agent): Promise<Step> {
   const reviews = run.jobs.find((j) => j.key === "own:reviews");
   if (run.jobs.some((j) => j.key.startsWith("own:") && isOpen(j)) || !reviews) return { run, waiting: true };
   const site = await siteOf(agent.id);
-  const pages = await readSite(site?.website ?? null, sizeOf(run).sitePages);
+  const pages = await readSite(site?.website ?? null, sizeOf(run).sitePages, indOf(run, agent));
   const placeItems = await itemsOf(run.jobs.find((j) => j.key === "own:place"), 3);
-  const ctx = await buildContext(agent, { pages, place: (placeItems[0] as never) ?? null, reviews: (await itemsOf(reviews, 60)) as never });
+  const ctx = await buildContext(agent, { pages, place: (placeItems[0] as never) ?? null, reviews: (await itemsOf(reviews, 60)) as never }, indOf(run, agent));
   await saveAdContext(agent.id, ctx);
   run.stage = "write";
   run.log = logLine(run, `Your business: read ${pages.length} pages of ${site?.website ?? "no website on file"}, ${ctx.reviews.count ?? 0} Google reviews (${ctx.reviews.quotes.length} quotes kept), ${ctx.testimonials.length} testimonials, ${ctx.videos.length} videos`);
@@ -319,10 +324,10 @@ function rivalLines(run: Run, kind: "headline" | "description") {
   return [...new Set(lines)].slice(0, 30);
 }
 
-const emptyDrafts = (headlines: Headline[], descriptions: Headline[]): Drafts => ({
+const emptyDrafts = (headlines: Headline[], descriptions: Headline[], ind: Industry): Drafts => ({
   headlines,
   descriptions,
-  kept: { headlines: [], descriptions: [], path1: "roof", path2: "replacement" },
+  kept: { headlines: [], descriptions: [], ...displayPath(ind) },
   counts: { written: headlines.length, rules: 0, buyer: 0, variety: 0, kept: 0 },
   matchups: [],
   landing: null,
@@ -334,16 +339,16 @@ async function write(run: Run, agent: Agent): Promise<Step> {
   const ctx = await getAdContext(agent.id);
   if (!ctx) throw new Error("No ad context yet.");
   const [headlines, descriptions] = await Promise.all([
-    writeLines(agent, ctx, winnersOf(run), offersOf(run), "headline", sizeOf(run).headlines),
-    writeLines(agent, ctx, winnersOf(run), offersOf(run), "description", sizeOf(run).descriptions),
+    writeLines(agent, ctx, winnersOf(run), offersOf(run), "headline", sizeOf(run).headlines, undefined, indOf(run, agent)),
+    writeLines(agent, ctx, winnersOf(run), offersOf(run), "description", sizeOf(run).descriptions, undefined, indOf(run, agent)),
   ]);
-  rulesPass(headlines, "headline", ctx, namesOf(run));
-  rulesPass(descriptions, "description", ctx, namesOf(run));
+  rulesPass(headlines, "headline", ctx, namesOf(run), indOf(run, agent));
+  rulesPass(descriptions, "description", ctx, namesOf(run), indOf(run, agent));
   const questions = [
     ...buildQuestions(headlines.filter((h) => h.stage !== "rules"), rivalLines(run, "headline"), sizeOf(run).buyerRuns),
     ...buildQuestions(descriptions.filter((h) => h.stage !== "rules"), rivalLines(run, "description"), sizeOf(run).buyerRuns),
   ];
-  run.drafts = emptyDrafts(headlines, descriptions);
+  run.drafts = emptyDrafts(headlines, descriptions, indOf(run, agent));
   run.progress = { ...run.progress, buyer: { questions, picks: {}, round: 1 } };
   run.stage = "buyer";
   run.log = logLine(run, `Wrote ${headlines.length} headlines and ${descriptions.length} descriptions; ${headlines.filter((h) => h.stage !== "rules").length} headlines passed the rules`);
@@ -359,7 +364,7 @@ async function buyer(run: Run, agent: Agent, deadline: number): Promise<Step> {
   const sheets: Question[][] = [];
   for (let i = 0; i < pending.length; i += 50) sheets.push(pending.slice(i, i + 50));
   for (let i = 0; i < sheets.length && Date.now() < deadline - 60_000; i += 6) {
-    const answers = await Promise.all(sheets.slice(i, i + 6).map((s) => askBuyer(agent.id, ctx.business.buyer, s).catch(() => new Map())));
+    const answers = await Promise.all(sheets.slice(i, i + 6).map((s) => askBuyer(agent.id, ctx.business.buyer, s, indOf(run, agent)).catch(() => new Map())));
     for (const m of answers) for (const [q, a] of m) b.picks[q] = { pick: a.pick, why: a.why };
   }
   run.progress = { ...run.progress, buyer: b };
@@ -374,11 +379,11 @@ async function buyer(run: Run, agent: Agent, deadline: number): Promise<Step> {
   if ((h.picked.length < KEEP_HEADLINES || ds.picked.length < KEEP_DESCRIPTIONS || !h.varietyOk) && b.round < sizeOf(run).rounds) {
     // The gate never lowers: write again from why the buyer picked theirs
     const [moreH, moreD] = await Promise.all([
-      h.picked.length < KEEP_HEADLINES || !h.varietyOk ? writeLines(agent, ctx, winnersOf(run), offersOf(run), "headline", 60, notes.slice(0, 30).join("\n")) : Promise.resolve([]),
-      ds.picked.length < KEEP_DESCRIPTIONS ? writeLines(agent, ctx, winnersOf(run), offersOf(run), "description", 20, notes.slice(0, 30).join("\n")) : Promise.resolve([]),
+      h.picked.length < KEEP_HEADLINES || !h.varietyOk ? writeLines(agent, ctx, winnersOf(run), offersOf(run), "headline", 60, notes.slice(0, 30).join("\n"), indOf(run, agent)) : Promise.resolve([]),
+      ds.picked.length < KEEP_DESCRIPTIONS ? writeLines(agent, ctx, winnersOf(run), offersOf(run), "description", 20, notes.slice(0, 30).join("\n"), indOf(run, agent)) : Promise.resolve([]),
     ]);
-    rulesPass(moreH, "headline", ctx, namesOf(run));
-    rulesPass(moreD, "description", ctx, namesOf(run));
+    rulesPass(moreH, "headline", ctx, namesOf(run), indOf(run, agent));
+    rulesPass(moreD, "description", ctx, namesOf(run), indOf(run, agent));
     d.headlines.push(...moreH);
     d.descriptions.push(...moreD);
     b.questions.push(...buildQuestions(moreH.filter((x) => x.stage !== "rules"), rivalLines(run, "headline"), sizeOf(run).buyerRuns), ...buildQuestions(moreD.filter((x) => x.stage !== "rules"), rivalLines(run, "description"), sizeOf(run).buyerRuns));
@@ -401,13 +406,13 @@ async function judge(run: Run, agent: Agent): Promise<Step> {
   counts.variety = d.headlines.filter((x) => x.stage === "kept" || x.stage === "spare").length;
   counts.kept = kept.headlines.length;
   const winners = winnersOf(run);
-  const games = kept.headlines.length >= 3 && kept.descriptions.length >= 2 ? await matchups(agent.id, ctx.business.buyer, kept, winners.slice(0, sizeOf(run).matchups), namesOf(run)) : [];
+  const games = kept.headlines.length >= 3 && kept.descriptions.length >= 2 ? await matchups(agent.id, ctx.business.buyer, kept, winners.slice(0, sizeOf(run).matchups), namesOf(run), indOf(run, agent)) : [];
   let landing: Drafts["landing"] = null;
   if (kept.headlines.length) {
-    const page = await writeLanding(agent, ctx, winners, offersOf(run), kept);
+    const page = await writeLanding(agent, ctx, winners, offersOf(run), kept, indOf(run, agent));
     if (page) {
       const theirPages = winners.map((w) => run.pages.find((p) => p.url === w.landingUrl)).filter((p, i, all): p is LandingPage => !!p && all.indexOf(p) === i);
-      landing = { ...page, versus: theirPages.length ? await landingVersus(agent.id, ctx.business.buyer, page, theirPages, namesOf(run)) : [] };
+      landing = { ...page, versus: theirPages.length ? await landingVersus(agent.id, ctx.business.buyer, page, theirPages, namesOf(run), indOf(run, agent)) : [] };
     }
   }
   run.drafts = { ...d, kept: { ...d.kept, headlines: kept.headlines, descriptions: kept.descriptions }, counts, matchups: games, landing, verdict: verdict(kept, games), writtenAt: new Date().toISOString() };

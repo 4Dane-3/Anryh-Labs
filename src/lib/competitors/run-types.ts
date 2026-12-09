@@ -5,7 +5,7 @@ export type Job = { key: string; actor: string; runId: string | null; status: st
 
 export type Stage = "maps" | "homepages" | "ads" | "read" | "rank" | "context" | "write" | "buyer" | "judge" | "done";
 export const STAGES: { key: Stage; label: string }[] = [
-  { key: "maps", label: "Top roofers on Google Maps" },
+  { key: "maps", label: "Top competitors on Google Maps" },
   { key: "homepages", label: "Their websites and Facebook Pages" },
   { key: "ads", label: "Their Google and Facebook ads" },
   { key: "read", label: "Reading the ads and the pages behind them" },

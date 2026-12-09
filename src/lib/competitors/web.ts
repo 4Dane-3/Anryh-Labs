@@ -1,8 +1,9 @@
+import { DEFAULT_INDUSTRY, serviceLink, type Industry } from "@/lib/competitors/industry";
 import "server-only";
 import { publicSiteUrl } from "@/lib/edit/brand-scan";
 import { isBlockedHost } from "@/lib/competitors/normalize";
 
-// Reads public web pages: competitors' landing pages and the roofer's own site. Never a Facebook, Instagram or other
+// Reads public web pages: competitors' landing pages and the client's own site. Never a Facebook, Instagram or other
 // Meta page (those come through Apify only), never a private address.
 
 export type PageRead = { url: string; title: string | null; h1: string | null; text: string; links: string[]; videos: string[]; html: string };
@@ -78,7 +79,7 @@ export async function readPage(url: string, max = 500_000): Promise<PageRead | n
 }
 
 /** Pages on a site worth reading for proof and offers: reviews, about, services, warranty, financing, gallery. */
-export function pickPages(links: string[], max = 10) {
+export function pickPages(links: string[], max = 10, ind: Industry = DEFAULT_INDUSTRY) {
   const score = (l: string) => {
     const p = new URL(l).pathname.toLowerCase();
     if (p === "/" || p.length > 80) return -1;
@@ -86,7 +87,7 @@ export function pickPages(links: string[], max = 10) {
     if (/about|why|our-story|team/.test(p)) return 5;
     if (/warrant|guarantee|certif/.test(p)) return 5;
     if (/special|offer|promo|deal|coupon/.test(p)) return 5;
-    if (/roof|replace|repair|storm|hail|insurance|gutter|siding|service/.test(p)) return 4;
+    if (serviceLink(ind, p)) return 4;
     if (/gallery|project|portfolio|video/.test(p)) return 3;
     if (/blog|news|career|job|privacy|terms|login|cart/.test(p)) return -1;
     return 1;
