@@ -636,22 +636,11 @@ assert.deepEqual(local(generateSlots(oneDay, busy10, cfg(15, 60), mon)), ["9:00 
   ok("two crews: open while either is free, and each booking lands on a crew with its travel buffer");
 }
 
-// Research shift: rotates the agent's topics and the angles; web search every other cycle
-const { nextAssignment, ANGLES } = await import("@/lib/migz/research");
-const r0 = nextAssignment(["final_expense", "whole_life"], 0), r1 = nextAssignment(["final_expense", "whole_life"], 1), r2 = nextAssignment(["final_expense", "whole_life"], 2);
-assert.deepEqual([r0.topic, r1.topic, r2.topic], ["final_expense", "whole_life", "final_expense"]);
-assert.equal(r0.angle.key, ANGLES[0].key); assert.equal(r2.angle.key, ANGLES[1].key, "each topic walks the angles");
-assert.deepEqual([r0.web, r1.web, r2.web], [true, false, true]);
-assert.equal(nextAssignment([], 0).topic, "mortgage_protection", "no focus: sensible defaults");
-const { parseTagged } = await import("@/lib/migz/research");
-assert.deepEqual(parseTagged('I searched.\n<note>{"finding":"A","sources":[]}</note>', "note"), { finding: "A", sources: [] });
-assert.deepEqual(parseTagged('Here it is: {"finding":"B","sources":[{"title":"t","url":"https://x"}]}', "note"), { finding: "B", sources: [{ title: "t", url: "https://x" }] }, "untagged JSON still reads");
-assert.equal(parseTagged('<note>{"finding":"C","sources":[{"title":"t","url":"https://x"},', "note"), null, "a cut-off answer is a miss, not a crash");
 const rsb = await import("@/lib/migz/slack-blocks");
 const idea = rsb.researchIdeaMessage({ topic: "Final expense", angle: "winning hooks", finding: "Questions about family memories outperform cost framing.", history: "Fits: the family video is our best hook.", idea: { format: "video", hook_line: "What will they remember?", concept: "Grandmother and grandkids baking.", why: "Warmth over fear." }, sources: [{ title: "Ad roundup", url: "https://example.com/a" }], dashboardUrl: "https://app" });
 assert.match(idea.text, /idea for your next final expense ad: "What will they remember\?"/);
 assert.match(JSON.stringify(idea.blocks), /example\.com\/a\|Ad roundup/);
-ok("ghost bookings (stable holds, 2+ times a day, only 2 weeks out, never invented) and the research shift's rotation and Slack idea");
+ok("ghost bookings (stable holds, 2+ times a day, only 2 weeks out, never invented) and the research idea's Slack message");
 
 // Staff "view as" must survive Next.js link prefetching (a prefetched exit link used to end the view)
 const { isPrefetch } = await import("@/lib/prefetch");

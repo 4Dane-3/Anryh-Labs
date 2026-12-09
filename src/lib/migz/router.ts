@@ -53,7 +53,9 @@ const TASK_TIER: Record<Task, ModelTier> = {
 export type { Budget };
 
 /** This month's model spend for an agent, and today's paced allowance, in the agent's own timezone. */
-export async function monthlyBudget(agentId: string | null, limitCents: number, timezone = "UTC"): Promise<Budget> {
+// There's no cap any more: Migz only researches when staff start it, so every call runs on its own tier.
+// The spend is still read (and logged per call) so /admin can show what each agent costs.
+export async function monthlyBudget(agentId: string | null, _limitCents?: number, timezone = "UTC"): Promise<Budget> {
   if (!agentId) return pacedBudget({ limitUsd: Infinity, monthSpentUsd: 0, todaySpentUsd: 0, daysLeft: 1 });
   const w = budgetWindow(timezone);
   const { data } = await supabaseAdmin
@@ -67,7 +69,7 @@ export async function monthlyBudget(agentId: string | null, limitCents: number, 
     month += Number(r.cost_usd);
     if (r.created_at >= w.dayStart) today += Number(r.cost_usd);
   }
-  return pacedBudget({ limitUsd: limitCents / 100, monthSpentUsd: month, todaySpentUsd: today, daysLeft: w.daysLeft });
+  return pacedBudget({ limitUsd: Infinity, monthSpentUsd: month, todaySpentUsd: today, daysLeft: w.daysLeft });
 }
 
 /**

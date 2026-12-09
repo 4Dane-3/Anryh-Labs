@@ -12,7 +12,6 @@ import {
   Building2,
   CalendarDays,
   Gauge,
-  Gift,
   HeartHandshake,
   LayoutDashboard,
   LogOut,
@@ -36,7 +35,6 @@ type Group = { id: string; label: string; places: Place[] };
 export const OVERVIEW_SECTIONS: Place[] = [
   { href: "/admin#alerts", label: "Alerts & activity", icon: BellRing },
   { href: "/admin#agents", label: "Agents", icon: UsersRound },
-  { href: "/admin#affiliates", label: "Affiliates", icon: Gift },
   { href: "/admin#analytics", label: "Page analytics", icon: BarChart3 },
   { href: "/admin#accounts", label: "Accounts & budgets", icon: Wallet },
 ];

@@ -7,9 +7,11 @@ import { advanceResearch, cancelResearch, publishResearch, startResearch } from 
 import { Badge, Button, EmptyState, Panel, PanelHeader, inputClass } from "@/components/dashboard/ui";
 import { STAGES, type Run } from "@/lib/competitors/run-types";
 import type { AdContext, CompAd, Headline, Market, ProofLine } from "@/lib/competitors/types";
+import { INDUSTRY_CHOICES } from "@/lib/competitors/industry";
 import { cn } from "@/lib/utils";
 
-type Roofer = { id: string; name: string; area: string };
+/** A client to research: industry is the default for the Industry box (from their business type). */
+type Client = { id: string; name: string; area: string; industry: string };
 type Ready = { apify: boolean; migration: boolean; google: boolean; googleLinked: boolean };
 type View = "advertisers" | "ads" | "you" | "versus" | "published";
 type ListMode = "all" | "top" | "offers";
@@ -37,13 +39,15 @@ const HL_GROUPS: [Headline["stage"], string][] = [
 
 const fmt = (n: number | null | undefined) => (n == null ? "–" : n.toLocaleString("en-US"));
 
-export function CompetitorsView({ roofers, agentId, initialRun, context, ready }: { roofers: Roofer[]; agentId: string | null; initialRun: Run | null; context: AdContext | null; ready: Ready }) {
+export function CompetitorsView({ clients, agentId, initialRun, context, ready }: { clients: Client[]; agentId: string | null; initialRun: Run | null; context: AdContext | null; ready: Ready }) {
   const router = useRouter();
   const [run, setRun] = useState<Run | null>(initialRun);
   const [view, setView] = useState<View>("ads");
   const [budget, setBudget] = useState("10");
   const [benchmark, setBenchmark] = useState("Dublin, Ireland");
   const [small, setSmall] = useState(true);
+  // What staff typed per client; until then the last run's industry, then the client's business type
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
   const [note, setNote] = useState<{ good: boolean; text: string } | null>(null);
   const running = run?.status === "running";
@@ -67,18 +71,22 @@ export function CompetitorsView({ roofers, agentId, initialRun, context, ready }
     };
   }, [running, run, router]);
 
+  const client = clients.find((c) => c.id === agentId);
+  const lastIndustry = typeof run?.progress?.industry === "string" ? run.progress.industry : null;
+  const industry = (agentId && typed[agentId]) ?? lastIndustry ?? client?.industry ?? "";
+  const pros = industry ? `${industry.toLowerCase()} businesses` : "businesses";
+
   const begin = () =>
     start(async () => {
       setNote(null);
       if (!agentId) return;
-      const r = await startResearch({ agentId, budgetUsd: Number(budget), benchmark, small });
+      const r = await startResearch({ agentId, budgetUsd: Number(budget), benchmark, small, industry });
       if (!r.ok) return setNote({ good: false, text: r.error });
       router.refresh();
       const a = await advanceResearch(r.id);
       if (a.ok) setRun(a.run);
     });
 
-  const roofer = roofers.find((r) => r.id === agentId);
 
   return (
     <div className="space-y-6">
@@ -88,14 +96,29 @@ export function CompetitorsView({ roofers, agentId, initialRun, context, ready }
       <Panel>
         <div className="flex flex-wrap items-end gap-4 px-5 py-4">
           <div className="min-w-[220px] flex-1">
-            <label className="mb-1 block text-[12px] text-fg-muted">Roofing company</label>
+            <label className="mb-1 block text-[12px] text-fg-muted">Client</label>
             <select className={cn(inputClass, "[&>option]:bg-[#26282a]")} value={agentId ?? ""} onChange={(e) => router.push(`/admin/competitors?agent=${e.target.value}`)}>
-              {roofers.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name} · {r.area}
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} · {c.area}
                 </option>
               ))}
             </select>
+          </div>
+          <div>
+            <label htmlFor="research-industry" className="mb-1 block text-[12px] text-fg-muted">Industry</label>
+            <input
+              id="research-industry"
+              list="research-industries"
+              className={cn(inputClass, "w-56")}
+              value={industry}
+              placeholder="e.g. Roofing, Plumbing, Med spa"
+              onChange={(e) => agentId && setTyped({ ...typed, [agentId]: e.target.value })}
+              disabled={running}
+            />
+            <datalist id="research-industries">
+              {INDUSTRY_CHOICES.map((c) => <option key={c} value={c} />)}
+            </datalist>
           </div>
           <div>
             <label className="mb-1 block text-[12px] text-fg-muted">Benchmark market (EU reach data)</label>
@@ -124,7 +147,7 @@ export function CompetitorsView({ roofers, agentId, initialRun, context, ready }
           )}
         </div>
         <p className="border-t border-line px-5 py-3 text-[12px] text-fg-muted">
-          {small ? "Small test: 5 roofers per market, 10 Facebook ads per Page, 30 headlines and 10 descriptions, 3 buyer rounds and no rewrites. Every step runs, for a fraction of the cost. " : ""}Looks at the top {small ? 5 : 50} roofers on Google Maps around {roofer?.area ?? "their service area"} and in {benchmark || "no benchmark"}, every ad they run, the page behind it, their Google reviews, then writes and tests ads that beat theirs. Takes 15 to 40 minutes. The Apify spend stops at the budget; model costs are counted in the roofer&apos;s Migz usage.
+          {small ? `Small test: 5 ${pros} per market, 10 Facebook ads per Page, 30 headlines and 10 descriptions, 3 buyer rounds and no rewrites. Every step runs, for a fraction of the cost. ` : ""}Searches Google Maps for the top {small ? 5 : 50} {pros} around {client?.area ?? "their service area"} and in {benchmark || "no benchmark"}, every ad they run, the page behind it, their Google reviews, then writes and tests ads that beat theirs. Takes 15 to 40 minutes. The Apify spend stops at the budget; model costs are counted in the client&apos;s Migz usage. Everything it searches and writes follows the industry above.
         </p>
         {note && <p className={cn("px-5 pb-3 text-[13px]", note.good ? "text-good" : "text-brand")}>{note.text}</p>}
       </Panel>
@@ -147,7 +170,7 @@ export function CompetitorsView({ roofers, agentId, initialRun, context, ready }
           {view === "published" && <PublishedView run={run} ready={ready} onPublished={() => router.refresh()} />}
         </>
       )}
-      {!run && <Panel><EmptyState title="No research yet">Pick a roofer and press Run research. Migz will find who advertises against them and what&apos;s winning.</EmptyState></Panel>}
+      {!run && <Panel><EmptyState title="No research yet">Pick a client, check the industry, and press Run research. Migz will find who advertises against them and what&apos;s winning.</EmptyState></Panel>}
     </div>
   );
 }
@@ -198,7 +221,7 @@ function Advertisers({ run }: { run: Run }) {
         const list = run.advertisers.filter((a) => a.market === m.key).sort((a, b) => b.googleAds + b.metaAds - (a.googleAds + a.metaAds) || (b.reviews ?? 0) - (a.reviews ?? 0));
         return (
           <Panel key={m.key}>
-            <PanelHeader title={`${m.label}${m.kind === "benchmark" ? " (benchmark)" : ""}`} description={`${list.length} roofers on Google Maps · ${list.filter((a) => a.googleAds).length} run Google ads · ${list.filter((a) => a.metaAds).length} run Facebook ads`} />
+            <PanelHeader title={`${m.label}${m.kind === "benchmark" ? " (benchmark)" : ""}`} description={`${list.length} competitors on Google Maps · ${list.filter((a) => a.googleAds).length} run Google ads · ${list.filter((a) => a.metaAds).length} run Facebook ads`} />
             <ul className="divide-y divide-line">
               {list.map((a) => (
                 <li key={`${a.market}-${a.name}`} className="flex items-center justify-between gap-3 px-5 py-2.5 text-[13px]">
@@ -569,7 +592,7 @@ function PublishedView({ run, ready, onPublished }: { run: Run; ready: Ready; on
         )}
         {!run.drafts?.verdict.publishable && <p className="text-brand">Locked: {run.drafts?.verdict.why ?? "no ads yet."}</p>}
         {!ready.google && <p className="text-fg-muted">The Google Ads API isn&apos;t configured yet (GOOGLE_ADS_* keys).</p>}
-        {ready.google && !ready.googleLinked && <p className="text-fg-muted">This roofer&apos;s Google Ads account isn&apos;t linked yet (their Client Setup → Google Ads step).</p>}
+        {ready.google && !ready.googleLinked && <p className="text-fg-muted">This client&apos;s Google Ads account isn&apos;t linked yet (their Client Setup → Google Ads step).</p>}
         {note && <p className={note.good ? "text-good" : "text-brand"}>{note.text}</p>}
         <Button
           variant="primary"

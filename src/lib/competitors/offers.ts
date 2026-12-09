@@ -1,3 +1,4 @@
+import { DEFAULT_INDUSTRY, type Industry } from "@/lib/competitors/industry";
 import "server-only";
 import { arr, ask, nullable, obj, str } from "@/lib/competitors/llm";
 import type { CompAd, OfferType } from "@/lib/competitors/types";
@@ -16,7 +17,7 @@ export async function readAdImage(agentId: string | null, imageUrl: string) {
     agentId,
     maxTokens: 800,
     effort: "low",
-    system: "This is a screenshot of a Google search ad. Copy its text exactly: the headline (the large blue line or lines), the description (the text under it, before any sitelinks), and the display URL (like example.com/roof-repair). Null for anything not there.",
+    system: "This is a screenshot of a Google search ad. Copy its text exactly: the headline (the large blue line or lines), the description (the text under it, before any sitelinks), and the display URL (like example.com/services). Null for anything not there.",
     content: [
       { type: "image", source: { type: "url", url: imageUrl } },
       { type: "text", text: "Read the ad." },
@@ -26,7 +27,7 @@ export async function readAdImage(agentId: string | null, imageUrl: string) {
 }
 
 /** Each ad's real offer, or null. Mutates the ads. */
-export async function readOffers(agentId: string | null, ads: CompAd[]) {
+export async function readOffers(agentId: string | null, ads: CompAd[], ind: Industry = DEFAULT_INDUSTRY) {
   const chunks: CompAd[][] = [];
   for (let i = 0; i < ads.length; i += 60) chunks.push(ads.slice(i, i + 60));
   const results = await Promise.all(
@@ -37,7 +38,7 @@ export async function readOffers(agentId: string | null, ads: CompAd[]) {
         agentId,
         maxTokens: 8000,
         effort: "low",
-        system: `For each roofing ad, pull out its real offer, if it has one. A real offer is one of: price (a stated price or price from), money off (dollars or percent off, a discount), free (something of value given free beyond a quote or inspection, e.g. free gutter guards, free upgrade), guarantee (a guarantee or warranty promise), speed (a time promise, e.g. "quote in 24 hours", "same-day repair"). NOT an offer: a free quote, a free estimate, a free inspection, "call now", a phone number, "family owned", years in business. Quote the offer briefly in the ad's words. Null when there is none.`,
+        system: `For each ${ind.label.toLowerCase()} ad, pull out its real offer, if it has one. A real offer is one of: price (a stated price or price from), money off (dollars or percent off, a discount), free (something of value given free beyond a quote or inspection, e.g. a free add-on or upgrade), guarantee (a guarantee or warranty promise), speed (a time promise, e.g. "quote in 24 hours", "same-day appointment"). NOT an offer: a free quote, a free estimate, a free inspection, "call now", a phone number, "family owned", years in business. Quote the offer briefly in the ad's words. Null when there is none.`,
         content: chunk.map((a) => `${a.id}: ${[a.headline, a.body, a.description].filter(Boolean).join(" | ").slice(0, 600)}`).join("\n"),
         schema: obj({ ads: arr(obj({ id: str, type: nullable({ type: "string", enum: OFFER_TYPES }), offer: nullable(str) })) }),
       }).catch(() => null),
@@ -51,7 +52,7 @@ export async function readOffers(agentId: string | null, ads: CompAd[]) {
 }
 
 /** Ranks the real offers best to worst, like a harsh buyer, whatever the ad's delivery. Mutates offerRank and offerWhy. */
-export async function rankOffers(agentId: string | null, ads: CompAd[]) {
+export async function rankOffers(agentId: string | null, ads: CompAd[], ind: Industry = DEFAULT_INDUSTRY) {
   const withOffer = ads.filter((a) => a.offer);
   if (!withOffer.length) return;
   const out = await ask<{ order: { id: string; why: string }[] }>({
@@ -59,7 +60,7 @@ export async function rankOffers(agentId: string | null, ads: CompAd[]) {
     tier: "sonnet",
     agentId,
     maxTokens: 8000,
-    system: "You are a harsh homeowner who needs a roof. Rank these roofing offers from the one that would most make you book to the least. Specific dollar value and believable risk reversal beat vague ones. Equal offers stay adjacent. One short line why for each.",
+    system: `You are a harsh ${ind.customer} who needs ${ind.need}. Rank these ${ind.label.toLowerCase()} offers from the one that would most make you book to the least. Specific dollar value and believable risk reversal beat vague ones. Equal offers stay adjacent. One short line why for each.`,
     content: withOffer.map((a) => `${a.id} (${a.offer!.type}): ${a.offer!.text}`).join("\n"),
     schema: obj({ order: arr(obj({ id: str, why: str })) }),
   }).catch(() => null);

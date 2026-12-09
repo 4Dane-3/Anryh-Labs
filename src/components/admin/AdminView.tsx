@@ -6,14 +6,12 @@ import { DateTime } from "luxon";
 import { ArrowUpRight, BellRing, BrainCircuit, Check, RefreshCw } from "lucide-react";
 import type { AdminAlert, AdminOverview, AdminAgentRow } from "@/lib/admin/types";
 import type { Severity } from "@/lib/admin/issues";
-import { resolveAlert, scanNow, setAgentModelBudget } from "@/app/admin/actions";
+import { resolveAlert, scanNow } from "@/app/admin/actions";
 import { TIER } from "@/components/dashboard/brain/model";
 import { OVERVIEW_SECTIONS, PageHead, SectionNav } from "@/components/admin/AdminShell";
 import { PageAnalyticsPanel } from "@/components/admin/PageAnalytics";
-import { AffiliatesPanel } from "@/components/admin/AffiliatesPanel";
 import { InviteClient, VerticalPicker } from "@/components/admin/InviteClient";
-import type { AdminAffiliates } from "@/lib/referrals";
-import { Badge, Button, EmptyState, inputClass, Panel, PanelHeader } from "@/components/dashboard/ui";
+import { Badge, Button, EmptyState, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { cn } from "@/lib/utils";
 
 const REFRESH_MS = 30_000;
@@ -297,40 +295,23 @@ function Dot({ on }: { on: boolean }) {
   return <span className={cn("size-2 shrink-0 rounded-full", on ? "bg-good" : "bg-fg-faint")} />;
 }
 
-/** Monthly AI budget for one agent: the cap on Migz's model costs. Over it, work moves to cheaper models. */
-function BudgetEditor({ agent }: { agent: AdminAgentRow }) {
-  const [value, setValue] = useState(String(agent.modelBudgetCents / 100));
-  const [pending, start] = useTransition();
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const budget = agent.modelBudgetCents / 100;
-  const used = budget > 0 ? Math.min(1, agent.modelSpentUsd / budget) : 1;
-  const save = () =>
-    start(async () => {
-      setMsg(null);
-      const r = await setAgentModelBudget(agent.id, Math.round(Number(value) * 100));
-      setMsg(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: r.error });
-    });
+/** What Migz's AI has cost for one agent. There's no cap: research only runs when staff start it. */
+function AiSpend({ agent }: { agent: AdminAgentRow }) {
   return (
     <div>
-      <p className="font-mono text-[11px] text-fg-faint">AI budget · dollars per month</p>
-      <div className="mt-1.5 flex gap-2">
-        <input aria-label={`AI budget for ${agent.name}`} inputMode="decimal" className={cn(inputClass, "max-w-[140px]")} value={value} onChange={(e) => setValue(e.target.value)} />
-        <Button size="sm" onClick={save} disabled={pending}>Save</Button>
-        {msg && <span className={cn("self-center text-[12px]", msg.ok ? "text-good" : "text-bad")}>{msg.text}</span>}
-      </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
-        <div className={cn("h-full rounded-full", used >= 1 ? "bg-bad" : used >= 0.8 ? "bg-brand" : "bg-good")} style={{ width: `${used * 100}%` }} />
-      </div>
-      <p className="mt-1 font-mono text-[11px] text-fg-muted">${agent.modelSpentUsd.toFixed(2)} used this month of ${budget.toFixed(2)} · today ${agent.modelTodayUsd.toFixed(2)} of a ${agent.modelDailyUsd.toFixed(2)} daily allowance (what&apos;s left ÷ days left, so it lasts the month). Over either, Migz moves work to cheaper models instead of stopping.</p>
+      <p className="font-mono text-[11px] text-fg-faint">AI cost</p>
+      <p className="mt-1.5 text-[13px] text-fg">
+        ${agent.modelSpentUsd.toFixed(2)} <span className="text-fg-muted">this month</span> · ${agent.modelTodayUsd.toFixed(2)} <span className="text-fg-muted">today</span>
+      </p>
     </div>
   );
 }
 
-/** Staff only: what each account is connected to and its AI budget. Agents never see any of this. */
+/** Staff only: what each account is connected to and what its AI costs. Agents never see any of this. */
 function AccountsPanel({ data }: { data: AdminOverview }) {
   return (
     <Panel>
-      <PanelHeader title="Accounts & AI budgets" description="Connections and each agent's monthly AI budget. Only you can see this." />
+      <PanelHeader title="Accounts & AI cost" description="Connections and what each agent's Migz costs. Only you can see this." />
       <div className="border-b border-line px-5 py-4">
         <p className="mb-2 font-mono text-[11px] text-fg-faint">Services (shared by every account)</p>
         <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -358,7 +339,7 @@ function AccountsPanel({ data }: { data: AdminOverview }) {
                 <li className="flex items-center gap-2"><Dot on={a.slack} /><span className="text-fg-muted">Slack updates</span><span className="text-fg">{a.slack ? "connected" : "not connected"}</span></li>
               </ul>
             </div>
-            <BudgetEditor agent={a} />
+            <AiSpend agent={a} />
           </li>
         ))}
       </ul>
@@ -366,7 +347,7 @@ function AccountsPanel({ data }: { data: AdminOverview }) {
   );
 }
 
-export function AdminView({ initial, affiliates }: { initial: AdminOverview; affiliates: AdminAffiliates }) {
+export function AdminView({ initial }: { initial: AdminOverview }) {
   const { data, setData, now } = useOverview(initial);
   const [pending, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
@@ -427,7 +408,6 @@ export function AdminView({ initial, affiliates }: { initial: AdminOverview; aff
 
       <div id="agents" className="scroll-mt-32"><AgentsPanel data={data} now={now} /></div>
 
-      <div id="affiliates" className="scroll-mt-32"><AffiliatesPanel data={affiliates} /></div>
 
       <div id="analytics" className="scroll-mt-32"><PageAnalyticsPanel agents={data.agents.map((x) => ({ id: x.id, name: x.name, slug: x.slug }))} /></div>
 

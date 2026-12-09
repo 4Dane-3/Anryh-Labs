@@ -6,7 +6,6 @@ import { isAnryhAdmin } from "@/lib/auth";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { Agent } from "@/lib/booking/data";
-import { isRoofer } from "@/lib/verticals";
 import { advanceRun, createRun } from "@/lib/competitors/pipeline";
 import { publishPaused } from "@/lib/competitors/publish";
 import { getRun, saveRun, type Run } from "@/lib/competitors/store";
@@ -19,13 +18,15 @@ async function staff() {
   return data.user?.email ?? "staff";
 }
 
-/** Starts Migz's competitor research for a roofer. The Apify spend is capped at `budgetUsd`. */
-export async function startResearch(input: { agentId: string; budgetUsd: number; benchmark: string; small?: boolean }): Promise<Result<{ id: string }>> {
+/** Starts Migz's competitor research for a client, in the industry staff picked. The Apify spend is capped at `budgetUsd`. */
+export async function startResearch(input: { agentId: string; budgetUsd: number; benchmark: string; small?: boolean; industry?: string }): Promise<Result<{ id: string }>> {
   const who = await staff();
   if (!who) return { ok: false, error: "Staff only." };
   const { data: agent } = await supabaseAdmin.from("agents").select("*").eq("id", input.agentId).maybeSingle();
-  if (!agent || !isRoofer(agent as Agent)) return { ok: false, error: "Pick a roofing company." };
-  const r = await createRun(agent as Agent, { budgetUsd: Number(input.budgetUsd) || 10, benchmark: input.benchmark.trim() || null, by: who, small: !!input.small });
+  if (!agent) return { ok: false, error: "Pick a client." };
+  const industry = (input.industry ?? "").trim().slice(0, 60);
+  if (!industry) return { ok: false, error: "Say what industry they're in, so the research looks for the right competitors." };
+  const r = await createRun(agent as Agent, { budgetUsd: Number(input.budgetUsd) || 10, benchmark: input.benchmark.trim() || null, by: who, small: !!input.small, industry });
   if (!r.ok) return r;
   after(() => advanceRun(r.id).then(() => undefined, () => undefined));
   revalidatePath("/admin/competitors");
@@ -49,7 +50,7 @@ export async function cancelResearch(runId: string): Promise<Result> {
   return { ok: true };
 }
 
-/** Puts the winning ad into the roofer's Google Ads, paused. Refused unless the 9/10 gate passed. */
+/** Puts the winning ad into the client's Google Ads, paused. Refused unless the 9/10 gate passed. */
 export async function publishResearch(runId: string): Promise<Result<{ message: string }>> {
   if (!(await staff())) return { ok: false, error: "Staff only." };
   const r = await publishPaused(runId);

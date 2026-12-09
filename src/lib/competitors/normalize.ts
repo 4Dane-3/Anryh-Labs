@@ -1,11 +1,12 @@
 // Turns what the Apify scrapers return into our shapes. Pure, so the tests cover it.
 //
 // Actors (the same ones the steal-competitor-ads process uses):
-//   compass/crawler-google-places        the top roofers on Google Maps in each market
+//   compass/crawler-google-places        the top businesses in the industry on Google Maps in each market
 //   solidcode/ads-transparency-scraper   every ad a domain runs on Google (Ads Transparency Center)
 //   apify/facebook-ads-scraper           every active ad a Page runs on Facebook and Instagram, sorted by impressions
-//   compass/google-maps-reviews-scraper  the roofer's own Google reviews
+//   compass/google-maps-reviews-scraper  the client's own Google reviews
 
+import { categoryMatches, DEFAULT_INDUSTRY, type Industry } from "@/lib/competitors/industry";
 import type { Advertiser, CompAd, Market } from "@/lib/competitors/types";
 
 export const ACTORS = {
@@ -15,7 +16,7 @@ export const ACTORS = {
   reviews: "compass/google-maps-reviews-scraper",
 } as const;
 
-/** The roofer's market, and Dublin as the benchmark: an English-speaking EU market where Meta shows real reach. */
+/** The client's market, and Dublin as the benchmark: an English-speaking EU market where Meta shows real reach. */
 export function marketsFor(serviceArea: string | null | undefined, state: string | null | undefined, benchmark = "Dublin, Ireland"): Market[] {
   const area = (serviceArea ?? "").trim();
   const local = area ? (state && !new RegExp(`\\b${state}\\b`).test(area) ? `${area}, ${state}` : area) : state ?? "";
@@ -25,8 +26,8 @@ export function marketsFor(serviceArea: string | null | undefined, state: string
   return out;
 }
 
-export const mapsInput = (m: Market, count = 50) => ({
-  searchStringsArray: ["roofing contractor", "roofer"],
+export const mapsInput = (m: Market, count = 50, ind: Industry = DEFAULT_INDUSTRY) => ({
+  searchStringsArray: ind.searches,
   locationQuery: m.query,
   maxCrawledPlacesPerSearch: count,
   language: "en",
@@ -135,7 +136,7 @@ export function blankAd(fields: Partial<CompAd> & Pick<CompAd, "id" | "market" |
 
 // ---------- Google Maps → advertisers ----------
 
-export function advertisersFrom(items: Record<string, unknown>[], market: string, own: { name: string; domain: string | null }): Advertiser[] {
+export function advertisersFrom(items: Record<string, unknown>[], market: string, own: { name: string; domain: string | null }, ind: Industry = DEFAULT_INDUSTRY): Advertiser[] {
   const seen = new Set<string>();
   const ownName = normName(own.name);
   const out: Advertiser[] = [];
@@ -143,12 +144,12 @@ export function advertisersFrom(items: Record<string, unknown>[], market: string
     const name = text(it.title) ?? text(it.name);
     if (!name) continue;
     const category = `${text(it.categoryName) ?? ""} ${(Array.isArray(it.categories) ? it.categories : []).join(" ")}`.toLowerCase();
-    if (category && !/roof|contractor|construction|exterior|gutter|siding/.test(category)) continue;
+    if (category && !categoryMatches(ind, category)) continue;
     const website = typeof it.website === "string" ? it.website : null;
     const domain = domainOf(website);
     const key = domain ?? normName(name);
     if (!key || seen.has(key)) continue;
-    if ((own.domain && domain === own.domain) || (ownName && normName(name) === ownName)) continue; // that's the roofer
+    if ((own.domain && domain === own.domain) || (ownName && normName(name) === ownName)) continue; // that's the client
     seen.add(key);
     out.push({
       market,
