@@ -39,11 +39,19 @@ assert.deepEqual(processSteps("1. Launch: ads\n- Call: fast\n\nPlain step"), [{ 
 
 // The email: openers rotate, the last asks to keep in touch, offer/process/unsubscribe/address are in every one
 const copy = { offer: DEFAULT_OFFER, process: DEFAULT_PROCESS, ctaUrl: "https://cal.com/anryh/intro", ctaLabel: "Book a quick call", postalAddress: "123 Main St, Seattle, WA 98101" };
-const mk = (step: number, total = 6) => followUpEmail({ step, total, from: "Dane at Anryh Labs", client: { name: "Alex Rivera", company: "Rivera Roofing" }, copy, unsubscribeUrl: "https://x.test/unsubscribe/abc" });
+// Anryh Labs' own (home) sequence has 4 roofing openers; every other agency gets 3 neutral ones (bb36f78)
+const mk = (step: number, total = 6, home = true) => followUpEmail({ step, total, home, from: "Dane at Anryh Labs", client: { name: "Alex Rivera", company: "Rivera Roofing" }, copy, unsubscribeUrl: "https://x.test/unsubscribe/abc" });
 const subjects = [1, 2, 3, 4, 5, 6].map((s) => mk(s).subject);
-assert.equal(new Set(subjects).size, 5, "steps 1-4 differ from each other, 5 repeats 1, 6 is the last note");
+assert.equal(new Set(subjects).size, 5, "home: steps 1-4 differ from each other, 5 repeats 1, 6 is the last note");
 assert.equal(subjects[0], "Quick recap for Rivera Roofing: booked roof inspections");
+assert.equal(subjects[4], subjects[0]);
 assert.equal(subjects[5], "Should I keep in touch?");
+const agencySubjects = [1, 2, 3, 4, 5, 6].map((s) => mk(s, 6, false).subject);
+assert.equal(new Set(agencySubjects).size, 4, "other agencies: 3 rotating openers (4 and 5 repeat 1 and 2), 6 is the last note");
+assert.deepEqual(agencySubjects.slice(0, 3), ["Quick recap for Rivera Roofing", "How we'd work together", "Still a fit for Rivera Roofing?"]);
+assert.deepEqual(agencySubjects.slice(3, 5), agencySubjects.slice(0, 2));
+assert.equal(agencySubjects[5], "Should I keep in touch?");
+assert.ok(!agencySubjects.some((s) => /inspection|no fee|roofers/i.test(s)), "no roofing claims in another agency's subjects");
 for (const s of [1, 6]) {
   const e = mk(s);
   for (const needle of ["Hi Alex", "8 booked inspections", "Qualify and book", "https://cal.com/anryh/intro", "Unsubscribe", "123 Main St"]) {
@@ -51,10 +59,10 @@ for (const s of [1, 6]) {
   }
 }
 // A company-only client gets "Hi there"; no button without a link
-const co = followUpEmail({ step: 1, total: 3, from: "Anryh Labs", client: { name: null, company: null }, copy: { ...copy, ctaUrl: null }, unsubscribeUrl: "u" });
+const co = followUpEmail({ step: 1, total: 3, home: false, from: "Anryh Labs", client: { name: null, company: null }, copy: { ...copy, ctaUrl: null }, unsubscribeUrl: "u" });
 assert.ok(co.html.includes("Hi there") && !co.html.includes("Book a quick call") && co.subject.includes("your team"));
 // HTML escapes what staff type
-const x = followUpEmail({ step: 1, total: 1, from: "A<b>", client: { name: "<script>", company: "X" }, copy: { ...copy, offer: "<img src=x onerror=alert(1)>" }, unsubscribeUrl: "u" });
+const x = followUpEmail({ step: 1, total: 1, home: false, from: "A<b>", client: { name: "<script>", company: "X" }, copy: { ...copy, offer: "<img src=x onerror=alert(1)>" }, unsubscribeUrl: "u" });
 assert.ok(!x.html.includes("<script>") && !x.html.includes("<img src=x"));
 
 // Monthly retainer: a calendar month later at 9:00 (weekend -> Monday), rotating notes, never the "last" one
@@ -62,9 +70,10 @@ assert.equal(local(nextSendAt(mon, "monthly", LA)), "Wed, Dec 9, 9:00 AM");
 assert.equal(local(nextSendAt(at("2026-12-07T17:00:00Z"), "monthly", LA)), "Thu, Jan 7, 9:00 AM");
 assert.equal(local(nextSendAt(at("2026-10-10T17:00:00Z"), "monthly", LA)), "Tue, Nov 10, 9:00 AM"); // Nov 10 2026 is a Tuesday
 assert.equal(local(nextSendAt(at("2026-11-14T17:00:00Z"), "monthly", LA)), "Mon, Dec 14, 9:00 AM"); // Dec 14 is a Monday
-const mo = (step: number) => followUpEmail({ step, total: 6, cadence: "monthly", from: "Dane at Anryh Labs", client: { name: "Alex Rivera", company: "Rivera Roofing" }, copy, unsubscribeUrl: "https://x.test/u" });
+const mo = (step: number, home = true) => followUpEmail({ step, total: 6, cadence: "monthly", home, from: "Dane at Anryh Labs", client: { name: "Alex Rivera", company: "Rivera Roofing" }, copy, unsubscribeUrl: "https://x.test/u" });
 const moSubjects = [1, 2, 3, 4, 5, 6, 7, 8].map((s) => mo(s).subject);
 assert.equal(new Set(moSubjects).size, 4, "four monthly notes that repeat");
+assert.equal(new Set([1, 2, 3, 4].map((s) => mo(s, false).subject)).size, 2, "other agencies: two neutral monthly notes");
 assert.ok(!moSubjects.includes("Should I keep in touch?"));
 assert.ok(mo(6).html.includes("once a month") && mo(1).html.includes("8 booked inspections") && mo(1).html.includes("Unsubscribe"));
 assert.ok(mo(1).text.includes("Whenever the timing's right"));
