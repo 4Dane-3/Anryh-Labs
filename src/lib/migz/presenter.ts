@@ -145,12 +145,19 @@ export async function writeScript(agent: Agent, opts: { seconds?: 15 | 25 } = {}
   return { concept: r.concept ?? "Owner on camera", hook_line: r.hook_line, callout, script: r.script, primary_text: r.primary_text, headline: r.headline };
 }
 
-/** Starts the video, into the first running ad set when there is one. */
-export async function startPresenterVideo(agent: Agent, opts: { seconds?: 15 | 25 } = {}) {
+/**
+ * Starts the video, into the first running ad set when there is one. `filmPath`: staff picked a clip from the founder
+ * footage studio, so it's a film-it-yourself video from that clip, whatever the client chose (their choice is kept).
+ */
+export async function startPresenterVideo(agent: Agent, opts: { seconds?: 15 | 25; filmPath?: string } = {}) {
   if (!isLocal(agent)) throw new Error("Presenter videos are for roofing accounts for now.");
   const found = await getPresenter(agent.id);
-  if (!found || found.mode === "none") throw new Error("Choose how you want to appear first.");
-  let p: Presenter & { mode: "film" | "ai" } = { ...found, mode: found.mode };
+  if (opts.filmPath && !opts.filmPath.startsWith(`${agent.id}/`)) throw new Error("That clip isn't this client's.");
+  const base: Presenter | null = opts.filmPath
+    ? { ...(found ?? { agent_id: agent.id, photo_paths: [], job_photo_paths: [], voice_sample_path: null, elevenlabs_voice_id: null, offer: null, badge: null, towns: [], consent_name: null, consent_at: null }), mode: "film", film_path: opts.filmPath }
+    : found;
+  if (!base || base.mode === "none") throw new Error("Choose how you want to appear first.");
+  let p: Presenter & { mode: "film" | "ai" } = { ...base, mode: base.mode };
   if (p.mode === "ai" && !p.consent_at) throw new Error("Give your consent first.");
   if (p.mode === "ai" && !p.photo_paths.length) throw new Error("Upload a headshot or body shot first.");
   if (p.mode === "ai" && !heygenReady()) throw new Error("The AI version isn't switched on yet. Film it yourself for now, or ask us to turn it on.");
