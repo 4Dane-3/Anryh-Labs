@@ -11,6 +11,7 @@ import {
   Film,
   Gauge,
   Megaphone,
+  Video,
   Handshake,
   Lock,
   LogOut,
@@ -35,6 +36,7 @@ const MAIN = [
   { href: "/dashboard", label: "Overview", icon: Gauge },
   { href: "/dashboard/ads", label: "Ads", icon: Megaphone },
   { href: "/dashboard/creatives", label: "Creatives", icon: Film },
+  { href: "/dashboard/film", label: "Film for us", icon: Video },
 ];
 const MORE = [
   { href: "/dashboard/calendar", label: "Calendar", icon: CalendarDays },
@@ -44,7 +46,7 @@ const MORE = [
 ];
 // Before the first campaign starts, only Start here and the pages its steps send the agent to are open
 // (the pages themselves enforce it: requireSetUpAgent)
-const OPEN_DURING_SETUP = new Set(["/dashboard/start", "/dashboard/calendar", "/dashboard/questions", "/dashboard/creatives"]);
+const OPEN_DURING_SETUP = new Set(["/dashboard/start", "/dashboard/calendar", "/dashboard/questions", "/dashboard/creatives", "/dashboard/film"]);
 
 type AgentSummary = { name: string; slug: string; photoUrl: string | null; roof?: boolean; roofer?: boolean; /** Meta bills their card: "Billing", not "Ad funds" */ direct?: boolean };
 
