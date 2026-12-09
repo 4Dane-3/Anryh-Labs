@@ -277,8 +277,11 @@ function AgentsPanel({ data, now }: { data: AdminOverview; now: number }) {
                     <a href={viewHref(a.slug, "/dashboard/brain")} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-fg-muted hover:bg-white/[0.05] hover:text-fg" title="Their Migz brain">
                       <BrainCircuit className="size-3.5" /> Brain
                     </a>
-                    <a href={viewHref(a.slug)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2.5 py-1 text-[12px] font-medium text-fg hover:bg-white/[0.1]">
-                      View <ArrowUpRight className="size-3.5" />
+                    <a href={viewHref(a.slug)} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-fg-muted hover:bg-white/[0.05] hover:text-fg" title="Their dashboard, exactly as they see it">
+                      View
+                    </a>
+                    <a href={`/admin/accounts/${a.slug}`} className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2.5 py-1 text-[12px] font-medium text-fg hover:bg-white/[0.1]">
+                      Manage <ArrowUpRight className="size-3.5" />
                     </a>
                   </div>
                 </td>

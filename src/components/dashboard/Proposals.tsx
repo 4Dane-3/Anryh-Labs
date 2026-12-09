@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, CheckCheck, Loader2, X } from "lucide-react";
 import type { MigzAction } from "@/lib/dashboard/queries";
-import { decideMigzAction } from "@/app/dashboard/actions";
+import { useControl } from "@/components/dashboard/control";
 import { Button, EmptyState, Panel, PanelHeader } from "@/components/dashboard/ui";
 
 // Migz's proposals in Ask me first mode: what each one would do, with Approve and Decline.
@@ -58,6 +58,7 @@ export function ProposalPreview({ payload }: { payload: unknown }) {
 }
 
 export function Proposal({ action }: { action: MigzAction }) {
+  const act = useControl();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [choice, setChoice] = useState<"approve" | "reject" | null>(null);
@@ -67,7 +68,7 @@ export function Proposal({ action }: { action: MigzAction }) {
     startTransition(async () => {
       setChoice(decision);
       setError(null);
-      const res = await decideMigzAction(action.id, decision);
+      const res = await act("decideMigzAction", action.id, decision);
       if (!res.ok) {
         setError(res.error);
         setChoice(null);
@@ -116,6 +117,7 @@ export function groupProposals(proposals: MigzAction[]) {
 
 /** One wave of new ads as a single proposal: approved or declined together, with any one ad left out. */
 export function WaveProposal({ day, actions }: { day: number; actions: MigzAction[] }) {
+  const act = useControl();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<string[]>([]);
@@ -125,7 +127,7 @@ export function WaveProposal({ day, actions }: { day: number; actions: MigzActio
       const failed: string[] = [];
       // One at a time: each approval re-checks against the account as the previous one left it
       for (const id of ids) {
-        const res = await decideMigzAction(id, decision);
+        const res = await act("decideMigzAction", id, decision);
         if (!res.ok) failed.push(`${actions.find((a) => a.id === id)?.title ?? "An ad"}: ${res.error}`);
       }
       setErrors(failed);
@@ -192,6 +194,7 @@ export function ProposalList({ proposals }: { proposals: MigzAction[] }) {
 
 /** The Brain's approvals panel (Ask me first mode): everything waiting, with Approve all. */
 export function ApprovalsPanel({ proposals }: { proposals: MigzAction[] }) {
+  const act = useControl();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<string[]>([]);
@@ -202,7 +205,7 @@ export function ApprovalsPanel({ proposals }: { proposals: MigzAction[] }) {
       const failed: string[] = [];
       // One at a time: each approval re-checks against the account as the previous one left it
       for (const p of proposals) {
-        const res = await decideMigzAction(p.id, "approve");
+        const res = await act("decideMigzAction", p.id, "approve");
         if (!res.ok) failed.push(`${p.title}: ${res.error}`);
       }
       setErrors(failed);

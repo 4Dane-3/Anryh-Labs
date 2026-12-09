@@ -24,6 +24,7 @@ import {
   Wallet,
   X,
   PhoneIncoming,
+  Megaphone,
 } from "lucide-react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,15 @@ export const OVERVIEW_SECTIONS: Place[] = [
 ];
 
 const GROUPS: Group[] = [
-  { id: "accounts", label: "Accounts", places: [{ href: "/admin", label: "Overview", icon: Gauge, hint: "Every agent, live" }, ...OVERVIEW_SECTIONS] },
+  {
+    id: "accounts",
+    label: "Accounts",
+    places: [
+      { href: "/admin/accounts", label: "Client accounts", icon: Megaphone, hint: "Run campaigns, creatives and approvals" },
+      { href: "/admin", label: "Overview", icon: Gauge, hint: "Every agent, live" },
+      ...OVERVIEW_SECTIONS,
+    ],
+  },
   {
     id: "sales",
     label: "Sales",
@@ -70,6 +79,7 @@ const GROUPS: Group[] = [
 // The pill: the group's main page, with the group's name as the label
 const PILL = [
   { href: "/admin", label: "Overview", icon: Gauge, match: (p: string) => p === "/admin" },
+  { href: "/admin/accounts", label: "Accounts", icon: Megaphone, match: (p: string) => p.startsWith("/admin/accounts") },
   { href: "/crm/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/crm/clients") || p.startsWith("/crm/settings") || p.startsWith("/admin/agencies") },
   { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, match: (p: string) => p.startsWith("/crm/calendar") },
   { href: "/admin/competitors", label: "Competitors", icon: Crosshair, match: (p: string) => p.startsWith("/admin/competitors") },

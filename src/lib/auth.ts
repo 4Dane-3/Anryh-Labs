@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { getAgentBySlug, type Agent } from "@/lib/booking/data";
+import { actingAgent } from "@/lib/accounts/acting";
 
 /** Local development only: skip login and act as this agent. Ignored in production builds. */
 export function devAgentSlug() {
@@ -15,7 +16,9 @@ export function devAgentSlug() {
  * The agent for the signed-in user. On first sign-in, a user whose verified email matches an
  * unclaimed agent row is linked to it, so creating the login in Supabase Auth is all the setup needed.
  */
-export const getCurrentAgent = cache(async (): Promise<Agent | null> => {
+export const getCurrentAgent = async (): Promise<Agent | null> => actingAgent() ?? signedInAgent();
+
+const signedInAgent = cache(async (): Promise<Agent | null> => {
   // Staff looking at an agent's dashboard (view only: the proxy blocks every change while it's set)
   const viewing = await getViewAs();
   if (viewing) return viewing;

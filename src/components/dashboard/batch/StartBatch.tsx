@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
-import { startBatch } from "@/app/dashboard/actions";
+import { useControl } from "@/components/dashboard/control";
 import { CampaignFlow, type CampaignStart } from "@/components/dashboard/start/CampaignFlow";
 import { Button } from "@/components/dashboard/ui";
 import type { OwnNumbers } from "@/lib/campaign-plan";
 
 /** "Start campaign": the start flow in a dialog; starting one opens the Brain to watch Migz set it up. */
 export function StartBatchButton({ balanceCents, disabledReason, start, own }: { balanceCents: number; disabledReason: string | null; start: CampaignStart; own: OwnNumbers | null }) {
+  const act = useControl();
   const router = useRouter();
   const [open, setOpen] = useState(false);
 
@@ -62,7 +63,7 @@ export function StartBatchButton({ balanceCents, disabledReason, start, own }: {
                   own={own}
                   confirmLabel="Start campaign"
                   onConfirm={async (choice) => {
-                    const res = await startBatch(choice);
+                    const res = await act("startBatch", choice);
                     if (res.ok) {
                       setOpen(false);
                       router.push("/dashboard/brain?started=1");
