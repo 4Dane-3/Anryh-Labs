@@ -5,6 +5,7 @@ import { isBackground, PULSE_KEEP, type BrainEvent, type BrainLive } from "@/lib
 import { PULSE_KICK } from "@/components/dashboard/brain/LivePanel";
 import { DEMO_SCRIPT } from "@/components/dashboard/brain/demo";
 import { isBusy, openEvents } from "@/components/dashboard/brain/state";
+import { useStaffAccount } from "@/components/dashboard/control";
 
 const MAX_EVENTS = 120;
 
@@ -20,6 +21,8 @@ function trim(events: BrainEvent[]) {
  * a generation or a Meta upload), every 15s when idle (and paused while the tab is hidden). Demo mode replays a labelled sample run instead and never touches the account's data.
  */
 export function useBrainLive(initial: BrainLive, demo: boolean, justStarted = false) {
+  // In the staff console, poll the account on screen (staff aren't signed in as it)
+  const staffAccount = useStaffAccount();
   const [live, setLive] = useState(initial);
   const state = useRef(initial);
   // Right after "Review now" the run row may not exist yet: poll fast for a couple of minutes
@@ -37,7 +40,7 @@ export function useBrainLive(initial: BrainLive, demo: boolean, justStarted = fa
         const open = openEvents(cur).map((e) => e.id);
         const after = open.length ? Math.min(...open) - 1 : cur.events.at(-1)?.id ?? 0;
         try {
-          const res = await fetch(`/api/dashboard/brain?after=${after}`, { cache: "no-store" });
+          const res = await fetch(`/api/dashboard/brain?after=${after}${staffAccount ? `&agent=${staffAccount}` : ""}`, { cache: "no-store" });
           if (res.ok) {
             const next = (await res.json()) as BrainLive;
             // The account changed under this page (staff stopped viewing as this agent in another tab, or
@@ -72,7 +75,7 @@ export function useBrainLive(initial: BrainLive, demo: boolean, justStarted = fa
       clearTimeout(timer);
       window.removeEventListener(PULSE_KICK, onKick);
     };
-  }, [demo, justStarted]);
+  }, [demo, justStarted, staffAccount]);
 
   const demoLive = useDemo(demo);
   return demo ? demoLive : live;
