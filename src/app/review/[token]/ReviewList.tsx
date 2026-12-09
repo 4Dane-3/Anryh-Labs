@@ -12,7 +12,7 @@ function Card({ token, video, run, busy }: { token: string; video: ReviewVideo; 
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       {video.url ? (
-        <video src={video.url} controls playsInline preload="metadata" className="aspect-[9/16] w-full bg-slate-900" />
+        <video src={video.url} crossOrigin="anonymous" controls playsInline preload="metadata" className="aspect-[9/16] w-full bg-slate-900" />
       ) : (
         <p className="p-6 text-sm text-slate-500">This video couldn&apos;t be loaded. Refresh the page to try again.</p>
       )}

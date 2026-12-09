@@ -202,7 +202,7 @@ function ShotCard({ shot }: { shot: StudioShot }) {
             <ul className="grid gap-3 sm:grid-cols-3">
               {shot.clips.map((c) => (
                 <li key={c.id} className="space-y-1.5">
-                  {c.url ? <video src={c.url} controls playsInline preload="metadata" className="aspect-[9/16] w-full rounded-lg bg-black object-cover" /> : <div className="aspect-[9/16] w-full rounded-lg bg-white/[0.04]" />}
+                  {c.url ? <video src={c.url} crossOrigin="anonymous" controls playsInline preload="metadata" className="aspect-[9/16] w-full rounded-lg bg-black object-cover" /> : <div className="aspect-[9/16] w-full rounded-lg bg-white/[0.04]" />}
                   <div className="flex items-center justify-between gap-2">
                     <Badge tone={CLIP_TONE[c.status]}>{CLIP_LABEL[c.status]}</Badge>
                     {c.status === "received" && (
