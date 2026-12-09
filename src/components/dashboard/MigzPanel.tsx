@@ -8,7 +8,7 @@ import { DateTime } from "luxon";
 import { ArrowRight, Loader2, RefreshCw } from "lucide-react";
 import type { MigzUpdate } from "@/lib/dashboard/status";
 import type { MigzAction } from "@/lib/dashboard/queries";
-import { runMigzNow } from "@/app/dashboard/actions";
+import { useControl } from "@/components/dashboard/control";
 import { ProposalList } from "@/components/dashboard/Proposals";
 import { MigzStatus } from "@/components/dashboard/Migz";
 import { Badge, Button, EmptyState } from "@/components/dashboard/ui";
@@ -50,6 +50,7 @@ export function MigzPanel({
   /** Anryh Labs staff can still start a review by hand; agents can't (it would make new creatives). */
   canReview?: boolean;
 }) {
+  const act = useControl();
   const router = useRouter();
   const [reviewing, startReview] = useTransition();
   const [refreshing, startRefresh] = useTransition();
@@ -59,7 +60,7 @@ export function MigzPanel({
   const review = () =>
     startReview(async () => {
       setNote(null);
-      const res = await runMigzNow();
+      const res = await act("runMigzNow");
       if (!res.ok) {
         setNote({ tone: "bad", text: res.error });
         return;

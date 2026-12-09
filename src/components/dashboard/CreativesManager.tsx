@@ -4,7 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Film, ImageIcon, Trash2, UploadCloud } from "lucide-react";
-import { confirmCreativeUpload, createCreativeUpload, deleteCreative } from "@/app/dashboard/actions";
+import { useControl } from "@/components/dashboard/control";
 import { uploadToSignedUrl } from "@/lib/dashboard/upload";
 import { fileSize, usd } from "@/lib/dashboard/format";
 import { Badge, Button, Panel, PanelHeader } from "@/components/dashboard/ui";
@@ -141,6 +141,7 @@ function CreativeCard({ creative, onDelete }: { creative: Creative; onDelete: ()
 }
 
 export function CreativesManager({ creatives, generating }: { creatives: Creative[]; generating: GeneratingJob[] }) {
+  const act = useControl();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -154,10 +155,10 @@ export function CreativesManager({ creatives, generating }: { creatives: Creativ
     const id = crypto.randomUUID();
     setUploads((u) => [...u, { id, name: file.name, progress: 0 }]);
     try {
-      const start = await createCreativeUpload({ name: file.name, type: file.type, size: file.size });
+      const start = await act("createCreativeUpload", { name: file.name, type: file.type, size: file.size });
       if (!start.ok) throw new Error(start.error);
       await uploadToSignedUrl(start.signedUrl, file, (f) => patch(id, { progress: f }));
-      const done = await confirmCreativeUpload({ path: start.path, name: file.name, type: file.type, size: file.size });
+      const done = await act("confirmCreativeUpload", { path: start.path, name: file.name, type: file.type, size: file.size });
       if (!done.ok) throw new Error(done.error);
       setUploads((u) => u.filter((x) => x.id !== id));
       startTransition(() => router.refresh());
@@ -173,7 +174,7 @@ export function CreativesManager({ creatives, generating }: { creatives: Creativ
 
   const remove = (id: string) =>
     startTransition(async () => {
-      await deleteCreative(id);
+      await act("deleteCreative", id);
       router.refresh();
     });
 
