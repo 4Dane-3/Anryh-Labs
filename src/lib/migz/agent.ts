@@ -25,13 +25,11 @@ import { MODELS } from "@/lib/migz/models";
 import { runOperator, type ExtraTool } from "@/lib/migz/operator";
 import { copyAdInto } from "@/lib/migz/executor";
 import { defaultCreateMessage, monthlyBudget, type Budget, type CreateMessage } from "@/lib/migz/router";
-import { EXPERIMENT_TOOLS, experimentContext } from "@/lib/migz/experiments";
 import { diagnoseCreativeTool, watchNewCreatives } from "@/lib/migz/vision";
 import { runRoutines } from "@/lib/migz/routines";
 import { audit } from "@/lib/migz/team/auditor";
 import { writeFeed } from "@/lib/migz/team/clerk";
 import { alertCriticalFindings, alertReviewFailed } from "@/lib/migz/slack";
-import { runScout } from "@/lib/migz/team/scout";
 import { READ_TOOLS } from "@/lib/migz/team/tools";
 import type { EvalContext } from "@/lib/migz/tools";
 
@@ -58,7 +56,6 @@ type Extension = {
   beforeReview?: (agent: Agent, team: { runId: string; budget: Budget; createMessage: CreateMessage }) => Promise<unknown>;
 };
 const extensions: Extension[] = [
-  { tools: EXPERIMENT_TOOLS, context: experimentContext },
   { tools: [diagnoseCreativeTool], beforeReview: watchNewCreatives },
 ];
 
@@ -1071,7 +1068,6 @@ async function review(agent: Agent, trigger: "schedule" | "manual", createMessag
     const team = { runId, budget, createMessage };
     const audited = await audit(agent, snapshot, team);
     await alertCriticalFindings(agent, audited.findings).catch(() => {});
-    await runScout({ agentId: agent.id, ...team });
     const routines = await runRoutines(agent, snapshot, team);
 
     // Phase extensions (experiments, vision, routines) add context and reasons to run

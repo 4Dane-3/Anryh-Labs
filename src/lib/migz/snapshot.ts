@@ -14,8 +14,6 @@ import { addRow, derive, emptyTotals, fatigue, present, type Totals } from "@/li
 import { cleanFocus, isTopic, TOPICS } from "@/lib/migz/topics";
 import { daysLeft, REVISE_AFTER_DAYS } from "@/lib/campaign";
 import { getActiveBatch } from "@/lib/dashboard/batches";
-import { latestIdeas } from "@/lib/migz/research";
-import { notebookForReview } from "@/lib/migz/notebook";
 import { adFunnel, funnelVerdict } from "@/lib/migz/funnel";
 import { fetchPageEvents } from "@/lib/dashboard/page-events";
 import { adsForBudget } from "@/lib/migz/playbook";
@@ -363,10 +361,6 @@ export async function buildSnapshot(agent: Agent) {
     for (const t of c.topic ? [c.topic] : focus) adsetsByTopic.set(t, [...(adsetsByTopic.get(t) ?? []), ...ids]);
   }
 
-  // The research shift's latest ideas (market → history → clerk), as inspiration for new creatives
-  const researchIdeas = await latestIdeas(agent.id);
-  const notebook = await notebookForReview(agent.id);
-
   const weekAgo = Date.now() - 7 * 86_400_000;
   const bookedLast7 = (bookings.data ?? []).filter((b) => new Date(b.created_at).getTime() >= weekAgo).length;
 
@@ -408,13 +402,6 @@ export async function buildSnapshot(agent: Agent) {
   const offer = leadOffer(agent);
 
   const forModel = {
-    migz_notebook: notebook,
-    market_research_ideas: researchIdeas.length
-      ? {
-          note: "Ideas from your research shift (each with the date it was found), checked against this account's history and Meta's ad rules. Use them as inspiration when a batch is set up and makes new creatives; never copy outside wording.",
-          ideas: researchIdeas,
-        }
-      : "none yet",
     agent: {
       name: agent.full_name,
       ...(isLocal(agent)

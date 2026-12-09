@@ -360,7 +360,7 @@ export function checkGeneration(ctx: GuardContext, kind: "image" | "video" = "im
   // A wave may make one video per ad set it fills
   const videoCap = setup ? MAX_VIDEOS_PER_SETUP_RUN : ctx.wave ? Math.max(MAX_VIDEOS_PER_RUN, ctx.wave.adsets.length) : MAX_VIDEOS_PER_RUN;
   if (cap === 0)
-    return `${ctx.noCreativesWhy ?? "New creatives are only made when a campaign is set up and in its two-weekly creative wave (or when no ads are live)."} This review studies the live ads and records what they teach with record_learning instead.`;
+    return `${ctx.noCreativesWhy ?? "New creatives are only made when a campaign is set up and in its two-weekly creative wave (or when no ads are live)."} This review studies the live ads instead.`;
   if (ctx.generationsThisRun >= cap)
     return `Already started ${cap} creative${cap === 1 ? "" : "s"} this review, the most allowed${cap < MAX_GENERATIONS_PER_RUN ? " while the generator's credits are being checked" : " per review"}${setup ? "; the next review makes the rest of the setup" : ""}.`;
   if (kind === "video" && (ctx.videosThisRun ?? 0) >= videoCap)

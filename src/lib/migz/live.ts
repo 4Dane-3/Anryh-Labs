@@ -4,8 +4,8 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { Agent } from "@/lib/booking/data";
 import { graphAll } from "@/lib/meta/graph";
 import { getActiveBatch, getBatchProgress } from "@/lib/dashboard/batches";
-import { begin, emit } from "@/lib/migz/events";
-import { callModel, defaultCreateMessage, jsonOf, monthlyBudget, planTier, type CreateMessage } from "@/lib/migz/router";
+import { begin } from "@/lib/migz/events";
+import { defaultCreateMessage, monthlyBudget, type CreateMessage } from "@/lib/migz/router";
 import { PULSE_KIND, type LiveStats } from "@/lib/migz/brain-types";
 
 // The Brain's live layer, between full reviews. Two real things, nothing simulated:
@@ -137,25 +137,9 @@ export function pulseDue(lastPulseAt: string | null, reviewRunning: boolean, now
   return !lastPulseAt || now - new Date(lastPulseAt).getTime() >= PULSE_EVERY_MIN * 60_000;
 }
 
-const WATCH_SYSTEM = `You are Migz AI, keeping an eye on an independent life insurance agent's Meta ads between full reviews. You get today's numbers so far, the numbers from your previous check, the campaign batch's pacing, and what this account has taught you. You can't change anything right now: changes only happen in full reviews.
-
-Write one short note for the agent (at most 40 words, plain words, no hype, no exclamation marks) saying what today's numbers show and how they compare with the previous check or with what you've learned. Use only the numbers you're given; if almost nothing has happened yet, say so plainly. Then pick a flag: "steady" (nothing to act on), "watch" (worth keeping an eye on), or "review" (raise it at the next full review).`;
-
-const WATCH_SCHEMA = {
-  type: "object",
-  properties: {
-    note: { type: "string" },
-    flag: { type: "string", enum: ["steady", "watch", "review"] },
-  },
-  required: ["note", "flag"],
-  additionalProperties: false,
-};
-
-type Recall = { learnings: string[]; experiments: string[]; lastReview: string | null; previous: { at: string; note: string; today: LiveStats["today"] | null } | null };
-
 /**
- * One check-in, if one is due: Meta (today's numbers) -> memory (what the account has taught Migz) ->
- * Sonnet (a short note). Each step is a real Brain event, so the graph lights only what is working.
+ * One check-in, if one is due: today's numbers from Meta, as a Brain event. No model runs here: Migz
+ * only thinks in full reviews and when staff start research.
  * Returns why it didn't run, or "pulsed".
  */
 export async function pulseIfDue(agent: Agent, createMessage: CreateMessage = defaultCreateMessage) {
@@ -164,7 +148,8 @@ export async function pulseIfDue(agent: Agent, createMessage: CreateMessage = de
   if (pulsing.has(agent.id)) return "not_due";
   pulsing.add(agent.id);
   try {
-    return await pulse(agent, createMessage);
+    void createMessage;
+    return await pulse(agent);
   } finally {
     pulsing.delete(agent.id);
   }
@@ -172,7 +157,7 @@ export async function pulseIfDue(agent: Agent, createMessage: CreateMessage = de
 
 const pulsing = new Set<string>();
 
-async function pulse(agent: Agent, createMessage: CreateMessage) {
+async function pulse(agent: Agent) {
   const [{ data: run }, { data: last }] = await Promise.all([
     supabaseAdmin.from("migz_runs").select("status, started_at").eq("agent_id", agent.id).order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabaseAdmin.from("migz_events").select("started_at").eq("agent_id", agent.id).eq("evidence->>kind", PULSE_KIND).order("id", { ascending: false }).limit(1).maybeSingle(),
@@ -200,79 +185,5 @@ async function pulse(agent: Agent, createMessage: CreateMessage) {
   });
   if (stats.error) return "failed";
 
-  // 2. Memory: what this account has taught Migz, and the previous check
-  const recalling = await begin({ ...base, step: "remembering", tier: "code", summary: "Recalling what this account has taught Migz" });
-  const [learnings, experiments, review, previous] = await Promise.all([
-    supabaseAdmin.from("learnings").select("insight").eq("agent_id", agent.id).eq("active", true).order("created_at", { ascending: false }).limit(6),
-    supabaseAdmin.from("experiments").select("hypothesis").eq("agent_id", agent.id).eq("status", "running").limit(4),
-    supabaseAdmin.from("migz_runs").select("summary").eq("agent_id", agent.id).eq("status", "succeeded").order("started_at", { ascending: false }).limit(1).maybeSingle(),
-    supabaseAdmin.from("migz_events").select("started_at, summary, evidence").eq("agent_id", agent.id).eq("step", "watching").eq("evidence->>kind", PULSE_KIND).order("id", { ascending: false }).limit(1).maybeSingle(),
-  ]);
-  const recall: Recall = {
-    learnings: (learnings.data ?? []).map((l) => l.insight),
-    experiments: (experiments.data ?? []).map((e) => e.hypothesis),
-    lastReview: review.data?.summary ?? null,
-    previous: previous.data
-      ? { at: previous.data.started_at, note: previous.data.summary, today: ((previous.data.evidence as { today?: LiveStats["today"] }).today ?? null) }
-      : null,
-  };
-  const recalled = [
-    `${recall.learnings.length} learning${recall.learnings.length === 1 ? "" : "s"}`,
-    `${recall.experiments.length} running experiment${recall.experiments.length === 1 ? "" : "s"}`,
-    recall.lastReview ? "the last review" : null,
-    recall.previous ? "the previous check" : null,
-  ].filter(Boolean);
-  await recalling({ summary: `Recalled ${recalled.join(", ")}`, evidence: { kind: PULSE_KIND } });
-
-  // 3. Sonnet: a short note (skipped near today's share of the model budget; the numbers above still update)
-  const budget = await monthlyBudget(agent.id, agent.migz_model_budget_cents ?? 3000, agent.timezone);
-  const plan = planTier("watch", budget);
-  if (!plan) {
-    await emit({ ...base, step: "watching", tier: "code", summary: "Sonnet is resting to keep today within its share of the month's AI budget; Migz keeps reading the numbers", evidence: { kind: PULSE_KIND, today: t } });
-    return "pulsed";
-  }
-  const thinking = await begin({ ...base, step: "watching", tier: plan.tier, summary: "Comparing today with earlier checks" });
-  try {
-    const res = await callModel({
-      task: "watch",
-      tier: plan.tier,
-      degraded: plan.degraded,
-      agentId: agent.id,
-      runId: null,
-      createMessage,
-      params: {
-        max_tokens: 400,
-        output_config: { effort: "low", format: { type: "json_schema", schema: WATCH_SCHEMA } },
-        system: [{ type: "text", text: WATCH_SYSTEM, cache_control: { type: "ephemeral" } }],
-        messages: [
-          {
-            role: "user",
-            content: JSON.stringify({
-              now_local: DateTime.now().setZone(agent.timezone).toFormat("cccc h:mm a"),
-              today: { ...t, spend: `$${(t.spendCents / 100).toFixed(2)}`, daily_budget: `$${(t.budgetCents / 100).toFixed(2)}` },
-              spend_by_hour: stats.hours.map((h) => ({ hour: h.hour, spend: `$${(h.spendCents / 100).toFixed(2)}`, impressions: h.impressions })),
-              ads_today: stats.ads.map((a) => ({ ad: a.name, spend: `$${(a.spendCents / 100).toFixed(2)}`, impressions: a.impressions, link_clicks: a.linkClicks })),
-              batch: stats.batch && { day: stats.batch.day, of_days: stats.batch.days, spent: `$${(stats.batch.spentCents / 100).toFixed(2)}`, budget: `$${(stats.batch.budgetCents / 100).toFixed(2)}` },
-              previous_check: recall.previous,
-              learnings: recall.learnings,
-              running_experiments: recall.experiments,
-              last_review: recall.lastReview,
-            }),
-          },
-        ],
-      },
-    });
-    const out = jsonOf<{ note: string; flag: "steady" | "watch" | "review" }>(res.message);
-    await thinking({
-      summary: out?.note?.trim() || "Checked today's numbers; nothing to add",
-      evidence: { kind: PULSE_KIND, flag: out?.flag ?? "steady", today: t },
-      inputTokens: res.usage.input,
-      outputTokens: res.usage.output,
-      model: res.model,
-    });
-  } catch (e) {
-    await thinking({ summary: `Couldn't finish this check: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`, evidence: { kind: PULSE_KIND, today: t } });
-    return "failed";
-  }
   return "pulsed";
 }
