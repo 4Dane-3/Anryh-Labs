@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { createContext, useContext, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Film, ImageIcon, Sparkles } from "lucide-react";
 import { setAdSetBudget, setObjectStatus } from "@/app/admin/accounts/actions";
@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 
 const usd = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: cents < 10_000 ? 2 : 0 })}`;
 const on = (status: string) => status === "ACTIVE";
+// The client portal shows the same tree with every control swapped for plain text
+const ReadOnly = createContext(false);
 
 function Stats({ r, booking, className }: { r: Results; booking: string; className?: string }) {
   const cpl = r.booked ? usd(Math.round(r.spendCents / r.booked)) : "–";
@@ -32,7 +34,12 @@ function Stats({ r, booking, className }: { r: Results; booking: string; classNa
 }
 
 /** One toggle for any level; the change goes to Meta right away. */
-function Toggle({ agentId, level, metaId, status, name, disabled }: { agentId: string; level: "campaign" | "adset" | "ad"; metaId: string; status: string; name: string; disabled?: boolean }) {
+function Toggle(props: { agentId: string; level: "campaign" | "adset" | "ad"; metaId: string; status: string; name: string; disabled?: boolean }) {
+  if (useContext(ReadOnly)) return props.level === "campaign" ? null : <Badge tone={on(props.status) ? "good" : "neutral"}>{on(props.status) ? "On" : "Paused"}</Badge>;
+  return <LiveToggle {...props} />;
+}
+
+function LiveToggle({ agentId, level, metaId, status, name, disabled }: { agentId: string; level: "campaign" | "adset" | "ad"; metaId: string; status: string; name: string; disabled?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +63,12 @@ function Toggle({ agentId, level, metaId, status, name, disabled }: { agentId: s
   );
 }
 
-function Budget({ agentId, set }: { agentId: string; set: TreeAdSet }) {
+function Budget(props: { agentId: string; set: TreeAdSet }) {
+  if (useContext(ReadOnly)) return <span className="font-mono text-[13px] text-fg-muted">{usd(props.set.dailyBudgetCents)}/day</span>;
+  return <LiveBudget {...props} />;
+}
+
+function LiveBudget({ agentId, set }: { agentId: string; set: TreeAdSet }) {
   const router = useRouter();
   const [value, setValue] = useState(String(set.dailyBudgetCents / 100));
   const [pending, start] = useTransition();
@@ -166,21 +178,24 @@ function AdSetRow({ agentId, set, booking, retired }: { agentId: string; set: Tr
 }
 
 /** Every campaign Migz built for this account, newest first, with its ad sets and ads. */
-export function CampaignTree({ agentId, campaigns, booking, days }: { agentId: string; campaigns: TreeCampaign[]; booking: string; days: number }) {
+export function CampaignTree({ agentId, campaigns, booking, days, readOnly = false }: { agentId: string; campaigns: TreeCampaign[]; booking: string; days: number; readOnly?: boolean }) {
   const [showRetired, setShowRetired] = useState(false);
   const current = campaigns.filter((c) => !c.retiredAt);
   const retired = campaigns.filter((c) => c.retiredAt);
   if (!campaigns.length)
     return (
       <Panel>
-        <EmptyState title="No campaigns yet">Start one from Overview. Migz builds the campaign, its ad sets and the first ads in Meta.</EmptyState>
+        <EmptyState title="No campaigns yet">{readOnly ? "Your ads show here as soon as our team launches your campaign." : "Start one from Overview. Migz builds the campaign, its ad sets and the first ads in Meta."}</EmptyState>
       </Panel>
     );
   const list = showRetired ? [...current, ...retired] : current;
   return (
+    <ReadOnly.Provider value={readOnly}>
     <div className="space-y-3">
       <p className="text-[13px] text-fg-muted">
-        Results over the last {days} days. Switches and budgets change Meta right away, and each change is logged in the account&apos;s activity.
+        {readOnly
+          ? `Every ad we're running for you, with its copy and results over the last ${days} days. Our team manages budgets and changes.`
+          : `Results over the last ${days} days. Switches and budgets change Meta right away, and each change is logged in the account's activity.`}
       </p>
       {list.map((c) => (
         <Panel key={c.id} className={cn(c.retiredAt && "opacity-75")}>
@@ -210,5 +225,6 @@ export function CampaignTree({ agentId, campaigns, booking, days }: { agentId: s
         </button>
       )}
     </div>
+    </ReadOnly.Provider>
   );
 }

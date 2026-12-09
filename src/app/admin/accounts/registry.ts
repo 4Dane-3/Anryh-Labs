@@ -2,6 +2,7 @@
 // client (each entry is a server action reference) and on the server (src/app/admin/accounts/actions.ts),
 // so a console button calls exactly the action the dashboard calls, run as that client.
 import {
+  chooseMigzMode,
   confirmCreativeUpload,
   createCreativeUpload,
   decideMigzAction,
@@ -12,11 +13,13 @@ import {
   saveBatchPlan,
   setAdsPaused,
   setBatchRenew,
+  setCreativeMode,
   setMigzMode,
   startBatch,
 } from "@/app/dashboard/actions";
 
 export const CONTROL_ACTIONS = {
+  chooseMigzMode,
   confirmCreativeUpload,
   createCreativeUpload,
   decideMigzAction,
@@ -27,6 +30,7 @@ export const CONTROL_ACTIONS = {
   saveBatchPlan,
   setAdsPaused,
   setBatchRenew,
+  setCreativeMode,
   setMigzMode,
   startBatch,
 };

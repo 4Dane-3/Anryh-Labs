@@ -4,7 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { Agent } from "@/lib/booking/data";
 import { cleanFocus } from "@/lib/migz/topics";
 import { getBalanceCents } from "@/lib/dashboard/queries";
-import { billsMetaDirect, depositFor, feePlanOf, MIGZ_MONTHLY_CENTS, MIN_AD_BALANCE_CENTS, MIN_DEPOSIT_CENTS, SETUP_FEE_CENTS } from "@/lib/campaign";
+import { billsMetaDirect, depositFor, feePlanOf, MIN_AD_BALANCE_CENTS, MIN_DEPOSIT_CENTS } from "@/lib/campaign";
 import { campaignMoney, roundUpToFundsStep } from "@/lib/campaign-plan";
 import { DEFAULT_INTENT, DEFAULT_VIDEO_TIER, isIntentLevel, isVideoTier } from "@/lib/ad-options";
 import { getOpenBatch, getRecentBatches, type Batch } from "@/lib/dashboard/batches";
@@ -15,7 +15,7 @@ import { refreshAdDomain } from "@/lib/booking/ad-domain-server";
 // account first, the setup fee, then the rest. Until the first campaign starts, the rest of the dashboard
 // stays locked (requireSetUpAgent).
 
-export type StepKey = "vertical" | "business" | "meta" | "setup_fee" | "profile" | "address" | "page" | "crm" | "slack" | "funds" | "card" | "plan" | "rules" | "details" | "avatar" | "media" | "google" | "creatives" | "mode";
+export type StepKey = "vertical" | "business" | "meta" | "profile" | "address" | "page" | "crm" | "slack" | "funds" | "card" | "plan" | "rules" | "details" | "avatar" | "media" | "google" | "creatives" | "mode";
 
 export type Step = {
   key: StepKey;
@@ -109,12 +109,6 @@ export async function getSetupState(agent: Agent): Promise<SetupState> {
         : `Add at least $${(MIN_DEPOSIT_CENTS / 100).toLocaleString("en-US")} (two weeks at $50/day). Plan your campaign first to see what it needs.`
       : null;
   // Agents who finished setup before the setup fee existed count as paid
-  // Roofers and clinics pay the setup fee with their first month of Migz AI; the same step tracks it
-  const setupFeeMissing = agent.setup_fee_paid_at || agent.onboarding_completed_at
-    ? null
-    : roof
-      ? `Pay the one-time $${(SETUP_FEE_CENTS / 100).toLocaleString("en-US")} setup fee and start Migz AI at $${(MIGZ_MONTHLY_CENTS / 100).toLocaleString("en-US")} a month.`
-      : `Pay the one-time $${(SETUP_FEE_CENTS / 100).toLocaleString("en-US")} setup fee.`;
   const planMissing = !cleanFocus(agent.ad_focus).length || !batch ? "Answer a few quick questions and pick a daily budget." : roof && !agent.service_area ? (clinic ? "Add the area your clinic serves." : "Add where your crews work (your service area).") : null;
   const mode = agent.creative_mode ?? null;
   const creativesMissing = !mode
@@ -164,7 +158,6 @@ export async function getSetupState(agent: Agent): Promise<SetupState> {
   const steps: Step[] = [
     step("business", businessMissing),
     step("meta", metaMissing),
-    step("setup_fee", setupFeeMissing),
     step("profile", profileMissing),
     ...(roof
       ? [
@@ -195,6 +188,9 @@ export async function getSetupState(agent: Agent): Promise<SetupState> {
     completed: !!agent.onboarding_completed_at,
   };
 }
+
+/** Steps our team does from the staff console, never the client: the campaign plan, who makes the creatives, and how Migz runs. */
+export const STAFF_STEPS: StepKey[] = ["plan", "creatives", "mode"];
 
 /** Messages for every required step that isn't done yet. Empty = ready to start. */
 export async function setupBlockers(agent: Agent) {

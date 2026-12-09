@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Repeat } from "lucide-react";
-import { setBatchRenew } from "@/app/dashboard/actions";
+import { useControl, useStaffAccount } from "@/components/dashboard/control";
 import { cn } from "@/lib/utils";
 
 /**
@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
  * balance wouldn't cover it, what's missing.
  */
 export function KeepGoing({ on, note, warn }: { on: boolean; note: string; warn?: boolean }) {
+  const act = useControl();
+  const staff = !!useStaffAccount(); // clients see it, our team switches it
   const router = useRouter();
   const [value, setValue] = useState(on);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +24,7 @@ export function KeepGoing({ on, note, warn }: { on: boolean; note: string; warn?
       setError(null);
       const next = !value;
       setValue(next);
-      const res = await setBatchRenew(next);
+      const res = await act("setBatchRenew", next);
       if (!res.ok) {
         setValue(!next);
         return setError(res.error);
@@ -41,7 +43,7 @@ export function KeepGoing({ on, note, warn }: { on: boolean; note: string; warn?
           role="switch"
           aria-checked={value}
           aria-label="Rolling: start the next week's cycle when this one ends"
-          disabled={pending}
+          disabled={pending || !staff}
           onClick={toggle}
           className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-60", value ? "bg-brand" : "bg-white/[0.12]")}
         >

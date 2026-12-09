@@ -4,7 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Film, ImageIcon, Trash2, UploadCloud } from "lucide-react";
-import { useControl } from "@/components/dashboard/control";
+import { useControl, useStaffAccount } from "@/components/dashboard/control";
 import { uploadToSignedUrl } from "@/lib/dashboard/upload";
 import { fileSize, usd } from "@/lib/dashboard/format";
 import { Badge, Button, Panel, PanelHeader } from "@/components/dashboard/ui";
@@ -58,7 +58,7 @@ const TIPS = [
   "No guarantees of approval, rates or savings",
 ];
 
-function CreativeCard({ creative, onDelete }: { creative: Creative; onDelete: () => void }) {
+function CreativeCard({ creative, onDelete }: { creative: Creative; onDelete: (() => void) | null }) {
   const [confirming, setConfirming] = useState(false);
   const status = STATUS[creative.status] ?? STATUS.submitted;
 
@@ -117,7 +117,7 @@ function CreativeCard({ creative, onDelete }: { creative: Creative; onDelete: ()
           )}
           {creative.review_note && <p className="mt-1 text-[12px] text-fg-muted">{creative.review_note}</p>}
         </div>
-        {confirming ? (
+        {!onDelete ? null : confirming ? (
           <div className="flex shrink-0 gap-1">
             <button onClick={() => setConfirming(false)} className="rounded px-1.5 text-[12px] text-fg-muted hover:text-fg">
               Keep
@@ -142,6 +142,7 @@ function CreativeCard({ creative, onDelete }: { creative: Creative; onDelete: ()
 
 export function CreativesManager({ creatives, generating }: { creatives: Creative[]; generating: GeneratingJob[] }) {
   const act = useControl();
+  const staff = !!useStaffAccount(); // only our team removes creatives
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -291,7 +292,7 @@ export function CreativesManager({ creatives, generating }: { creatives: Creativ
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
             <AnimatePresence initial={false}>
               {creatives.map((c) => (
-                <CreativeCard key={c.id} creative={c} onDelete={() => remove(c.id)} />
+                <CreativeCard key={c.id} creative={c} onDelete={staff ? () => remove(c.id) : null} />
               ))}
             </AnimatePresence>
           </ul>

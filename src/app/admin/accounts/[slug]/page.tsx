@@ -17,6 +17,8 @@ import { LiveBrainCard } from "@/components/dashboard/brain/BrainCard";
 import { BatchCard } from "@/components/dashboard/batch/BatchCard";
 import { StartBatchButton } from "@/components/dashboard/batch/StartBatch";
 import { AccountControls } from "@/components/admin/accounts/AccountControls";
+import { LaunchSetup } from "@/components/admin/accounts/LaunchSetup";
+import { getSetupState, STAFF_STEPS } from "@/lib/dashboard/setup";
 
 export default async function AccountOverview({ params }: { params: Promise<{ slug: string }> }) {
   const agent = await accountForStaff((await params).slug);
@@ -32,6 +34,7 @@ export default async function AccountOverview({ params }: { params: Promise<{ sl
     getMigzUpdate(agent),
     getCampaignStart(agent),
   ]);
+  const setup = agent.onboarding_completed_at ? null : await getSetupState(agent);
   const activeBatch = openBatch?.status === "active" ? openBatch : null;
   const batchProgress = activeBatch ? await getBatchProgress(agent, activeBatch) : null;
   const connected = migzReadyFor(agent);
@@ -56,6 +59,19 @@ export default async function AccountOverview({ params }: { params: Promise<{ sl
           { label: `Cost per ${w.booking}`, value: booked ? usd(Math.round(spend / booked)) : null, hint: booked ? `Spend ÷ ${w.bookings}` : `Needs a ${w.booking}` },
         ]}
       />
+
+      {setup && (
+        <LaunchSetup
+          steps={setup.steps.map((s) => ({ key: s.key, done: s.done, missing: s.missing, required: s.required, staff: STAFF_STEPS.includes(s.key) }))}
+          connected={connected}
+          plan={{ topics: agent.ad_focus ?? [], batch: setup.batch, start: start.initial, own: start.own, fundsNeeded: setup.fundsNeeded }}
+          balanceCents={setup.balanceCents}
+          creativeMode={agent.creative_mode ?? null}
+          creativeCount={setup.creativeCount}
+          migzMode={agent.migz_mode_chosen_at ? (agent.migz_mode === "auto" ? "auto" : "approve") : null}
+          slug={agent.slug}
+        />
+      )}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-3">

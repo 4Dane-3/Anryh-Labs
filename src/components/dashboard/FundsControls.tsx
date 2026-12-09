@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { setAdsPaused, startDeposit } from "@/app/dashboard/actions";
+import { startDeposit } from "@/app/dashboard/actions";
+import { useControl, useStaffAccount } from "@/components/dashboard/control";
 import { usd } from "@/lib/dashboard/format";
 import { adSpendCents, feeLabel, FEE_RATE, LOW_FEE_AFTER_CENTS, LOW_FEE_RATE, minDepositFor, type FeePlan } from "@/lib/campaign";
 import { CYCLE_DAYS, FUNDS_STEP_CENTS, roundUpToFundsStep, START_FUNDED_DAYS } from "@/lib/campaign-plan";
@@ -200,6 +201,8 @@ function WhyFee({ rate }: { rate: number }) {
 
 /** Daily spend comes from the agent's campaign batch (Migz plans it); the agent can still pause everything. */
 export function BudgetControls({ dailyBudgetCents, paused, batchLabel }: { dailyBudgetCents: number; paused: boolean; batchLabel: string | null }) {
+  const act = useControl();
+  const staff = !!useStaffAccount();
   const router = useRouter();
   const [isPaused, setIsPaused] = useState(paused);
   const [error, setError] = useState<string | null>(null);
@@ -208,7 +211,7 @@ export function BudgetControls({ dailyBudgetCents, paused, batchLabel }: { daily
   const togglePause = (v: boolean) =>
     startTransition(async () => {
       setIsPaused(v);
-      const res = await setAdsPaused(v);
+      const res = await act("setAdsPaused", v);
       if (!res.ok) {
         setIsPaused(!v);
         setError(res.error);
@@ -223,10 +226,11 @@ export function BudgetControls({ dailyBudgetCents, paused, batchLabel }: { daily
         <p className="mt-2 text-[13px] text-fg-muted">
           {batchLabel
             ? `Set by your ${batchLabel}. Migz may spend a little more on strong days and less on slow ones, but it stays within the batch.`
-            : "Your daily spend is set when you start a campaign batch from the Overview."}
+            : "Your daily spend is set when our team starts your campaign."}
         </p>
       </div>
 
+      {staff ? (
       <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
         <div>
           <p className="text-sm font-medium">Pause ads</p>
@@ -234,6 +238,9 @@ export function BudgetControls({ dailyBudgetCents, paused, batchLabel }: { daily
         </div>
         <Switch label="Pause ads" checked={isPaused} onChange={togglePause} disabled={pending} />
       </div>
+      ) : (
+        <p className="border-t border-line pt-4 text-[13px] text-fg-muted">{isPaused ? "Your ads are paused." : "Your ads are running."} Want to pause or change your budget? Message our team.</p>
+      )}
       {error && <p className="text-[13px] text-bad">{error}</p>}
     </div>
   );

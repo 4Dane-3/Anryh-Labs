@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { isAnryhAdmin, requireAgent } from "@/lib/auth";
+import { staffActing } from "@/lib/accounts/acting";
 import { usPhone } from "@/lib/booking/call";
 import { cleanCarriers } from "@/lib/carriers";
 import { integrations, migzReadyFor } from "@/lib/integrations";
@@ -60,6 +61,10 @@ import { cleanRules } from "@/lib/roofing/job-rules";
 import { recheck, type ActionPayload } from "@/lib/migz/tools";
 import { STEP_TITLES, type IntakeQuestion, type QuestionKind } from "@/lib/booking/questions";
 import { DEFAULT_INTENT, DEFAULT_VIDEO_TIER, isIntentLevel, isVideoTier, VIDEO_TIERS, type IntentLevel, type VideoTier } from "@/lib/ad-options";
+
+// Our team runs every account from the staff console (/admin/accounts), which calls these as the client.
+// Called any other way (the client's own portal, or by hand), they refuse.
+const STAFF_ONLY = "Our team handles this for you. Message us if you'd like a change.";
 
 // Every action re-resolves the signed-in agent and scopes writes to agent.id,
 // so a client can never touch another agent's rows by passing someone else's ids.
@@ -162,6 +167,7 @@ export async function saveWorkingHours(input: HoursInput): Promise<Result> {
 
 export async function setAdsPaused(paused: boolean): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   const { error } = await supabaseAdmin
     .from("agents")
     .update({ ads_paused: paused })
@@ -406,6 +412,7 @@ export async function setBookingChoice(input: { choice: "ours" | "own"; url: str
 /** Start here's last step: whether Migz runs the ads on its own or asks first. Changeable later in Settings. */
 export async function chooseMigzMode(mode: "auto" | "approve"): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   if (mode !== "auto" && mode !== "approve") return fail("Pick one.");
   const { error } = await supabaseAdmin.from("agents").update({ migz_mode: mode, migz_mode_chosen_at: new Date().toISOString() }).eq("id", agent.id);
   if (error) return fail(missingColumn(error.code) ? "This step isn't switched on yet. Please try again shortly." : "Couldn't save that.");
@@ -480,6 +487,7 @@ export async function confirmCreativeUpload(file: { path: string; name: string; 
 
 export async function deleteCreative(id: string): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   const { data } = await supabaseAdmin
     .from("creatives")
     .delete()
@@ -728,6 +736,7 @@ const PROPOSAL_TTL_MS = 48 * 3_600_000;
 
 export async function decideMigzAction(actionId: string, decision: "approve" | "reject"): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   const { data: action } = await supabaseAdmin
     .from("ad_actions")
     .select("id, status, payload, created_at, title")
@@ -803,6 +812,7 @@ export async function decideMigzAction(actionId: string, decision: "approve" | "
 
 export async function setMigzMode(mode: "off" | "approve" | "auto"): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   if (!["off", "approve", "auto"].includes(mode)) return fail("Unknown mode.");
   const { error } = await supabaseAdmin.from("agents").update({ migz_mode: mode }).eq("id", agent.id);
   if (error) return fail("Couldn't change how Migz works.");
@@ -1028,6 +1038,7 @@ const MANUAL_REVIEW_COOLDOWN_MS = 10 * 60_000;
 
 export async function runMigzNow(): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   // Staff only: a review can launch new creatives, so agents get "Get an update" instead
   if (!(await isAnryhAdmin())) return fail("Migz checks your ads on its own several times a day. Use Get an update to see what it's doing.");
   if (agent.migz_mode === "off") return fail("Migz is turned off. Turn it on in Settings first.");
@@ -1209,6 +1220,7 @@ export async function previewCampaign(input: CampaignChoice): Promise<CampaignPr
 /** "Start campaign" on the overview: the agent's answers and daily budget, Migz's plan, live right away. */
 export async function startBatch(input: CampaignChoice): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   if (!agent.onboarding_completed_at) return fail("Finish setting up first: Client Setup walks you through it.");
   if (!migzReadyFor(agent)) return fail("Your ad account isn't linked yet. Anryh Labs links it for you.");
   await closeEndedBatch(agent).catch((e) => console.error("closing the ended batch failed", e));
@@ -1243,6 +1255,7 @@ export async function startBatch(input: CampaignChoice): Promise<Result> {
  */
 export async function setBatchRenew(on: boolean): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   const open = await getOpenBatch(agent.id);
   if (open) {
     const { error } = await supabaseAdmin.from("campaign_batches").update({ renew: on, renew_blocked: null }).eq("id", open.id);
@@ -1261,6 +1274,7 @@ export async function setBatchRenew(on: boolean): Promise<Result> {
 /** Setup: the answers and the first campaign. It starts with "Start my campaign". */
 export async function saveBatchPlan(input: CampaignChoice): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   const open = await getOpenBatch(agent.id);
   if (open?.status === "active") return fail("A campaign is already running. Start the next one from the Overview when it ends.");
   const r = await resolveCampaign(agent, input);
@@ -1422,6 +1436,7 @@ export async function setFollowUpEmails(on: boolean): Promise<Result> {
 
 export async function setCreativeMode(mode: "upload" | "ai" | "both"): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   if (!["upload", "ai", "both"].includes(mode)) return fail("Choose how you want your creatives made.");
   const { error } = await supabaseAdmin.from("agents").update({ creative_mode: mode }).eq("id", agent.id);
   if (error) return fail("Couldn't save that choice.");
@@ -1432,6 +1447,7 @@ export async function setCreativeMode(mode: "upload" | "ai" | "both"): Promise<R
 /** Finishes setup: starts the planned batch, and Migz's first review runs in the background. */
 export async function launchCampaign(): Promise<Result> {
   const agent = await requireAgent();
+  if (!staffActing()) return fail(STAFF_ONLY);
   if (!migzReadyFor(agent)) return fail("Your ad account isn't linked yet. Anryh Labs links it for you; you'll be able to start as soon as it's done.");
   const blockers = await setupBlockers(agent);
   if (blockers.length) return fail(blockers[0]);

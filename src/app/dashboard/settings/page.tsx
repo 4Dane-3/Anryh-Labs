@@ -1,6 +1,6 @@
 import { requireSetUpAgent } from "@/lib/auth";
 import { PageHeader } from "@/components/dashboard/ui";
-import { AutomatedEmailsLink, CallButtonForm, GhostBookingsForm, MigzModeForm, NotificationSettings, VoiceAgentForm } from "@/components/dashboard/SettingsForms";
+import { AutomatedEmailsLink, CallButtonForm, GhostBookingsForm, NotificationSettings, VoiceAgentForm } from "@/components/dashboard/SettingsForms";
 import { checkinConfigured, inboundConfiguredFor, voiceConfiguredFor } from "@/lib/voice/elevenlabs";
 import { InboundCallsForm } from "@/components/dashboard/InboundCalls";
 import { cleanInboundPrefs, isInboundMode } from "@/lib/voice/inbound-rules";
@@ -20,7 +20,6 @@ export default async function SettingsPage() {
     <>
       <PageHeader title="Settings" description="Your booking page options, notifications and your timezone. You sign in with an emailed link, so there is no password to manage." />
       <div className="max-w-2xl space-y-3">
-        <MigzModeForm mode={agent.migz_mode} />
         {isLocal(agent) ? (
           <RoofingForm
             initial={{
