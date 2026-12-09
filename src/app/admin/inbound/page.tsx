@@ -6,6 +6,13 @@ import { InboundNumbers, type InboundRow } from "@/components/admin/InboundNumbe
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Inbound calls · Admin" };
 
+/** Inbound calls from the last `days` days. Outside the component: reading the clock isn't part of rendering. */
+async function callsSince(days: number) {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const { data } = await supabaseAdmin.from("inbound_calls").select("agent_id, outcome, duration_secs").gte("created_at", since);
+  return data;
+}
+
 // Roofers who opted in to inbound Emma, the number each one is answered on, and their last 30 days of calls.
 export default async function InboundPage() {
   const { data, error } = await supabaseAdmin
@@ -13,8 +20,7 @@ export default async function InboundPage() {
     .select("id, full_name, inbound_mode, inbound_number, inbound_transfer_number")
     .eq("inbound_calls", true)
     .order("full_name");
-  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const { data: calls } = error ? { data: [] } : await supabaseAdmin.from("inbound_calls").select("agent_id, outcome, duration_secs").gte("created_at", since);
+  const calls = error ? [] : await callsSince(30);
   const stats = new Map<string, { calls: number; booked: number; minutes: number }>();
   for (const c of (calls ?? []) as { agent_id: string; outcome: string | null; duration_secs: number | null }[]) {
     const s = stats.get(c.agent_id) ?? { calls: 0, booked: 0, minutes: 0 };

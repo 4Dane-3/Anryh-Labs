@@ -233,7 +233,7 @@ assert.ok(frames!.every((x) => x.jpeg[0] === 0xff && x.jpeg[1] === 0xd8));
 ok("real ffmpeg pulls JPEG frames at 0/1/2/3s then every 3s from a 10s clip");
 
 // campaign plan + funds
-const { planTopic, campaignLabels, pickCarryOver, perCampaignCents, adSpendCents, depositFor, MIN_DEPOSIT_CENTS, MIN_AD_BALANCE_CENTS, MIN_DAILY_CENTS, TEST_DAYS } = await import("@/lib/campaign");
+const { planTopic, campaignLabels, pickCarryOver, perCampaignCents, adSpendCents, depositFor, MIN_DEPOSIT_CENTS, MIN_AD_BALANCE_CENTS, MIN_DAILY_CENTS } = await import("@/lib/campaign");
 const three = ["final_expense", "mortgage_protection", "income_protection"] as const;
 assert.equal(planTopic(["final_expense"]), "final_expense", "one focus: the campaign serves it");
 assert.equal(planTopic([...three]), null, "several: one campaign with ads on each");
