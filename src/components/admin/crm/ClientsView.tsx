@@ -37,7 +37,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [modal, setModal] = useState<null | "add" | "import" | "column" | "followup" | "copy" | "info">(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const params = useSearchParams();
   // The last delete, with its Undo button. A delete from a client's page lands here with ?undo=
   const [undo, setUndo] = useState<{ trashId: string; n: number } | null>(() => {
@@ -102,13 +102,13 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="relative w-full max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-faint" />
-            <input aria-label="Search clients" className={cn(inputClass, "pl-9")} placeholder="Search name, email, phone, company, industry" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-fg-faint" />
+            <input aria-label="Search clients" className={cn(inputClass, "h-8 py-0 pl-9 text-[13px]")} placeholder="Search name, email, phone, company" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           {industries.length > 0 && (
             <select
               aria-label="Filter by industry"
-              className={cn(inputClass, "w-auto py-2 [&>option]:bg-[#26282a]", industry === "all" && "text-fg-faint")}
+              className={cn(inputClass, "h-8 w-auto py-0 text-[13px] [&>option]:bg-[#26282a]", industry === "all" && "text-fg-faint")}
               value={industry}
               onChange={(e) => setIndustry(e.target.value)}
             >
@@ -124,7 +124,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
           {selectCols.length > 0 && (
             <select
               aria-label="Filter by column"
-              className={cn(inputClass, "w-auto py-2 [&>option]:bg-[#26282a] [&>optgroup]:bg-[#26282a]", !filterCol && "text-fg-faint")}
+              className={cn(inputClass, "h-8 w-auto py-0 text-[13px] [&>option]:bg-[#26282a] [&>optgroup]:bg-[#26282a]", !filterCol && "text-fg-faint")}
               value={filterCol ? `${filterCol.id}::${filterCol.value}` : ""}
               onChange={(e) => {
                 const [id, value] = e.target.value.split("::");
@@ -145,21 +145,19 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
             </select>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setModal("info")}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="sm" variant="ghost" onClick={() => setModal("info")} title="Edit the info email">
             <Send /> Info email
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setModal("copy")}>
-            <Mail /> Follow-up email
+          <Button size="sm" variant="ghost" onClick={() => setModal("copy")} title="Edit the follow-up emails">
+            <Mail /> Follow-ups
           </Button>
-          <Button size="sm" variant="ghost" onClick={exportCsv} disabled={!shown.length}>
+          <Button size="sm" variant="ghost" onClick={exportCsv} disabled={!shown.length} title="Download the clients shown as a CSV">
             <Download /> Export
           </Button>
+          <span aria-hidden className="mx-1 h-5 w-px bg-line" />
           <Button size="sm" variant="secondary" onClick={() => setModal("import")}>
             <FileUp /> Import CSV
-          </Button>
-          <Button size="sm" variant="secondary" onClick={() => setModal("column")}>
-            <Plus /> Add column
           </Button>
           <Button size="sm" variant="primary" onClick={() => setModal("add")}>
             <UserPlus /> Add client
@@ -183,36 +181,43 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
       </div>
 
       {selected.size > 0 && (
-        <div className="flex items-center gap-3 rounded-lg border border-line bg-ink-raised px-4 py-2 text-[13px]">
-          <span>{selected.size.toLocaleString()} selected</span>
-          {allShownSelected && shown.length > selected.size && (
+        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-brand/30 bg-ink-raised px-4 py-2 text-[13px] shadow-lg shadow-black/20">
+          <span className="font-medium text-fg">
+            {selected.size.toLocaleString()} selected
+          </span>
+          {selected.size < shown.length ? (
             <button className="text-brand hover:underline" onClick={() => setSelected(new Set(shown.map((c) => c.id)))}>
-              Select all {shown.length.toLocaleString()} matching
+              Select all {shown.length.toLocaleString()}
+              {shown.length < clients.length ? " matching" : ""}
             </button>
+          ) : (
+            <span className="text-fg-muted">All {shown.length.toLocaleString()}{shown.length < clients.length ? " matching" : ""} selected</span>
           )}
-          <Button size="sm" variant="secondary" onClick={() => setModal("followup")}>
-            <Mail /> Start follow-ups
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            disabled={pending}
-            onClick={() => {
-              if (!confirm(`Delete ${selected.size.toLocaleString()} client${selected.size === 1 ? "" : "s"}, with their notes and meetings? You can undo it for 10 minutes.`)) return;
-              start(async () => {
-                const r = await deleteClients([...selected]);
-                setSelected(new Set());
-                if (r.ok && r.trashId) setUndo({ trashId: r.trashId, n: r.deleted });
-                else if (!r.ok) setNotice(r.error);
-                router.refresh();
-              });
-            }}
-          >
-            <Trash2 /> {pending ? "Deleting…" : "Delete"}
-          </Button>
           <button className="text-fg-muted hover:text-fg" onClick={() => setSelected(new Set())}>
             Clear
           </button>
+          <span className="ml-auto flex items-center gap-1.5">
+            <Button size="sm" variant="secondary" onClick={() => setModal("followup")}>
+              <Mail /> Start follow-ups
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={pending}
+              onClick={() => {
+                if (!confirm(`Delete ${selected.size.toLocaleString()} client${selected.size === 1 ? "" : "s"}, with their notes and meetings? You can undo it for 10 minutes.`)) return;
+                start(async () => {
+                  const r = await deleteClients([...selected]);
+                  setSelected(new Set());
+                  if (r.ok && r.trashId) setUndo({ trashId: r.trashId, n: r.deleted });
+                  else if (!r.ok) setNotice({ ok: false, text: r.error });
+                  router.refresh();
+                });
+              }}
+            >
+              <Trash2 /> {pending ? "Deleting…" : "Delete"}
+            </Button>
+          </span>
         </div>
       )}
 
@@ -230,7 +235,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
                 start(async () => {
                   const r = await undoDelete(undo.trashId);
                   setUndo(null);
-                  setNotice(r.ok ? `Restored ${r.restored.toLocaleString()} client${r.restored === 1 ? "" : "s"}.` : r.error);
+                  setNotice(r.ok ? { ok: true, text: `Restored ${r.restored.toLocaleString()} client${r.restored === 1 ? "" : "s"}.` } : { ok: false, text: r.error });
                   router.replace("/crm/clients");
                   router.refresh();
                 })
@@ -252,8 +257,8 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
       )}
 
       {notice && (
-        <div className="flex items-start justify-between gap-3 rounded-lg border border-good/30 bg-good/10 px-4 py-2 text-[13px] text-fg">
-          <span>{notice}</span>
+        <div className={cn("flex items-center justify-between gap-3 rounded-lg border px-4 py-2 text-[13px] text-fg", notice.ok ? "border-good/30 bg-good/10" : "border-bad/30 bg-bad/10")}>
+          <span>{notice.text}</span>
           <button className="text-fg-muted hover:text-fg" onClick={() => setNotice(null)}>Dismiss</button>
         </div>
       )}
@@ -435,7 +440,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
         onDone={(m) => {
           setModal(null);
           setSelected(new Set());
-          setNotice(m);
+          setNotice({ ok: true, text: m });
           router.refresh();
         }}
       />

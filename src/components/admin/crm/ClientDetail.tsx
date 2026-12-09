@@ -81,18 +81,46 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
               <span className="font-mono text-[11px] text-fg-faint">added {fmt(client.created_at, settings.timezone).toFormat("LLL d, yyyy")}{client.source === "csv" ? " from a CSV" : ""}</span>
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Main actions first, then the quieter ones; Delete sits apart at the end */}
+          <div className="flex flex-wrap items-center gap-1.5">
             {canCall && (
               <Button size="sm" variant="primary" disabled={onCall} onClick={phoneCall.start} title={`Call ${client.phone} from your browser (recorded)`}>
                 <Phone /> {onCall ? "On a call" : "Call"}
               </Button>
             )}
+            <Button size="sm" variant={canCall ? "secondary" : "primary"} onClick={() => setModal("meeting")}>
+              <CalendarPlus /> Schedule meeting
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setModal("info")}>
+              <Send /> Send info email
+            </Button>
+            {voice.home ? (
+              <Link href="/admin/demo-call" className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-ink-high px-3 text-[13px] font-medium hover:bg-white/[0.06] [&_svg]:size-4">
+                <AudioLines /> Demo call
+              </Link>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => setModal("demo")}>
+                <AudioLines /> Demo call
+              </Button>
+            )}
+            {client.email_token && (
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Copy their booking page link"
+                onClick={() => navigator.clipboard?.writeText(`${appUrl}/book/${client.email_token}`).then(() => alert("Booking link copied."))}
+              >
+                <Link2 /> Booking link
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => setModal("edit")}>
               <Pencil /> Edit
             </Button>
+            <span aria-hidden className="mx-1 h-5 w-px bg-line" />
             <Button
               size="sm"
               variant="danger"
+              title={`Delete ${label}`}
               disabled={pending}
               onClick={() => {
                 if (!confirm(`Delete ${label}, with their notes and meetings? You can undo it for 10 minutes.`)) return;
@@ -104,31 +132,6 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
               }}
             >
               <Trash2 /> Delete
-            </Button>
-            {client.email_token && (
-              <Button
-                size="sm"
-                variant="ghost"
-                title="Copy their booking page link"
-                onClick={() => navigator.clipboard?.writeText(`${appUrl}/book/${client.email_token}`).then(() => alert("Booking link copied."))}
-              >
-                <Link2 /> Booking link
-              </Button>
-            )}
-            {voice.home ? (
-              <Link href="/admin/demo-call" className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-ink-high px-3 text-[13px] font-medium hover:bg-white/[0.06] [&_svg]:size-4">
-                <AudioLines /> Demo call
-              </Link>
-            ) : (
-              <Button size="sm" variant="secondary" onClick={() => setModal("demo")}>
-                <AudioLines /> Demo call
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" onClick={() => setModal("info")}>
-              <Send /> Send info email
-            </Button>
-            <Button size="sm" variant="primary" onClick={() => setModal("meeting")}>
-              <CalendarPlus /> Schedule meeting
             </Button>
           </div>
         </div>
