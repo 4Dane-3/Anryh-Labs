@@ -14,6 +14,7 @@ import { clock, resolveDue, transcriptLines, transcriptText, type CallStep, type
 
 const MIN = 60_000;
 const MAX_ATTEMPTS = 3;
+const RETRY_DAYS = 3;
 
 /** Transcription and notes need the calling setup, ElevenLabs and Claude. CRM_CALL_NOTES=off turns it off. */
 export function callNotesConfig() {
@@ -110,7 +111,7 @@ async function writeUp(input: { lines: TranscriptLine[]; caller: string; client:
   return { summary: out.summary.trim(), steps };
 }
 
-type ClaimedCall = { id: string; agency_id: string; client_id: string; caller: string | null; recording_url: string | null; recording_seconds: number | null; started_at: string; notes_attempts: number };
+type ClaimedCall = { id: string; agency_id: string; client_id: string; caller: string | null; recording_url: string | null; recording_seconds: number | null; started_at: string; notes_attempts: number; transcript: TranscriptLine[] | null };
 
 /**
  * Transcribes and writes up one call, once: the row is claimed first (status "working"), so the webhook and
@@ -128,7 +129,7 @@ export async function processCallNotes(callId: string): Promise<string> {
     .not("recording_url", "is", null)
     .lt("notes_attempts", MAX_ATTEMPTS)
     .or(`notes_status.is.null,notes_status.eq.failed,and(notes_status.eq.working,notes_at.lt."${stale}")`)
-    .select("id, agency_id, client_id, caller, recording_url, recording_seconds, started_at, notes_attempts")
+    .select("id, agency_id, client_id, caller, recording_url, recording_seconds, started_at, notes_attempts, transcript")
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!claimed) return "already handled";
@@ -140,7 +141,12 @@ export async function processCallNotes(callId: string): Promise<string> {
       await supabaseAdmin.from("crm_calls").update({ notes_status: "skipped" }).eq("id", call.id);
       return "too short";
     }
-    const lines = await transcribe(cfg, call.recording_url!);
+    // A retry after the write-up failed reuses the transcript instead of paying to transcribe it again
+    let lines = call.transcript?.length ? call.transcript : null;
+    if (!lines) {
+      lines = await transcribe(cfg, call.recording_url!);
+      if (lines.length) await supabaseAdmin.from("crm_calls").update({ transcript: lines }).eq("id", call.id);
+    }
     if (!lines.length) {
       await supabaseAdmin.from("crm_calls").update({ notes_status: "skipped", transcript: [] }).eq("id", call.id);
       return "nobody spoke";
@@ -201,7 +207,7 @@ export async function processCallNotes(callId: string): Promise<string> {
   }
 }
 
-/** For the cron: recordings from the last 3 days with no notes yet, failed ones (up to 3 tries) and stuck ones. */
+/** For the cron: recordings from the last RETRY_DAYS days with no notes yet, failed ones (up to 3 tries) and stuck ones. */
 export async function runPendingCallNotes(limit = 2) {
   if (!callNotesConfig()) return { due: 0, sent: 0, skipped: "Call notes need the calling setup, ELEVENLABS_API_KEY and ANTHROPIC_API_KEY" };
   const now = Date.now();
@@ -210,7 +216,7 @@ export async function runPendingCallNotes(limit = 2) {
     .select("id")
     .not("recording_url", "is", null)
     .lt("notes_attempts", MAX_ATTEMPTS)
-    .gt("started_at", new Date(now - 3 * 24 * 60 * MIN).toISOString())
+    .gt("started_at", new Date(now - RETRY_DAYS * 24 * 60 * MIN).toISOString())
     .or(`notes_status.is.null,notes_status.eq.failed,and(notes_status.eq.working,notes_at.lt."${new Date(now - 15 * MIN).toISOString()}")`)
     .order("started_at")
     .limit(limit);
@@ -220,6 +226,11 @@ export async function runPendingCallNotes(limit = 2) {
     throw new Error(error.message);
   }
   let sent = 0;
-  for (const c of data ?? []) if ((await processCallNotes(c.id)).startsWith("done")) sent++;
-  return { due: data?.length ?? 0, sent };
+  const results: string[] = [];
+  for (const c of data ?? []) {
+    const result = await processCallNotes(c.id);
+    results.push(`${c.id}: ${result}`);
+    if (result.startsWith("done")) sent++;
+  }
+  return { due: data?.length ?? 0, sent, results };
 }

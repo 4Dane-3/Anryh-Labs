@@ -24,6 +24,7 @@ export type CrmCall = {
   transcript?: TranscriptLine[] | null;
   summary?: string | null;
   notes_status?: "working" | "done" | "failed" | "skipped" | null;
+  notes_attempts?: number;
 };
 
 /** One stretch of one person talking. who: 0 = the caller (our side), 1 = the client. start in seconds. */
@@ -140,6 +141,11 @@ export function transcriptLines(transcripts: { words?: SttWord[] }[]): Transcrip
       const who = (Math.min(1, Math.max(0, w.channel_index ?? i)) as 0 | 1);
       if (w.type === "spacing") {
         if (cur) cur.text += w.text;
+        continue;
+      }
+      // A stray "." or "," after a pause belongs to the line before it, not a line of its own
+      if (!/[\p{L}\p{N}]/u.test(w.text)) {
+        if (cur) cur.text = cur.text.trimEnd() + w.text;
         continue;
       }
       const start = w.start ?? lastEnd;
