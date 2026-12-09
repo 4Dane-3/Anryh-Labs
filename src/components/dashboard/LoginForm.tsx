@@ -23,7 +23,6 @@ export function LoginForm({ linkError, noAccount = false, next = null }: { linkE
     setSigningOut(true);
     await createSupabaseBrowser().auth.signOut();
     // A full reload on purpose: nothing from the signed-in session survives in memory
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = next ? `/login?next=${encodeURIComponent(next)}` : "/login";
   }
 

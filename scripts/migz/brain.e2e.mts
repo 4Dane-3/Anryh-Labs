@@ -144,7 +144,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 // ---------- one simulated model per tier ----------
 type Params = { model: string; tools?: { name: string; type?: string; model?: string; max_uses?: number }[]; messages: { role: string; content: unknown }[]; system: { text: string; cache_control?: unknown }[]; betas?: string[]; fallbacks?: unknown; output_config?: { effort?: string; format?: unknown }; [k: string]: unknown };
 const TASKS: [RegExp, string][] = [
-  [/^You are the auditor/, "audit"], [/^You are the market scout/, "scout"], [/^You check life-insurance ad copy/, "copy_check"],
+  [/^You are the auditor/, "audit"], [/^You check life-insurance ad copy/, "copy_check"],
   [/^You write for an independent/, "feed"], [/weekly Slack report/, "slack"], [/^You are the librarian/, "librarian"],
   [/^You are the creative analyst/, "vision"], [/^You are the senior strategist/, "memo"], [/^Describe this life-insurance ad/, "swipe_traits"], [/^You are Migz AI/, "operator"],
 ];
@@ -175,9 +175,6 @@ const createMessage = async (p: Params) => {
         const raw = JSON.parse(String(p.messages[0].content)) as { check: string; subject: string; severity: string; facts: string }[];
         return msg(p, [text(JSON.stringify({ findings: raw.map((f) => ({ check: f.check, subject: f.subject, severity: f.severity, summary: `Plain: ${f.facts}` })) }))]);
       }
-      case "scout":
-        assert.equal(p.tools![0].type, "web_search_20250305");
-        return msg(p, [text('<examples>{"examples":[{"source_url":"https://example.org/roundup","advertiser":"Example Life","notes":"A dad packing lunches asks what happens to this routine if he is gone tomorrow morning.","traits":{"angle":"family income","hook_type":"question","opening_image":"dad packing lunches","emotional_tone":"warm","setting":"kitchen","text_legibility":"good","claims":[],"compliance_risk":"low","format":"video","offer":"free call"}}]}</examples>')], "end_turn", { server_tool_use: { web_search_requests: 2 } });
       case "copy_check": return msg(p, [text(JSON.stringify({ ok: true, issues: [] }))]);
       case "feed": return msg(p, [text("Feed: Migz made its changes for this review.")]);
       case "slack": return msg(p, [text("*Your week* — slack report")]);
@@ -239,10 +236,6 @@ const { data: created, error: createError } = await db.from("agents").insert({
 }).select("id").single();
 if (createError) throw createError;
 const AGENT_ID = created!.id as string;
-// The market scout runs weekly and files shared research. Real research may already exist; the test
-// never deletes it, it just expects the scout only when it is actually due.
-const { data: lastScout } = await db.from("swipe_files").select("created_at").is("agent_id", null).eq("added_by", "scout").order("created_at", { ascending: false }).limit(1).maybeSingle();
-const scoutDue = !lastScout || Date.now() - new Date(lastScout.created_at).getTime() > 7 * 86_400_000;
 await db.from("wallet_transactions").insert({ agent_id: AGENT_ID, kind: "deposit", amount_cents: 10_000, status: "completed", description: "e2e test funds" });
 const getAgent = async () => (await db.from("agents").select("*").eq("id", AGENT_ID).single()).data!;
 const testBookingIds: string[] = [];
@@ -305,7 +298,9 @@ try {
   const run1 = res.runId;
   const calls1 = await callsFor(run1);
   const tasks1 = seen.map((s) => `${s.task}:${s.model}`);
-  assert.ok((!scoutDue || tasks1.includes(`scout:${HAIKU}`)) && tasks1.includes(`memo:${OPUS}`) && tasks1.includes(`operator:${SONNET}`) && tasks1.includes(`copy_check:${HAIKU}`) && tasks1.includes(`feed:${HAIKU}`), tasks1.join(", "));
+  // Migz never researches on its own (staff start it): no market scout in a review
+  assert.ok(!seen.some((s) => s.task === "unknown"), tasks1.join(", "));
+  assert.ok(tasks1.includes(`memo:${OPUS}`) && tasks1.includes(`operator:${SONNET}`) && tasks1.includes(`copy_check:${HAIKU}`) && tasks1.includes(`feed:${HAIKU}`), tasks1.join(", "));
   ok(`routed: ${[...new Set(tasks1)].join(", ")}`);
   const advisorRow = calls1.find((c) => c.task === "advisor")!;
   assert.equal(advisorRow.model, OPUS); assert.equal(advisorRow.tier, "opus");
@@ -313,14 +308,12 @@ try {
   const { data: runRow } = await db.from("migz_runs").select("cost_usd, model").eq("id", run1).single();
   const sum = calls1.reduce((s, c) => s + Number(c.cost_usd), 0);
   assert.ok(Math.abs(Number(runRow!.cost_usd) - sum) < 1e-4 && sum > 0, `${runRow!.cost_usd} vs ${sum}`);
-  if (scoutDue) {
-    const { data: scoutCalls } = await db.from("model_calls").select("cost_usd").eq("run_id", run1).eq("task", "scout");
-    assert.ok(Number(scoutCalls![0].cost_usd) >= 0.02, "web searches billed");
-  }
+  assert.ok(!calls1.some((c) => c.task === "scout"), "no market research billed");
   ok(`cost logged per call (${calls1.length} rows, $${sum.toFixed(4)}), advisor tokens billed at Opus rates, run total matches`);
   const ev1 = await eventsFor(run1);
   const steps1 = ev1.map((e) => e.step);
-  for (const s of ["auditing", ...(scoutDue ? ["researching"] : []), "remembering", "triaging", "checking", "advising", "drafting", "finished"]) assert.ok(steps1.includes(s), `event ${s} missing: ${steps1.join(",")}`);
+  for (const s of ["auditing", "remembering", "triaging", "checking", "advising", "drafting", "finished"]) assert.ok(steps1.includes(s), `event ${s} missing: ${steps1.join(",")}`);
+  assert.ok(!steps1.includes("researching"), "no market research step");
   assert.ok(ev1.every((e) => e.finished_at), "every step closed");
   assert.ok(ev1.some((e) => e.step === "checking" && /advisor not consulted/.test(e.summary)));
   assert.ok(ev1.some((e) => e.step === "advising" && e.tier === "opus"));
@@ -328,14 +321,14 @@ try {
   const { data: proposals } = await db.from("ad_actions").select("*").eq("agent_id", AGENT_ID).eq("status", "proposed").gte("created_at", T0);
   assert.equal(proposals!.length, 2);
   assert.deepEqual(proposals!.map((x) => x.payload.brief.topic).sort(), ["final_expense", "mortgage_protection"]);
-  const { data: swipes } = await db.from("swipe_files").select("added_by, traits").is("agent_id", null).gte("created_at", T0);
-  assert.equal(swipes!.length, scoutDue ? 1 : 0);
+  const { count: scoutSwipes } = await db.from("swipe_files").select("id", { count: "exact", head: true }).is("agent_id", null).eq("added_by", "scout").gte("created_at", T0);
+  assert.equal(scoutSwipes, 0, "no shared research filed by a review");
   const { data: memoLearnings } = await db.from("learnings").select("source").eq("agent_id", AGENT_ID).eq("source", "memo");
   assert.equal(memoLearnings!.length, 1);
   const toAgent = slack.filter((m) => m.channel === "U_TEST");
   assert.equal(toAgent.length, 0, `agents only hear from Migz in the summary every few days: ${JSON.stringify(toAgent.map((m) => m.text.slice(0, 40)))}`);
   assert.equal(slack.filter((m) => m.channel === "U_ADMIN").length, 0, "no staff alert on a healthy run");
-  ok("2 proposals; scout filed 1 shared swipe example (when due); memo saved a learning; no Slack to the agent (setup, weekly memo and review summaries stay in the dashboard)");
+  ok("2 proposals; no market research; memo saved a learning; no Slack to the agent (setup, weekly memo and review summaries stay in the dashboard)");
 
   // ===== 2–3 =====
   step("2. Approve, generate and launch");
@@ -425,54 +418,69 @@ try {
   ok("stored 3s views, ThruPlays, quartiles, watch time, link clicks, reach, frequency; 2 placement rows; 3 visits; hook 30%, hold 30%, visit→booking 33%");
 
   // ===== 4 =====
-  step("4. Auto review: vision traits, diagnose, pause + copy variants + experiment; no early verdict");
+  step("4. Auto review: vision traits, diagnose, pause a clear loser (the 2.5× rule) + copy variants");
   await db.from("agents").update({ migz_mode: "auto", migz_last_run_at: null }).eq("id", AGENT_ID);
   // The copy-lift guardrail needs a market example to compare against; use this agent's own swipe row
-  // so the test doesn't depend on whether the shared scout ran (its rows aren't ours to delete)
   await db.from("swipe_files").insert({ agent_id: AGENT_ID, advertiser: "Example Life", notes: "A dad packing lunches asks what happens to this routine if he is gone tomorrow morning.", added_by: "agent" });
+  // The clear-loser line is 2.5× the ad set's target cost per result (here the plan's, until there are 3 results).
+  // The image has no result: put its spend just past the line, and check the guardrail right below and at it.
+  const { LOSER_SPEND_MULTIPLE } = await import("@/lib/migz/cycle");
+  const { checkPauseAd: pauseCheck } = await import("@/lib/migz/guardrails");
+  const target4 = (await buildSnapshot((await getAgent()) as never)).targetCostCents["adset_1"];
+  assert.ok(target4 > 0, "the ad set has a target cost per result");
+  const lineCents = Math.ceil(target4 * LOSER_SPEND_MULTIPLE);
+  const imageInsight = meta.insights.find((r) => r.ad_id === imageAd.meta_ad_id)!;
+  imageInsight.spend = ((lineCents + 1000) / 100).toFixed(2);
+  agent = await getAgent();
+  await syncAgent(agent as never);
+  const ctx4 = await buildEvalContext(agent as never, await buildSnapshot(agent as never));
+  ctx4.revisionsFrom = null;
+  const withSpend = (cents: number) => ({ ...ctx4, adsets: ctx4.adsets.map((s) => ({ ...s, ads: s.ads.map((a) => (a.meta_ad_id === imageAd.meta_ad_id ? { ...a, spend_cents: cents } : a)) })) });
+  assert.match(pauseCheck(withSpend(lineCents - 100), imageAd.meta_ad_id) ?? "", /isn't a clear loser yet: .*2\.5× the/, "under 2.5× the target: not paused");
+  assert.equal(pauseCheck(withSpend(lineCents), imageAd.meta_ad_id), null, "at 2.5× the target with no result: a clear loser");
+  assert.match(pauseCheck(ctx4, videoAd.meta_ad_id) ?? "", /isn't a clear loser yet: It has 1 result/, "an ad with a booked call is never a clear loser");
   operatorCalls = 0;
   let copyAdIds: string[] = [];
-  let expId = "";
   operatorScript = (p, call) => {
-    if (call === 1) return { content: [toolUse("diagnose_creative", { ad_id: imageAd.meta_ad_id })] };
+    if (call === 1) {
+      assert.ok(p.tools!.find((t) => t.name === "diagnose_creative"), "diagnose offered");
+      assert.ok(!p.tools!.some((t) => ["plan_experiment", "conclude_experiment", "record_learning"].includes(t.name)), "no experiment tools");
+      const snapSet = snapshotOf(p).campaigns[0].ad_sets[0];
+      assert.match(String(snapSet.target_cost_per_result), /a clear loser has spent 2\.5× this with no result/);
+      return { content: [toolUse("diagnose_creative", { ad_id: imageAd.meta_ad_id })] };
+    }
     if (call === 2) {
       const d = JSON.parse(lastToolResults(p)[0].content);
       assert.equal(d.traits.angle, "peace of mind");
       assert.ok(d.diagnosis.rung);
       return { advisor: true, content: [...advisorBlocks(),
-        toolUse("pause_ad", { ad_id: imageAd.meta_ad_id, title: "Paused the image ad", reason: "$240 spent and no booked call, past 2.5× the $90 target; link CTR 0.26% vs the video's 1.54%." }),
+        toolUse("pause_ad", { ad_id: videoAd.meta_ad_id, title: "Paused the video", reason: "Testing: it has a booked call." }),
+        toolUse("pause_ad", { ad_id: imageAd.meta_ad_id, title: "Paused the image ad", reason: `$${imageInsight.spend} spent and no booked call, past 2.5× the target; link CTR 0.26% vs the video's 1.54%.` }),
         toolUse("write_copy_variants", { source_ad_id: videoAd.meta_ad_id, variants: [{ primary_text: "Your work policy ends when your job does. Keep your family covered.", headline: "Coverage that stays" }], title: "Testing new copy on the video", reason: "Hook and hold are strong; test the offer." }),
         toolUse("write_copy_variants", { source_ad_id: videoAd.meta_ad_id, variants: [{ primary_text: "A dad packing lunches asks what happens to this routine if he is gone", headline: "x" }], title: "Lifted copy", reason: "test" }),
+        toolUse("pause_ad", { ad_id: imageAd.meta_ad_id }),
       ] };
     }
-    if (call === 3) {
-      const r = lastToolResults(p);
-      assert.match(r[0].content, /^Done/); assert.match(r[1].content, /^Done/, r[1].content);
-      assert.ok(r[2].is_error && /lifted/.test(r[2].content), r[2].content);
-      copyAdIds = JSON.parse(r[1].content.replace(/^Done\. /, "")).ad_ids;
-      return { content: [toolUse("plan_experiment", { hypothesis: "Work-coverage copy beats family copy on link CTR", rationale: "Hold 30% but CTR lags", lever: "copy", success_metric: "link_ctr", variants: [{ label: "control", ad_id: videoAd.meta_ad_id, creative_job_id: null }, { label: "work copy", ad_id: copyAdIds[0], creative_job_id: null }], min_impressions: 1500, min_thruplays: 0 }),
-        toolUse("record_learning", { insight: "Image ads lag video on this account (CTR 0.26% vs 1.54%).", confidence: "medium", source: "review", experiment_id: null })] };
-    }
-    if (call === 4) {
-      const r = lastToolResults(p);
-      // advice was earlier in this review, so planning the experiment is allowed
-      assert.match(r[0].content, /^Planned experiment/, r[0].content); assert.match(r[1].content, /Saved/);
-      expId = r[0].content.match(/experiment ([0-9a-f-]{36})/)![1];
-      return { content: [toolUse("conclude_experiment", { experiment_id: expId, verdict: "winner", winner_label: "work copy", summary: "Too soon." })] };
-    }
     const r = lastToolResults(p);
-    assert.ok(r[0].is_error && /never end one early/.test(r[0].content), r[0].content);
-    return { content: [text("Paused the image, started a copy test.")] };
+    assert.ok(r[0].is_error && /isn't a clear loser yet/.test(r[0].content), r[0].content);
+    assert.match(r[1].content, /^Done/, r[1].content);
+    assert.match(r[2].content, /^Done/, r[2].content);
+    assert.ok(r[3].is_error && /lifted/.test(r[3].content), r[3].content);
+    assert.ok(r[4].is_error && /needs a title and a reason/.test(r[4].content), r[4].content);
+    copyAdIds = JSON.parse(r[2].content.replace(/^Done\. /, "")).ad_ids;
+    return { content: [text("Paused the image, testing new copy on the video.")] };
   };
   res = await run("manual");
   assert.equal(res.status, "succeeded", JSON.stringify(res));
+  assert.equal(operatorCalls, 3);
   assert.equal(meta.ads.get(imageAd.meta_ad_id), "PAUSED");
+  assert.equal(meta.ads.get(videoAd.meta_ad_id), "ACTIVE", "the video with a booked call kept running");
   assert.equal(copyAdIds.length, 1); assert.equal(meta.ads.get(copyAdIds[0]), "ACTIVE");
   const { data: imgCreative } = await db.from("creatives").select("traits").eq("id", imageAd.creative_id!).single();
   assert.equal((imgCreative!.traits as { angle: string }).angle, "peace of mind");
-  const { data: expRow } = await db.from("experiments").select("status, variants").eq("id", expId).single();
-  assert.equal(expRow!.status, "running");
-  ok("image traits from vision; diagnosed; paused image; 1 copy variant live; lifted copy refused; experiment running; early verdict refused");
+  const { data: pauseRow } = await db.from("ad_actions").select("title, detail, status").eq("agent_id", AGENT_ID).eq("tool", "pause_ad").gte("created_at", T0).order("created_at", { ascending: false }).limit(1).single();
+  assert.deepEqual([pauseRow!.title, pauseRow!.status], ["Paused the image ad", "applied"]);
+  ok("image traits from vision; diagnosed; under 2.5× refused, at 2.5× allowed; image paused, video (1 booking) refused; 1 copy variant live; lifted copy and a call without title/reason refused");
 
   // ===== 5 =====
   step("5. Quiet run: nothing material changed → no model is called");
@@ -512,43 +520,65 @@ try {
   ok("focus change triggered a review; the lead saw the new focus; no creative was generated outside batch setup");
 
   // ===== 6 =====
-  step("6. Experiment reaches its sample → verdict and learning");
-  meta.insights.push(
-    { ad_id: videoAd.meta_ad_id, adset_id: "adset_1", campaign_id: "cmp_1", date_start: new Date(Date.now() - 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Chicago" }), spend: "5", impressions: "400", clicks: "8", inline_link_clicks: "6" },
-    { ad_id: copyAdIds[0], adset_id: "adset_1", campaign_id: "cmp_1", date_start: today, spend: "20", impressions: "1600", clicks: "40", inline_link_clicks: "35" },
-  );
-  operatorCalls = 0;
-  operatorScript = (p, call) => {
-    if (call === 1) {
-      const team = teamOf(p);
-      const live = team.live_experiments.find((e: { experiment_id: string }) => e.experiment_id === expId);
-      assert.equal(live.ready_for_verdict, true);
-      assert.match(String(p.messages[0].content), /experiment\(s\) ready for a verdict/);
-      return { advisor: true, content: [...advisorBlocks(), toolUse("conclude_experiment", { experiment_id: expId, verdict: "winner", winner_label: "work copy", summary: "Work copy doubled link CTR." })] };
-    }
-    if (call === 2) {
-      assert.match(lastToolResults(p)[0].content, /^Concluded/);
-      return { content: [toolUse("record_learning", { insight: "Work-coverage copy beats family copy on link CTR for this account.", confidence: "high", source: "experiment", experiment_id: expId })] };
-    }
-    return { content: [text("Closed the copy test.")] };
-  };
-  res = await run("schedule");
-  assert.equal(res.status, "succeeded", JSON.stringify(res));
-  const { data: done } = await db.from("experiments").select("status, verdict, winner_label, result").eq("id", expId).single();
-  assert.deepEqual([done!.status, done!.verdict, done!.winner_label], ["concluded", "winner", "work copy"]);
-  assert.equal((done!.result as { variants: unknown[] }).variants.length, 2);
-  const { data: expLearning } = await db.from("learnings").select("evidence").eq("experiment_id", expId).single();
-  assert.ok((expLearning!.evidence as { experiment: unknown }).experiment);
-  ok("gate ran for the ready experiment; concluded with account numbers; learning saved with evidence");
+  step("6. The two-week creative cycle: no early verdicts, the 2.5× rule on every day, new ads only in a wave");
+  {
+    const cyc = await import("@/lib/migz/cycle");
+    const { evaluate: evalTool } = await import("@/lib/migz/tools");
+    const { checkPauseAd: pauseAt } = await import("@/lib/migz/guardrails");
+    // The schedule: learn days 1–7, a wave on day 8 and every 14 days after, a week reading each wave
+    assert.deepEqual([cyc.lastWaveDay(7), cyc.lastWaveDay(8), cyc.lastWaveDay(21), cyc.lastWaveDay(22), cyc.nextWaveDay(3), cyc.nextWaveDay(9)], [null, 8, 8, 22, 8, 22]);
+    const wave = (day: number, extra: Partial<Parameters<typeof cyc.waveStatus>[0]> = {}) => cyc.waveStatus({ day, runDays: 28, renews: false, changingToday: false, madeSince: 0, ...extra });
+    assert.deepEqual([wave(3).due, (wave(3) as { why: string }).why], [false, "learning"]);
+    assert.equal(wave(8).due, true);
+    assert.equal((wave(8, { changingToday: true }) as { why: string }).why, "changing", "a wave waits for a day with no budget or targeting change");
+    assert.equal((wave(9, { madeSince: 2 }) as { why: string }).why, "done", "one wave per two weeks");
+    assert.equal((wave(12) as { why: string }).why, "reading");
+    assert.equal((cyc.waveStatus({ day: 8, runDays: 10, renews: false, changingToday: false, madeSince: 0 }) as { why: string }).why, "short", "a 10-day run keeps its launch creatives");
+    assert.equal(cyc.waveStatus({ day: 8, runDays: 10, renews: true, changingToday: false, madeSince: 0 }).due, true, "Keep going runs the cycle whatever the length");
+
+    // The guardrails on the account as it stands: the copy-variant ad has spent with no result
+    agent = await getAgent();
+    const snap6 = await buildSnapshot(agent as never);
+    const base = await buildEvalContext(agent as never, snap6);
+    base.revisionsFrom = null;
+    const target = snap6.targetCostCents["adset_1"];
+    const line = Math.ceil(target * cyc.LOSER_SPEND_MULTIPLE);
+    const at = (day: number, spend: number, results = 0) => ({
+      ...base,
+      cycle: { day, cycling: true },
+      adsets: base.adsets.map((s) => ({ ...s, ads: s.ads.map((a) => (a.meta_ad_id === copyAdIds[0] ? { ...a, status: "ACTIVE", spend_cents: spend, impressions: 3000, results } : a)) })),
+    });
+    const weak = Math.round(target * 2); // weak early numbers, under the clear-loser line
+    assert.match(pauseAt(at(3, weak), copyAdIds[0]) ?? "", /first 7 days, which only learn/, "day 3: no early verdict");
+    assert.equal(pauseAt(at(3, line), copyAdIds[0]), null, "day 3: a costly loser (2.5× the target, no result) may go");
+    assert.match(pauseAt(at(8, weak), copyAdIds[0]) ?? "", /isn't a clear loser yet: .*2\.5× the/, "wave day: under 2.5× is a note for the next wave, not a pause");
+    assert.equal(pauseAt(at(8, line), copyAdIds[0]), null, "wave day: clear losers go first");
+    assert.match(pauseAt(at(11, weak), copyAdIds[0]) ?? "", /day-8 wave's new ads are being read until day 15/, "the week after a wave reads it");
+    assert.equal(pauseAt(at(11, line), copyAdIds[0]), null, "a costly loser goes even while a wave is read");
+    assert.equal(pauseAt(at(15, line), copyAdIds[0]), null, "day 15: reading done, clear losers go");
+    assert.match(pauseAt(at(15, line * 2, 1), copyAdIds[0]) ?? "", /It has 1 result/, "any result in 14 days: never a clear loser");
+    // New ads (copy variants) go out together in the wave, never one at a time
+    const copyCall = { source_ad_id: videoAd.meta_ad_id, variants: [{ primary_text: "Keep the house, whatever happens. A free call walks you through it.", headline: "Keep the house" }], title: "New copy on the video", reason: "Hold is strong; test the offer." };
+    const noWave = evalTool("write_copy_variants", copyCall, { ...at(11, 0), noCreativesWhy: "the next wave is on day 22" });
+    assert.ok(!noWave.ok && /go out with the next creative wave \(the next wave is on day 22\)/.test(noWave.error), JSON.stringify(noWave));
+    const inWave = evalTool("write_copy_variants", copyCall, { ...at(8, 0), wave: { day: 8, adsets: ["adset_1"], launched: {}, videoCents: 0 } });
+    assert.ok(inWave.ok, JSON.stringify(inWave));
+    const noTitle = evalTool("write_copy_variants", { ...copyCall, title: "" }, { ...at(8, 0), wave: { day: 8, adsets: ["adset_1"], launched: {}, videoCents: 0 } });
+    assert.ok(!noTitle.ok && /title and a reason/.test(noTitle.error));
+    // The cycle in plain words, as the Brain page and the review show it
+    assert.deepEqual(cyc.cycleSteps(28, false).map((x) => x.when), ["Days 1–7", "Day 8", "Days 9–14", "Days 15–21", "Day 22, then every 2 weeks"]);
+    assert.equal(cyc.cycleSteps(10, false).length, 2, "a short run: learn, then pause clear losers only");
+  }
+  ok("cycle: learn days 1–7, wave day 8 then every 14 days, a week reading each wave; pauses held then except costly losers (2.5×); copy variants only in a wave; title + reason required");
 
   // ===== 7 =====
-  step("7. Monthly ceiling reached → cheaper tiers, Opus advisor still required");
+  step("7. No AI budget: a tiny monthly limit changes nothing (same tiers, never degraded), the Opus advisor is still required");
+  // Migz no longer has an AI budget (f0a6ec5): an old per-agent limit is ignored, so nothing drops to a cheaper tier
   await db.from("agents").update({ migz_model_budget_cents: 1, migz_last_weekly_at: null }).eq("id", AGENT_ID);
-  await db.from("swipe_files").delete().is("agent_id", null).eq("added_by", "scout").gte("created_at", T0); // only rows this test made, so the scout is due again
   operatorCalls = 0;
   const before = seen.length;
   operatorScript = (p, call) => {
-    assert.equal(p.model, HAIKU, "operator degraded to Haiku");
+    assert.equal(p.model, SONNET, "the operator stays on Sonnet");
     assert.equal(p.tools!.find((t) => t.name === "advisor")!.model, OPUS, "advisor stays Opus");
     if (call === 1) return { content: [toolUse("resume_ad", { ad_id: imageAd.meta_ad_id, title: "Resumed image", reason: "test" })] };
     if (call === 2) { assert.ok(lastToolResults(p)[0].is_error && /Consult the advisor/.test(lastToolResults(p)[0].content)); return { content: [text("Holding.")] }; }
@@ -557,18 +587,19 @@ try {
   res = await run("manual");
   assert.equal(res.status, "succeeded", JSON.stringify(res));
   const after = seen.slice(before);
-  assert.ok(!after.some((s) => s.task === "scout"), "scout skipped over budget");
-  assert.ok(after.some((s) => s.task === "memo" && s.model === SONNET), "memo degraded to Sonnet");
+  assert.ok(after.some((s) => s.task === "memo" && s.model === OPUS), `memo stays on Opus: ${after.map((s) => `${s.task}:${s.model}`).join(", ")}`);
+  assert.ok(!after.some((s) => s.task === "scout"), "no market research");
   const calls7 = await callsFor(res.runId);
-  assert.ok(calls7.some((c) => c.task === "operator" && c.degraded && c.model === HAIKU));
-  if (scoutDue) assert.ok((await eventsFor(res.runId)).some((e) => /market research/.test(e.summary)));
-  ok("over budget: scout skipped, memo on Sonnet, operator on Haiku (degraded logged), advisor rule unchanged");
+  assert.ok(calls7.some((c) => c.task === "operator" && c.model === SONNET));
+  assert.ok(!calls7.some((c) => c.degraded), "nothing logged as degraded");
+  assert.equal(meta.ads.get(imageAd.meta_ad_id), "PAUSED", "the resume without advice didn't happen");
+  ok("a 1¢ limit is ignored: memo on Opus, operator on Sonnet, nothing degraded; the advisor rule is unchanged");
 
   // ===== 8 =====
   step("8. Brain page data");
   agent = await getAgent();
   const live = await getBrainLive(agent as never);
-  assert.ok(live.events.length > 20); assert.equal(live.running, false); assert.ok(live.nextRunAt);
+  assert.ok(live.events.length > 20, `events: ${live.events.length}`); assert.equal(live.running, false); assert.ok(live.nextRunAt, "next run time");
   const newer = await getBrainLive(agent as never, live.events.at(-3)!.id);
   assert.equal(newer.events.length, 2);
   const board = await getBrainBoard(agent as never);
@@ -576,14 +607,18 @@ try {
   assert.ok(!("cost" in board) && !JSON.stringify(board).includes("cost_usd"));
   const { data: costRows } = await db.from("model_calls").select("tier, task, cost_usd").eq("agent_id", AGENT_ID);
   const tierCost = (t: string) => (costRows ?? []).filter((c) => c.tier === t).reduce((s, c) => s + Number(c.cost_usd), 0);
-  assert.ok(tierCost("opus") > 0 && tierCost("haiku") > 0 && (costRows ?? []).filter((c) => c.task === "advisor").length >= 3);
-  assert.ok(board.scorecards.length >= 2 && board.scorecards.some((s) => s.hook_rate !== null));
-  assert.ok(board.experiments.some((e) => e.status === "concluded")); assert.ok(board.learnings.length >= 3);
+  assert.ok(tierCost("opus") > 0 && tierCost("haiku") > 0, "opus and haiku costs logged");
+  // The advisor was consulted in step 1 (the launch) and step 4 (the pause)
+  const advisorRows = (costRows ?? []).filter((c) => c.task === "advisor").length;
+  assert.ok(advisorRows >= 2, `advisor calls logged: ${advisorRows}`);
+  assert.ok(board.scorecards.length >= 2, `scorecards: ${board.scorecards.length}`);
+  assert.ok(board.scorecards.some((s) => s.hook_rate !== null), "a scorecard has a hook rate");
+  assert.ok(Array.isArray(board.experiments)); assert.ok(board.learnings.length >= 2, `memo learnings: ${board.learnings.length}`);
   const liveStats = await (await import("@/lib/migz/live")).getLiveStats(agent as never).catch(() => null);
   if (liveStats) assert.ok(!/usd/i.test(JSON.stringify(liveStats.migz)), "live stats carry call counts, not dollars");
-  ok(`events polled incrementally; no AI costs on the board; costs by tier logged ($${(tierCost("haiku") + tierCost("sonnet") + tierCost("opus")).toFixed(4)}); ${board.scorecards.length} scorecards; experiments + learnings present`);
+  ok(`events polled incrementally; no AI costs on the board; costs by tier logged ($${(tierCost("haiku") + tierCost("sonnet") + tierCost("opus")).toFixed(4)}); ${board.scorecards.length} scorecards; memo learnings present`);
 
-  await db.from("agents").update({ migz_model_budget_cents: 3000 }).eq("id", AGENT_ID); // back to the normal tiers after step 7
+  await db.from("agents").update({ migz_model_budget_cents: 3000 }).eq("id", AGENT_ID); // the default again (ignored either way)
   // ===== 8b =====
   step("8b. Campaign end date: ads pause after the last day, and resume when it's extended");
   // Calendar days in the agent's timezone (adding 24-hour blocks drifts a day across a DST change)
@@ -1085,8 +1120,7 @@ try {
   console.log("\n▶ Cleanup");
   const { data: runs } = await db.from("migz_runs").select("id").eq("agent_id", AGENT_ID);
   const runIds = (runs ?? []).map((r) => r.id);
-  if (runIds.length) await db.from("model_calls").delete().in("run_id", runIds); // includes shared scout calls (agent_id null)
-  await db.from("swipe_files").delete().is("agent_id", null).eq("added_by", "scout").gte("created_at", T0); // only this run's rows
+  if (runIds.length) await db.from("model_calls").delete().in("run_id", runIds); // includes any call logged without an agent_id
   const { data: files } = await db.from("creatives").select("storage_path").eq("agent_id", AGENT_ID);
   if (files?.length) await db.storage.from("creatives").remove(files.map((c) => c.storage_path));
   await db.from("ad_insights_daily").delete().eq("agent_id", AGENT_ID);
