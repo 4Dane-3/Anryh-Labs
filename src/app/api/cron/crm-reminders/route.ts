@@ -7,6 +7,7 @@ import { runDueFollowUps } from "@/lib/crm/followup-send";
 import type { CrmMeeting, CrmSettings } from "@/lib/crm/types";
 import { callbackSoonText, crmSlackReady, taskDueText, tellAgency } from "@/lib/crm/slack";
 import { runPendingCallNotes } from "@/lib/crm/call-notes";
+import { purgeTrash } from "@/lib/crm/trash";
 
 // Transcribing a call that the webhook didn't finish can take a minute or two
 export const maxDuration = 300;
@@ -186,6 +187,12 @@ export async function GET(req: Request) {
     out.followups = await runDueFollowUps();
   } catch (e) {
     out.followups = { error: e instanceof Error ? e.message : String(e) };
+  }
+  // Deleted clients past the undo window: gone for good, and their upcoming Zoom meetings cancelled
+  try {
+    out.trash = { due: 0, sent: (await purgeTrash()).purged };
+  } catch (e) {
+    out.trash = { error: e instanceof Error ? e.message : String(e) };
   }
   // Calls whose transcript and notes didn't get written right after the recording (or failed): try again (last, as it's the slowest)
   try {
