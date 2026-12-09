@@ -10,7 +10,6 @@ import {
   CalendarDays,
   Film,
   Gauge,
-  Gift,
   Handshake,
   ListChecks,
   Lock,
@@ -45,7 +44,6 @@ const MORE = [
   { href: "/dashboard/landing", label: "My page", icon: PanelsTopLeft },
   { href: "/dashboard/questions", label: "Questions", icon: ListChecks },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
-  { href: "/dashboard/affiliates", label: "Affiliates", icon: Gift },
 ];
 // Before the first campaign starts, only Start here and the pages its steps send the agent to are open
 // (the pages themselves enforce it: requireSetUpAgent)
@@ -55,8 +53,6 @@ type AgentSummary = { name: string; slug: string; photoUrl: string | null; roof?
 
 /** The pill's places: an account Meta bills directly sees Billing (its spend and Meta's charges), not Ad funds. */
 const mainFor = (agent: AgentSummary) => MAIN.map((n) => (n.href === "/dashboard/funds" && agent.direct ? { ...n, label: "Billing" } : n));
-/** The menu's places: affiliate credit is paid as ad funds, so an account Meta bills directly doesn't see it. */
-const moreFor = (agent: AgentSummary) => MORE.filter((n) => !(agent.direct && n.href === "/dashboard/affiliates"));
 
 const isActive = (pathname: string, href: string) => (href === "/dashboard" ? pathname === href : pathname.startsWith(href));
 
@@ -189,7 +185,7 @@ function MenuSheet({ agent, devLogin, setupDone, staff, onClose }: { agent: Agen
           {item("/dashboard/start", "Anryh Labs Client Setup", Rocket)}
           {/* the pill holds these on wide screens; on phones they're only here */}
           <div className="lg:hidden">{mainFor(agent).map((n) => item(n.href, n.label, n.icon))}</div>
-          {moreFor(agent).map((n) => item(n.href, n.label, n.icon))}
+          {MORE.map((n) => item(n.href, n.label, n.icon))}
           {/* Referral check-ins and Google Ads follow roofing's playbook for now */}
           {agent.roofer && item("/dashboard/referrals", "Referrals", Handshake)}
           {agent.roofer && item("/dashboard/google", "Google Ads", Search)}

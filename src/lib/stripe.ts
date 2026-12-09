@@ -3,7 +3,8 @@ import Stripe from "stripe";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { feeCents, feeLabel, MIGZ_MONTHLY_CENTS, SETUP_FEE_CENTS, type FeePlan } from "@/lib/campaign";
 import { getFundsAddedCents } from "@/lib/dashboard/queries";
-import { referralRowFor, type WalletRow } from "@/lib/referrals";
+
+type WalletRow = { agent_id: string; kind: string; amount_cents: number; status: "completed"; description: string; external_id: string; related_agent_id?: string };
 import { reversalShares } from "@/lib/referrals-core";
 import { alertAdmin } from "@/lib/migz/slack";
 
@@ -11,9 +12,8 @@ import { alertAdmin } from "@/lib/migz/slack";
 // Anryh Labs fee (20%, or 12% on what an agent adds after their first $20,000 in all), so the balance shows
 // only what's left for ads. The fee is worked out when Checkout opens and stored in the session, so what the
 // agent was shown is what's recorded. Stripe's own processing fee
-// comes out of Anryh Labs' share, never the agent's ad money. When the agent was referred, a third
-// row credits their referrer 1% (also out of Anryh Labs' share). A refund or chargeback reverses its
-// share of all three.
+// comes out of Anryh Labs' share, never the agent's ad money. A refund or chargeback reverses its share
+// of both (and of any affiliate credit from before affiliates were removed).
 //
 // Keys: live keys (sk_live_ / rk_live_) are only ever used on Vercel Production. Everywhere else
 // (your machine, previews) uses the test key: STRIPE_TEST_SECRET_KEY if set, else STRIPE_SECRET_KEY if
@@ -205,9 +205,9 @@ async function openCheckout(
 }
 
 /**
- * Records a paid deposit: +deposit and -fee (and +1% to the referrer, if any), in one insert keyed by
+ * Records a paid deposit: +deposit and -fee, in one insert keyed by
  * the Checkout session id (or, for an auto top-up, the PaymentIntent id), so a webhook Stripe sends twice
- * (it retries) is only ever counted once and the credit can't be given without the deposit. Returns false
+ * (it retries) is only ever counted once. Returns false
  * when it was already recorded.
  */
 async function recordFunds(input: { agentId: string; cents: number; key: string; metadata: Stripe.Metadata | null; customer: string | null; description: string }) {
@@ -221,14 +221,8 @@ async function recordFunds(input: { agentId: string; cents: number; key: string;
     { agent_id: agentId, kind: "deposit", amount_cents: cents, status: "completed", description: input.description, external_id: key },
     { agent_id: agentId, kind: "fee", amount_cents: -fee, status: "completed", description: `Anryh Labs fee (${feeLabel(cents, addedBefore)})`, external_id: `${key}:fee` },
   ];
-  const referral = await referralRowFor({ agentId, depositCents: cents, sessionId: key, customerId: input.customer });
-  let { error } = await supabaseAdmin.from("wallet_transactions").insert(referral ? [...rows, referral] : rows);
-  if (error && error.code !== "23505" && referral) {
-    // The credit must never cost the agent their deposit: record the deposit alone and tell staff
-    console.error("referral credit row failed, recording the deposit without it", error.message);
-    ({ error } = await supabaseAdmin.from("wallet_transactions").insert(rows));
-    if (!error) await alertAdmin(`A ${usd(cents)} deposit was recorded but its ${usd(referral.amount_cents)} referral credit failed (${key}). Add it by hand.`);
-  }
+  // (Affiliate credit is gone; refunds below still reverse credit given before it was removed.)
+  const { error } = await supabaseAdmin.from("wallet_transactions").insert(rows);
   if (error?.code === "23505") return false; // unique external_id: already recorded
   if (error) throw new Error(`Couldn't record the deposit: ${error.message}`);
   // Remember the customer Checkout created, for this agent's next deposit (never overwrite an existing one)

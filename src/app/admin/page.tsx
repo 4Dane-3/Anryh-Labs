@@ -1,5 +1,4 @@
 import { getAdminOverview } from "@/lib/admin/overview";
-import { getAdminAffiliates } from "@/lib/referrals";
 import { getMissedGuarantees } from "@/lib/dashboard/guarantee";
 import { AdminView } from "@/components/admin/AdminView";
 import { GuaranteeReviews } from "@/components/admin/GuaranteeReviews";
@@ -7,7 +6,7 @@ import { GuaranteeReviews } from "@/components/admin/GuaranteeReviews";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const [overview, affiliates, missed] = await Promise.all([getAdminOverview(), getAdminAffiliates(), getMissedGuarantees().catch(() => [])]);
+  const [overview, missed] = await Promise.all([getAdminOverview(), getMissedGuarantees().catch(() => [])]);
   return (
     <>
       {missed.length > 0 && (
@@ -26,7 +25,7 @@ export default async function AdminPage() {
           />
         </div>
       )}
-      <AdminView initial={overview} affiliates={affiliates} />
+      <AdminView initial={overview} />
     </>
   );
 }

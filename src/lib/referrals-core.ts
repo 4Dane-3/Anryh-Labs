@@ -1,4 +1,4 @@
-// Affiliates, the parts with no database: how much credit a deposit earns, how a refund or chargeback
+// Former affiliate program (removed; kept for refunds of old credit and page addresses), the parts with no database: how much credit a deposit earns, how a refund or chargeback
 // takes its share back, what a join request must contain, and the new agent's page address. Pure, so
 // tests can check every number. The pipeline is referrals.ts.
 
