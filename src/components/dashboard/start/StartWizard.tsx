@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight, Check, Info, Loader2 } from "lucide-react";
-import { confirmMetaCard, launchCampaign, saveBatchPlan, saveCrm, saveLeadGoal, setCreativeMode, startSetupFee } from "@/app/dashboard/actions";
+import { confirmMetaCard, saveCrm, saveLeadGoal } from "@/app/dashboard/actions";
+import { useControl } from "@/components/dashboard/control";
 import { BrandSetup, type BrandInitial } from "@/components/dashboard/BrandSetup";
 import { PresenterSetup, type PresenterInitial } from "@/components/dashboard/PresenterSetup";
 import { CreativeContext, type CreativeContextInitial } from "@/components/dashboard/CreativeContext";
 import { LEAD_GOALS, leadOffer, setupOptionsFor, type LeadGoal } from "@/lib/roofing/setup-options";
 import { isLocalVertical } from "@/lib/verticals";
-import { MIGZ_MONTHLY_CENTS, SETUP_FEE_CENTS } from "@/lib/campaign";
 import { CampaignFlow, type CampaignStart } from "@/components/dashboard/start/CampaignFlow";
 import { listCampaignTopics, type CampaignSlot } from "@/lib/batch";
 import { AddFunds } from "@/components/dashboard/FundsControls";
@@ -30,16 +30,14 @@ import { BookingStep, BusinessStep, MetaStep, MigzModeStep, SlackStep, type Busi
 
 type StepState = { key: string; done: boolean; missing: string | null };
 
-type Props = {
+export type Props = {
   steps: StepState[];
   profile: Profile;
   slug: string;
   balanceCents: number;
   fundsAddedCents: number; // everything added so far: sets the fee (20%, then 12% after $20,000)
-  setupFeePaidAt: string | null;
   stripeConnected: boolean;
   /** Whether Emma (the AI caller) is set up for this business type, so setup never promises calls she can't make */
-  emmaReady?: boolean;
   /** Roofers and clinics: the card Meta bills on their own ad account (they have no ad funds) */
   metaCard?: { at: string | null; label: string | null; billingUrl: string; account: string | null } | null;
   connected: boolean; // Meta ad account linked and Migz configured
@@ -78,7 +76,6 @@ const TITLES: Record<string, { title: string; blurb: string }> = {
   vertical: { title: "What kind of business?", blurb: "Setup and your ads are built for your trade." },
   business: { title: "Your business", blurb: "Your agency or IMO, your business email and the number leads reach you on." },
   meta: { title: "Your Meta ad account", blurb: "Share your ad account and Facebook Page with Anryh Labs, so Migz can run your ads." },
-  setup_fee: { title: `Setup fee: ${usd(SETUP_FEE_CENTS, { cents: false })}`, blurb: "One time, to Anryh Labs LLC, before anything else. It covers setting up your ad account, your first campaign and your pages." },
   profile: { title: "Your profile", blurb: "Your name, photo and a short bio. People see this before they book." },
   page: { title: "Your booking page", blurb: "Where your ads send people: your page here, or your own." },
   slack: { title: "Slack", blurb: "Where Migz tells you about new leads and bookings, and sends your morning summary." },
@@ -93,7 +90,6 @@ const TITLES: Record<string, { title: string; blurb: string }> = {
 /** What changes for a roofing company. */
 const ROOF_TITLES: Record<string, { title: string; blurb: string }> = {
   business: { title: "Your business", blurb: "Your business email and the number homeowners reach you on." },
-  setup_fee: { title: `Setup: ${usd(SETUP_FEE_CENTS, { cents: false })}, then ${usd(MIGZ_MONTHLY_CENTS, { cents: false })}/month`, blurb: "A one-time setup fee to Anryh Labs LLC, then Migz AI monthly: Meta ads, Google ads and Emma. Cancel anytime." },
   profile: { title: "Your company", blurb: "Your company name, logo or photo and a short intro. Homeowners see this before they talk to you." },
   crm: { title: "Your CRM", blurb: "Leads are booked straight into your CRM's calendar. Tell us which one you use." },
   slack: { title: "Slack (optional)", blurb: "New leads also come to your email. Connect Slack if you'd like them there too." },
@@ -111,7 +107,6 @@ const WHY: Record<string, string> = {
   vertical: "Roofing companies and insurance agents get different ads, pages and setup steps. Your answer picks the right ones.",
   business: "Meta needs a real business behind every ad, and your agency or IMO goes in your ads' disclosures. Leads reach you on this number.",
   meta: "Your ads run from your own Meta ad account, so the account, its history and the spend are always yours. Sharing it with Anryh Labs lets Migz build and manage your campaigns without your password, and you can remove us any time.",
-  setup_fee: "It covers setting up your ad account, your first campaign and your booking page. It's charged once.",
   profile: "People book with someone they can see. Your name, photo and bio are on your booking page, and Meta checks that ads match a real person.",
   page: "This is where every ad sends people, so it has to be able to book: your hours set the times people can pick.",
   slack: "Migz tells you about new leads and bookings the moment they happen, and sends your morning summary there.",
@@ -124,7 +119,6 @@ const WHY: Record<string, string> = {
 };
 /** What changes for a hair transplant clinic (over the roofing wording, the same local-business setup). */
 const CLINIC_TITLES: Record<string, { title: string; blurb: string }> = {
-  setup_fee: { title: `Setup: ${usd(SETUP_FEE_CENTS, { cents: false })}, then ${usd(MIGZ_MONTHLY_CENTS, { cents: false })}/month`, blurb: "A one-time setup fee to Anryh Labs LLC, then Migz AI monthly: Meta ads, video ads and Emma. Cancel anytime." },
   business: { title: "Your clinic", blurb: "Your clinic email and the number patients reach you on." },
   profile: { title: "Your clinic's profile", blurb: "Your clinic name, logo or photo and a short intro. Patients see this before they talk to you." },
   crm: { title: "Your CRM", blurb: "Consultations are booked straight into your CRM's calendar. Tell us which one you use." },
@@ -136,7 +130,6 @@ const CLINIC_TITLES: Record<string, { title: string; blurb: string }> = {
 };
 const CLINIC_WHY: Record<string, string> = {
   business: "Every lead and booking is emailed to this address, and patients reach you on this number. It's the call button on your ads and pages.",
-  setup_fee: "The one-time setup fee covers setting up your ad account, booking page, ad address and first campaign. The monthly fee is Migz running your Meta ads, the videos, and Emma calling and booking your consultations. Your ad spend is separate: Meta bills it to your own card.",
   profile: "People see your clinic name, logo and intro on your landing pages before they ask for a consultation. A clinic they can recognise gets more requests.",
   address:
     "Every Facebook and Instagram ad sends people to this address on your own domain, so the ad, the page and your clinic all match. People trust a link with your clinic's name in it, and the address stays yours if you ever leave. Your main website isn't touched: only this one address points at us, and we build your booking page in your website's fonts and colours.",
@@ -150,7 +143,6 @@ const CLINIC_WHY: Record<string, string> = {
 const ROOF_WHY: Record<string, string> = {
   business: "Every lead and booking is emailed to this address, and homeowners reach you on this number. It's the call button on your ads and pages.",
   meta: "Your Facebook and Instagram ads run from your own Meta ad account, so the account, its history and the spend are always yours. Sharing it with Anryh Labs lets Migz run your ads without your password, and you can remove us any time.",
-  setup_fee: "The one-time setup fee covers setting up your ad account, booking page, ad address and first campaign. The monthly fee is Migz running your Meta and Google ads, the videos, and Emma calling and booking your homeowners. Your ad spend is separate: Meta bills it to your own card.",
   profile: "Homeowners see your company name, logo and intro on your landing pages before they ask for a quote. A company they can recognise gets more requests.",
   address:
     "Every ad, on Facebook, Instagram and Google, sends people to this address on your own domain, so the ad, the page and your company all match. Homeowners trust a link with your name in it, Google ranks ads higher when the page matches the search, and the address stays yours if you ever leave. Your main website isn't touched: only this one address points at us, and we build the pages in your website's fonts and colours.",
@@ -228,66 +220,6 @@ function StepShell({
         )}
       </AnimatePresence>
     </Panel>
-  );
-}
-
-/** Step 3: the one-time setup fee (roofers: the Migz AI subscription), paid on Stripe's page. Done when Stripe confirms it. */
-function SetupFeeStep({ stripeConnected, contactEmail, roof, clinic, emmaReady = true }: { stripeConnected: boolean; contactEmail: string; roof: boolean; clinic?: boolean; emmaReady?: boolean }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const pay = () =>
-    start(async () => {
-      setError(null);
-      const res = await startSetupFee();
-      if (res.ok) window.location.href = res.url;
-      else setError(res.error);
-    });
-  return (
-    <div className="space-y-4">
-      {roof ? (
-        <>
-          <ul className="space-y-1.5 text-[13px] text-fg-muted">
-            <li>· Migz AI runs your Facebook, Instagram{clinic ? "" : " and Google"} ads every day: campaigns, budgets and new ads</li>
-            <li>
-              {emmaReady
-                ? `· Emma, your AI assistant, calls everyone who asks for ${clinic ? "a consultation" : "a quote"} within about a minute and books the ones who fit`
-                : `· Emma, your AI assistant, to call everyone who asks for ${clinic ? "a consultation" : "a quote"} and book the ones who fit (we switch her on for you; until then new requests come to your email)`}
-            </li>
-            <li>· Video ads with real hooks, your {clinic ? "area and your surgeon's credentials" : "towns and your certifications"}, sent to you for approval</li>
-            <li>· Landing pages on your own domain, {clinic ? "consultation" : "inspection"} reminders and a summary every 3 days</li>
-          </ul>
-          <p className="text-[13px] text-fg-muted">
-            Today: the {usd(SETUP_FEE_CENTS, { cents: false })} setup fee and your first month ({usd(SETUP_FEE_CENTS + MIGZ_MONTHLY_CENTS, { cents: false })} in all), paid to Anryh Labs LLC. Then {usd(MIGZ_MONTHLY_CENTS, { cents: false })} a month, no contract. Your ad spend is separate: Meta bills it to your own card, and you see every charge in Meta.
-          </p>
-        </>
-      ) : (
-        <>
-          <ul className="space-y-1.5 text-[13px] text-fg-muted">
-            <li>· Your Meta ad account, page and lead form connected and checked</li>
-            <li>· Your first campaign planned and built, with its ads made for you</li>
-            <li>· Your booking page and calendar ready for calls</li>
-          </ul>
-          <p className="text-[13px] text-fg-muted">
-            Paid once. After this, the only cost is the fee on the ad funds you add (20%, then 12% once you&apos;ve added $20,000 in all).
-          </p>
-        </>
-      )}
-      {stripeConnected ? (
-        <Button className="bg-[#ff7a1a] text-white hover:bg-[#ff7a1a]/90" disabled={pending} onClick={pay}>
-          {pending ? <Loader2 className="animate-spin" /> : null}
-          {roof ? `Pay ${usd(SETUP_FEE_CENTS + MIGZ_MONTHLY_CENTS, { cents: false })}: setup + first month` : `Pay ${usd(SETUP_FEE_CENTS, { cents: false })} setup fee`}
-        </Button>
-      ) : (
-        <p className="text-[13px] text-fg-muted">
-          Card payments aren&apos;t switched on yet. Email{" "}
-          <a className="text-fg underline-offset-4 hover:underline" href={`mailto:${contactEmail}?subject=${encodeURIComponent("My setup fee")}`}>
-            {contactEmail}
-          </a>{" "}
-          and we&apos;ll take it another way.
-        </p>
-      )}
-      {error && <p className="text-[13px] text-bad">{error}</p>}
-    </div>
   );
 }
 
@@ -403,7 +335,8 @@ function LeadGoalPicker({ initial }: { initial: LeadGoal | null }) {
   );
 }
 
-function PlanStep({ plan, balanceCents, onSaved }: { plan: Props["plan"]; balanceCents: number; onSaved: () => void }) {
+export function PlanStep({ plan, balanceCents, onSaved }: { plan: Props["plan"]; balanceCents: number; onSaved: () => void }) {
+  const act = useControl();
   const router = useRouter();
   return (
     <CampaignFlow
@@ -414,7 +347,7 @@ function PlanStep({ plan, balanceCents, onSaved }: { plan: Props["plan"]; balanc
       needsBalance={false}
       askRunMode={false}
       onConfirm={async (choice) => {
-        const res = await saveBatchPlan(choice);
+        const res = await act("saveBatchPlan", choice);
         if (res.ok) {
           router.refresh();
           onSaved();
@@ -431,7 +364,8 @@ const CREATIVE_OPTIONS = [
   { value: "both", title: "Both", detail: "Start with your own, and let Migz make more to test new ideas." },
 ] as const;
 
-function CreativesStep({ mode, count, onSaved }: { mode: Props["creativeMode"]; count: number; onSaved: () => void }) {
+export function CreativesStep({ mode, count, onSaved, creativesHref = "/dashboard/creatives" }: { mode: Props["creativeMode"]; count: number; onSaved: () => void; creativesHref?: string }) {
+  const act = useControl();
   const router = useRouter();
   const [picked, setPicked] = useState(mode);
   const [pending, start] = useTransition();
@@ -441,7 +375,7 @@ function CreativesStep({ mode, count, onSaved }: { mode: Props["creativeMode"]; 
     start(async () => {
       setPicked(m);
       setError(null);
-      const res = await setCreativeMode(m);
+      const res = await act("setCreativeMode", m);
       if (!res.ok) return setError(res.error);
       router.refresh();
       onSaved();
@@ -472,7 +406,7 @@ function CreativesStep({ mode, count, onSaved }: { mode: Props["creativeMode"]; 
           <p className="min-w-0 flex-1 text-[13px] text-fg-muted">
             {count > 0 ? `${count} upload${count === 1 ? "" : "s"} ready.` : "No uploads yet."} Add photos or videos on the Creatives page.
           </p>
-          <Link href="/dashboard/creatives" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline">
+          <Link href={creativesHref} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline">
             Open Creatives <ArrowUpRight className="size-3.5" />
           </Link>
         </div>
@@ -483,7 +417,6 @@ function CreativesStep({ mode, count, onSaved }: { mode: Props["creativeMode"]; 
 }
 
 export function StartWizard(props: Props) {
-  const router = useRouter();
   // The business type is set by Anryh Labs when they invite the client: setup never asks
   const roof = isLocalVertical(props.plan.start.vertical);
   const clinic = props.plan.start.vertical === "hair_clinic";
@@ -493,8 +426,6 @@ export function StartWizard(props: Props) {
   const doneCount = counted.filter((s) => s.done).length;
   const firstTodo = shown.find((s) => !s.done && required(s.key))?.key ?? null;
   const [open, setOpen] = useState<string | null>(firstTodo);
-  const [launching, startLaunch] = useTransition();
-  const [launchError, setLaunchError] = useState<string | null>(null);
 
   const stateOf = (k: string) => props.steps.find((s) => s.key === k)!;
   const ready = doneCount === counted.length;
@@ -505,19 +436,10 @@ export function StartWizard(props: Props) {
     setOpen(next ?? null);
   };
 
-  const launch = () =>
-    startLaunch(async () => {
-      setLaunchError(null);
-      const res = await launchCampaign();
-      if (!res.ok) return setLaunchError(res.error);
-      router.push("/dashboard/brain?started=1");
-    });
-
   const summaries: Record<string, string> = {
     business: roof ? props.business.business_email || "Saved" : props.business.agency_name,
     meta: props.meta.linked ? `Ad account ${props.meta.linked.adAccount}` : "",
     slack: "Connected",
-    setup_fee: props.setupFeePaidAt ? `${roof ? "Started" : "Paid"} ${new Date(props.setupFeePaidAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : "",
     profile: props.profile.full_name,
     page: props.booking.choice === "own" ? `Your own page: ${props.booking.ownUrl.replace(/^https?:\/\//, "")}` : `Live at /${props.slug}`,
     crm: props.crm,
@@ -539,7 +461,6 @@ export function StartWizard(props: Props) {
   const body: Record<string, React.ReactNode> = {
     business: <BusinessStep initial={props.business} roof={roof} clinic={clinic} onSaved={() => advance("business")} />,
     meta: <MetaStep {...props.meta} onSaved={() => advance("meta")} />,
-    setup_fee: <SetupFeeStep stripeConnected={props.stripeConnected} contactEmail={props.contactEmail} roof={roof} clinic={clinic} emmaReady={props.emmaReady} />,
     profile: <ProfileForm profile={{ ...props.profile, vertical: props.plan.start.vertical }} onSaved={() => advance("profile")} />,
     page: <BookingStep {...props.booking} slug={props.slug} onSaved={() => advance("page")} />,
     crm: <CrmStep initial={props.crm} vertical={props.plan.start.vertical} onSaved={() => advance("crm")} />,
@@ -614,32 +535,20 @@ export function StartWizard(props: Props) {
         </StepShell>
       ))}
 
-      {(
-        <Panel className={cn("mt-6 px-5 py-5", ready && !props.completed && "border-brand/40")}>
-          <h2 className="text-sm font-semibold text-fg">{props.completed ? "Your campaign" : "Start your campaign"}</h2>
+      <Panel className={cn("mt-6 px-5 py-5", ready && !props.completed && "border-good/40")}>
+        <h2 className="text-sm font-semibold text-fg">{props.completed ? "Your campaign is live" : ready ? "You're all set" : "What happens next"}</h2>
+        <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
           {props.completed ? (
-            <p className="mt-1 text-[13px] text-fg-muted">
-              You&apos;re set up. Start new campaigns from the <Link href="/dashboard" className="text-fg underline-offset-4 hover:underline">Overview</Link>, or <Link href="/dashboard/brain" className="text-fg underline-offset-4 hover:underline">watch Migz work</Link>.
-            </p>
-          ) : (
             <>
-              <p className="mt-1 text-[13px] text-fg-muted">
-                {ready
-                  ? "This starts your first campaign. Migz sets it up and makes every ad for it on day one. In Ask me first mode, nothing goes live until you approve it."
-                  : `Finish ${counted.length - doneCount} more step${counted.length - doneCount === 1 ? "" : "s"} to start.`}
-              </p>
-              {!props.connected && ready && (
-                <p className="mt-2 text-[13px] text-brand">Your Meta ad account isn&apos;t linked yet. Once we accept your partner request, this button will work.</p>
-              )}
-              {launchError && <p className="mt-2 text-[13px] text-bad">{launchError}</p>}
-              <Button className="mt-4 bg-brand text-brand-fg hover:bg-brand/90" disabled={!ready || launching || !props.connected} onClick={launch}>
-                {launching ? <Loader2 className="animate-spin" /> : null}
-                Start my campaign
-              </Button>
+              Your ads are running. See how they&apos;re doing on the <Link href="/dashboard" className="text-fg underline-offset-4 hover:underline">Overview</Link>, and send us new footage anytime from <Link href="/dashboard/film" className="text-fg underline-offset-4 hover:underline">Film for us</Link>.
             </>
+          ) : ready ? (
+            "We take it from here: our team builds your campaign, makes your first ads and launches them. We'll message you when they're live. Nothing to pay us here; Meta bills your ad spend to your own card."
+          ) : (
+            `Finish ${counted.length - doneCount} more step${counted.length - doneCount === 1 ? "" : "s"}, then our team builds and launches your campaign. You never pay us here: Meta bills your ad spend to your own card.`
           )}
-        </Panel>
-      )}
+        </p>
+      </Panel>
     </div>
   );
 }

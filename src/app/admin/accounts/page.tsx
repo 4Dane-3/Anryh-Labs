@@ -6,6 +6,8 @@ import { VERTICAL_LABELS } from "@/lib/verticals";
 import { PageHead } from "@/components/admin/AdminShell";
 import { Badge, EmptyState, Panel } from "@/components/dashboard/ui";
 import { cn } from "@/lib/utils";
+import { providerHealth } from "@/lib/providers/health";
+import { ProviderHealth } from "@/components/admin/accounts/ProviderHealth";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Accounts · Admin" };
@@ -14,10 +16,11 @@ const usd = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { maxim
 
 // Every client account staff run, with what needs a decision first. Open one to run it.
 export default async function AccountsPage() {
-  const [overview, { data: proposed }, { data: waiting }] = await Promise.all([
+  const [overview, { data: proposed }, { data: waiting }, health] = await Promise.all([
     getAdminOverview(),
     supabaseAdmin.from("ad_actions").select("agent_id").eq("status", "proposed"),
     supabaseAdmin.from("creative_jobs").select("agent_id").eq("stage", "awaiting_approval"),
+    providerHealth(), // free checks, cached 10 minutes: HeyGen balance, Higgsfield, Meta, render worker
   ]);
   const needs = new Map<string, number>();
   for (const r of [...(proposed ?? []), ...(waiting ?? [])]) needs.set(r.agent_id, (needs.get(r.agent_id) ?? 0) + 1);
@@ -26,6 +29,7 @@ export default async function AccountsPage() {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
       <PageHead eyebrow="Accounts" title="Client accounts" description="Every account you run. Open one to see its campaigns, creatives and Migz, and to approve what Migz wants to do." />
+      <ProviderHealth health={health} />
       {accounts.length ? (
         <Panel className="overflow-hidden">
           <ul className="divide-y divide-line">

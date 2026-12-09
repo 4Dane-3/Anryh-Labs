@@ -3,13 +3,12 @@ import { billsMetaDirect } from "@/lib/campaign";
 import { isRoofer, words } from "@/lib/verticals";
 import { DateTime } from "luxon";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { isAnryhAdmin, requireSetUpAgent } from "@/lib/auth";
+import { requireSetUpAgent } from "@/lib/auth";
 import { getMigzUpdate } from "@/lib/dashboard/status";
 import { integrations, migzReadyFor } from "@/lib/integrations";
 import {
   getAdActions,
   getBalanceCents,
-  getProposedActions,
   getDailyMetrics,
   getUpcomingBookings,
   getLiveAdCount,
@@ -23,8 +22,6 @@ import { LiveBrainCard } from "@/components/dashboard/brain/BrainCard";
 import { getBrainLive } from "@/lib/migz/brain";
 import { closeEndedBatch, ensureBatchSetAside, getBatchProgress, getOpenBatch, getRecentBatches } from "@/lib/dashboard/batches";
 import { BatchCard } from "@/components/dashboard/batch/BatchCard";
-import { StartBatchButton } from "@/components/dashboard/batch/StartBatch";
-import { getCampaignStart } from "@/lib/dashboard/campaign-plan";
 import { getOutcomeItems } from "@/lib/dashboard/outcomes";
 import { OutcomeList } from "@/components/dashboard/OutcomeAsk";
 
@@ -33,27 +30,19 @@ export default async function OverviewPage() {
   // A batch past its last day is closed (with its results) before the page reads it
   await closeEndedBatch(agent).catch(() => null);
   await ensureBatchSetAside(agent).catch(() => null);
-  const [metrics, balance, upcoming, actions, proposals, brain, openBatch, pastBatches, liveAds] = await Promise.all([
+  const [metrics, balance, upcoming, actions, brain, openBatch, pastBatches, liveAds] = await Promise.all([
     getDailyMetrics(agent, 30),
     getBalanceCents(agent.id),
     getUpcomingBookings(agent.id, 5),
     getAdActions(agent.id, 6),
-    getProposedActions(agent.id),
     getBrainLive(agent),
     getOpenBatch(agent.id),
     getRecentBatches(agent.id, 4),
     getLiveAdCount(agent.id),
   ]);
   const activeBatch = openBatch?.status === "active" ? openBatch : null;
-  const [update, canReview, start, outcomesDue] = await Promise.all([getMigzUpdate(agent), isAnryhAdmin(), getCampaignStart(agent), getOutcomeItems(agent, { due: true, limit: 5 })]);
+  const [update, outcomesDue] = await Promise.all([getMigzUpdate(agent), getOutcomeItems(agent, { due: true, limit: 5 })]);
   const batchProgress = activeBatch ? await getBatchProgress(agent, activeBatch) : null;
-  const batchBlocked = !agent.onboarding_completed_at
-    ? "Finish setting up first"
-    : !migzReadyFor(agent)
-      ? "Your ad account isn't linked yet"
-      : activeBatch
-        ? `Your campaign is rolling: this week's cycle ends ${activeBatch.ends_on}, and the next starts on its own`
-        : null;
   const recentlyRan =
     !!agent.migz_last_operator_at && DateTime.now().diff(DateTime.fromISO(agent.migz_last_operator_at), "minutes").minutes < 10;
 
@@ -85,7 +74,7 @@ export default async function OverviewPage() {
         : "";
   // The campaign in one or two plain sentences, from the same numbers as the row below
   const summary = agent.ads_paused
-    ? "Your ads are paused, so nothing is spending right now. Migz AI picks up again when you turn them back on."
+    ? "Your ads are paused, so nothing is spending right now. Our team will turn them back on with you."
     : !hasMetrics
       ? "Your ads haven't spent anything yet. Once they run, this shows what you spent and how many calls they booked."
       : `Migz AI has ${liveAds} ad${liveAds === 1 ? "" : "s"} running. Over the last 30 days you spent ${usd(spend)} and booked ${leads} call${leads === 1 ? "" : "s"} from your ads${costPerCall ? `, about ${usd(costPerCall)} each` : ""}.${money}`;
@@ -98,8 +87,8 @@ export default async function OverviewPage() {
           className="mb-6 flex items-center gap-4 rounded-2xl border border-brand/40 bg-brand/[0.08] px-5 py-4 backdrop-blur-xl transition-colors hover:bg-brand/[0.12]"
         >
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-fg">Finish setting up to start your first campaign</span>
-            <span className="block text-[13px] text-fg-muted">Profile, booking page, funds, plan and creatives. About 10 minutes.</span>
+            <span className="block text-sm font-semibold text-fg">Finish your setup so we can build your campaign</span>
+            <span className="block text-[13px] text-fg-muted">Your business details, Meta access and profile. About 10 minutes, nothing to pay.</span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-brand-fg">
             Anryh Labs Client Setup <ArrowRight className="size-3.5" />
@@ -129,9 +118,11 @@ export default async function OverviewPage() {
           </h1>
           <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-fg-muted">{summary}</p>
           <div className="mt-6 flex flex-wrap items-center gap-4">
-            <StartBatchButton balanceCents={balance} disabledReason={batchBlocked} start={start.initial} own={start.own} />
-            <Link href="/dashboard/brain" className="inline-flex items-center gap-1 text-sm text-fg hover:underline hover:underline-offset-4">
-              See what Migz AI is doing <ArrowUpRight className="size-4" />
+            <Link href="/dashboard/ads" className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#26282a] transition-transform active:scale-95">
+              See your ads <ArrowRight className="size-4" />
+            </Link>
+            <Link href="/dashboard/creatives" className="inline-flex items-center gap-1 text-sm text-fg hover:underline hover:underline-offset-4">
+              Your creatives <ArrowUpRight className="size-4" />
             </Link>
           </div>
         </div>
@@ -223,10 +214,10 @@ export default async function OverviewPage() {
             connected={migzReadyFor(agent)}
             mode={agent.migz_mode}
             recentlyRan={recentlyRan}
-            proposals={proposals}
+            proposals={[]}
             actions={actions}
             update={update}
-            canReview={canReview}
+            canReview={false}
           />
         </Panel>
         <Panel className="lg:col-span-2">

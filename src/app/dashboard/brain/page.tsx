@@ -2,7 +2,6 @@ import { requireSetUpAgent } from "@/lib/auth";
 import { getBrainBoard, getBrainLive } from "@/lib/migz/brain";
 import { BrainView } from "@/components/dashboard/brain/BrainView";
 import { PageHeader } from "@/components/dashboard/ui";
-import { getProposedActions } from "@/lib/dashboard/queries";
 import { PageAnalyticsPanel } from "@/components/admin/PageAnalytics";
 import { landingUrl } from "@/lib/booking/sites";
 import { JumpTabs } from "@/components/dashboard/JumpTabs";
@@ -30,7 +29,7 @@ export const dynamic = "force-dynamic";
 export default async function BrainPage({ searchParams }: { searchParams: Promise<{ started?: string }> }) {
   const { started } = await searchParams;
   const agent = await requireSetUpAgent();
-  const [live, board, proposals, batch] = await Promise.all([getBrainLive(agent), getBrainBoard(agent), getProposedActions(agent.id), getActiveBatch(agent.id)]);
+  const [live, board, batch] = await Promise.all([getBrainLive(agent), getBrainBoard(agent), getActiveBatch(agent.id)]);
   const plan = batch ? await getBatchPlan(batch.id) : null;
   return (
     <>
@@ -55,7 +54,7 @@ export default async function BrainPage({ searchParams }: { searchParams: Promis
         board={JSON.parse(JSON.stringify(board))}
         agentId={agent.id}
         justStarted={started === "1"}
-        approvals={agent.migz_mode === "approve" || proposals.length ? JSON.parse(JSON.stringify(proposals)) : null}
+        approvals={null} // our team approves from the staff console
         // What the ads' visitors do on the page (their partner-site page when they have one): what Migz reads too
         pageAnalytics={<PageAnalyticsPanel mine={{ pageUrl: landingUrl(agent.slug) }} />}
       />

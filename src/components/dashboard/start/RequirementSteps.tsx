@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Check, Copy, Loader2 } from "lucide-react";
-import { chooseMigzMode, connectSlack, saveBusinessInfo, saveMetaAccess, setBookingChoice } from "@/app/dashboard/actions";
+import { useControl } from "@/components/dashboard/control";
+import { connectSlack, saveBusinessInfo, saveMetaAccess, setBookingChoice } from "@/app/dashboard/actions";
 import { RUN_MODES } from "@/components/dashboard/start/CampaignFlow";
 import { displayPhone } from "@/lib/booking/call";
 import { Button, Label, inputClass } from "@/components/dashboard/ui";
@@ -349,6 +350,7 @@ export function SlackStep({ inviteUrl, contactEmail, current, onSaved }: { invit
 
 /** The last step: Migz runs the ads on its own, or asks before every new ad and change. */
 export function MigzModeStep({ current, onSaved }: { current: "auto" | "approve" | null; onSaved: () => void }) {
+  const act = useControl();
   const [picked, setPicked] = useState(current);
   const { pending, error, run } = useSave(onSaved);
   return (
@@ -366,7 +368,7 @@ export function MigzModeStep({ current, onSaved }: { current: "auto" | "approve"
               disabled={pending}
               onClick={() => {
                 setPicked(mode);
-                run(() => chooseMigzMode(mode));
+                run(() => act("chooseMigzMode", mode));
               }}
               className={cn("rounded-lg border px-4 py-3 text-left transition-colors", on ? "border-brand/60 bg-brand/[0.08]" : "border-line hover:border-line-strong hover:bg-white/[0.03]")}
             >

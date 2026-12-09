@@ -10,13 +10,12 @@ import {
   CalendarDays,
   Film,
   Gauge,
+  Megaphone,
+  Video,
   Handshake,
-  ListChecks,
   Lock,
   LogOut,
-  Mail,
   Menu,
-  PanelsTopLeft,
   Rocket,
   Settings,
   Search,
@@ -31,28 +30,30 @@ import { FetchedBrainCard } from "@/components/dashboard/brain/BrainCard";
 import { cn } from "@/lib/utils";
 
 // The everyday places sit in the pill; the rest live in the menu
+// Our team runs every account from the staff console: clients see their results, ads and creatives, and
+// send us footage. Nothing here changes their campaigns.
 const MAIN = [
   { href: "/dashboard", label: "Overview", icon: Gauge },
-  { href: "/dashboard/brain", label: "Migz AI Brain", icon: BrainCircuit },
-  { href: "/dashboard/funds", label: "Ad funds", icon: Wallet },
+  { href: "/dashboard/ads", label: "Ads", icon: Megaphone },
+  { href: "/dashboard/creatives", label: "Creatives", icon: Film },
+  { href: "/dashboard/film", label: "Film for us", icon: Video },
 ];
 const MORE = [
   { href: "/dashboard/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/dashboard/clients", label: "Clients", icon: Users },
-  { href: "/dashboard/emails", label: "Automated emails", icon: Mail },
-  { href: "/dashboard/creatives", label: "Creatives", icon: Film },
-  { href: "/dashboard/landing", label: "My page", icon: PanelsTopLeft },
-  { href: "/dashboard/questions", label: "Questions", icon: ListChecks },
+  { href: "/dashboard/funds", label: "Ad funds", icon: Wallet },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 // Before the first campaign starts, only Start here and the pages its steps send the agent to are open
 // (the pages themselves enforce it: requireSetUpAgent)
-const OPEN_DURING_SETUP = new Set(["/dashboard/start", "/dashboard/calendar", "/dashboard/questions", "/dashboard/creatives"]);
+const OPEN_DURING_SETUP = new Set(["/dashboard/start", "/dashboard/calendar", "/dashboard/questions", "/dashboard/creatives", "/dashboard/film"]);
 
 type AgentSummary = { name: string; slug: string; photoUrl: string | null; roof?: boolean; roofer?: boolean; /** Meta bills their card: "Billing", not "Ad funds" */ direct?: boolean };
 
 /** The pill's places: an account Meta bills directly sees Billing (its spend and Meta's charges), not Ad funds. */
-const mainFor = (agent: AgentSummary) => MAIN.map((n) => (n.href === "/dashboard/funds" && agent.direct ? { ...n, label: "Billing" } : n));
+const mainFor = () => MAIN;
+/** The menu: an account Meta bills directly has no ad funds with us, so no funds page. */
+const moreFor = (agent: AgentSummary) => MORE.filter((n) => !(n.href === "/dashboard/funds" && agent.direct));
 
 const isActive = (pathname: string, href: string) => (href === "/dashboard" ? pathname === href : pathname.startsWith(href));
 
@@ -184,8 +185,8 @@ function MenuSheet({ agent, devLogin, setupDone, staff, onClose }: { agent: Agen
         <nav className="flex-1 space-y-0.5 overflow-y-auto">
           {item("/dashboard/start", "Anryh Labs Client Setup", Rocket)}
           {/* the pill holds these on wide screens; on phones they're only here */}
-          <div className="lg:hidden">{mainFor(agent).map((n) => item(n.href, n.label, n.icon))}</div>
-          {MORE.map((n) => item(n.href, n.label, n.icon))}
+          <div className="lg:hidden">{mainFor().map((n) => item(n.href, n.label, n.icon))}</div>
+          {moreFor(agent).map((n) => item(n.href, n.label, n.icon))}
           {/* Referral check-ins and Google Ads follow roofing's playbook for now */}
           {agent.roofer && item("/dashboard/referrals", "Referrals", Handshake)}
           {agent.roofer && item("/dashboard/google", "Google Ads", Search)}
@@ -269,7 +270,7 @@ export function TopBar({
         </Link>
 
         <nav aria-label="Dashboard" className="hidden items-center gap-0.5 rounded-2xl border border-white/20 bg-white/10 p-1 backdrop-blur-xl lg:flex">
-          {mainFor(agent).map(({ href, label }) => {
+          {mainFor().map(({ href, label }) => {
             if (!setupDone)
               return (
                 <span key={href} aria-disabled="true" title="Opens once your first campaign starts" className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm text-fg-faint">

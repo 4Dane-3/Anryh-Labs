@@ -68,6 +68,7 @@ export default async function AccountLayout({ params, children }: { params: Prom
             { href: `${base}/campaigns`, label: "Campaigns" },
             { href: `${base}/creatives`, label: "Creatives" },
             { href: `${base}/approvals`, label: "Approvals", count: (proposals ?? 0) + (videos ?? 0) },
+            { href: `${base}/footage`, label: "Footage" },
             { href: `${base}/market`, label: "Market" },
           ]}
         />
