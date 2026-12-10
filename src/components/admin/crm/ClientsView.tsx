@@ -22,6 +22,26 @@ import { cn } from "@/lib/utils";
 const TONE_TEXT = { neutral: "text-fg-muted", accent: "text-brand", good: "text-good", bad: "text-bad" } as const;
 const PAGE = 200;
 
+type AddedFilter = { kind: "all" } | { kind: "preset"; id: "today" | "7d" | "30d" | "month" } | { kind: "day"; day: string } | { kind: "range"; from: string; to: string };
+const ADDED_PRESETS = [
+  { id: "today", label: "Added today" },
+  { id: "7d", label: "Last 7 days" },
+  { id: "30d", label: "Last 30 days" },
+  { id: "month", label: "This month" },
+] as const;
+const localDay = (iso: string) => DateTime.fromISO(iso).toISODate()!;
+
+/** Whether a client added at `iso` passes the date filter (local time, whole days). */
+function addedMatches(f: AddedFilter, iso: string, now: number) {
+  if (f.kind === "all") return true;
+  const day = localDay(iso);
+  if (f.kind === "day") return day === f.day;
+  if (f.kind === "range") return (!f.from || day >= f.from) && (!f.to || day <= f.to);
+  const today = DateTime.fromMillis(now).startOf("day");
+  const from = f.id === "today" ? today : f.id === "7d" ? today.minus({ days: 6 }) : f.id === "30d" ? today.minus({ days: 29 }) : today.startOf("month");
+  return day >= from.toISODate()!;
+}
+
 function csvEscape(v: unknown) {
   const s = v == null ? "" : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -34,6 +54,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
   const [status, setStatus] = useState<ClientStatus | "all">("all");
   const [filterCol, setFilterCol] = useState<{ id: string; value: string } | null>(null);
   const [industry, setIndustry] = useState<string>("all");
+  const [added, setAdded] = useState<AddedFilter>({ kind: "all" });
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [modal, setModal] = useState<null | "add" | "import" | "column" | "followup" | "copy" | "info">(null);
@@ -62,12 +83,23 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
     return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [clients]);
 
+  // The latest days clients were added, with counts: one pick finds a CSV import
+  const recentDays = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of clients) {
+      const d = localDay(c.created_at);
+      m.set(d, (m.get(d) ?? 0) + 1);
+    }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7);
+  }, [clients]);
+
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const digits = needle.replace(/\D/g, "");
     return clients.filter((c) => {
       if (status !== "all" && (statusOverride[c.id] ?? c.status) !== status) return false;
       if (industry !== "all" && (industry === "__none" ? !!c.industry : c.industry !== industry)) return false;
+      if (!addedMatches(added, c.created_at, now)) return false;
       if (filterCol) {
         const v = c.custom[filterCol.id];
         if (filterCol.value === "__empty" ? v != null && v !== "" : String(v ?? "") !== filterCol.value) return false;
@@ -82,7 +114,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
         Object.values(c.custom).some((v) => typeof v === "string" && v.toLowerCase().includes(needle))
       );
     });
-  }, [clients, q, status, industry, filterCol, statusOverride]);
+  }, [clients, q, status, industry, filterCol, statusOverride, added, now]);
 
   const exportCsv = () => {
     const head = ["Contact", "Email", "Phone", "Company", "Industry", "Status", ...columns.map((c) => c.label), "Added"];
@@ -120,6 +152,56 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
               ))}
               <option value="__none">No industry</option>
             </select>
+          )}
+          <select
+            aria-label="Filter by date added"
+            className={cn(inputClass, "h-8 w-auto py-0 text-[13px] [&>option]:bg-[#26282a] [&>optgroup]:bg-[#26282a]", added.kind === "all" && "text-fg-faint")}
+            value={added.kind === "all" ? "all" : added.kind === "preset" ? `p:${added.id}` : added.kind === "day" ? `d:${added.day}` : "range"}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "all") setAdded({ kind: "all" });
+              else if (v === "range") setAdded({ kind: "range", from: recentDays.at(-1)?.[0] ?? "", to: DateTime.fromMillis(now).toISODate()! });
+              else if (v.startsWith("p:")) setAdded({ kind: "preset", id: v.slice(2) as (typeof ADDED_PRESETS)[number]["id"] });
+              else setAdded({ kind: "day", day: v.slice(2) });
+            }}
+          >
+            <option value="all">Any date added</option>
+            {ADDED_PRESETS.map((p) => (
+              <option key={p.id} value={`p:${p.id}`}>
+                {p.label}
+              </option>
+            ))}
+            {recentDays.length > 0 && (
+              <optgroup label="Added on">
+                {recentDays.map(([day, n]) => (
+                  <option key={day} value={`d:${day}`}>
+                    {DateTime.fromISO(day).toFormat("ccc, LLL d")} ({n})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <option value="range">Custom range…</option>
+          </select>
+          {added.kind === "range" && (
+            <div className="flex items-center gap-1 text-[12px] text-fg-faint">
+              <input
+                type="date"
+                aria-label="Added from"
+                className={cn(inputClass, "h-8 w-auto py-0 text-[13px] [color-scheme:dark]")}
+                value={added.from}
+                max={added.to || undefined}
+                onChange={(e) => setAdded({ ...added, from: e.target.value })}
+              />
+              to
+              <input
+                type="date"
+                aria-label="Added to"
+                className={cn(inputClass, "h-8 w-auto py-0 text-[13px] [color-scheme:dark]")}
+                value={added.to}
+                min={added.from || undefined}
+                onChange={(e) => setAdded({ ...added, to: e.target.value })}
+              />
+            </div>
           )}
           {selectCols.length > 0 && (
             <select

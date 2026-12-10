@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { isAnryhAdmin } from "@/lib/auth";
 import { AdminTopBar } from "@/components/admin/AdminShell";
 import { GlassBackdrop } from "@/components/glass/GlassBackdrop";
+import { WorldClock } from "@/components/crm/WorldClock";
 
 export const maxDuration = 60;
 
@@ -20,6 +21,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <GlassBackdrop tone="admin" />
       <AdminTopBar />
       <main className="relative">{children}</main>
+      <WorldClock />
     </div>
   );
 }
