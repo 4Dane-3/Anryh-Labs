@@ -55,6 +55,19 @@ Needs migration `supabase/migrations/20261229000000_crm_call_notes.sql`, plus `E
 
 Cost per call: ElevenLabs bills transcription per minute for each channel (so twice the call length), and the Claude write-up is a few cents.
 
+## Voicemail when clients call back
+
+Clients see our caller ID (`TWILIO_CRM_CALLER_ID`) and call it back. In Twilio, open that number (Phone Numbers → Manage → Active numbers), and under **Voice configuration → A call comes in** set **Webhook** to `https://<your domain>/api/crm/call/voicemail` (HTTP POST). Without this the number plays Twilio's demo greeting.
+
+- The caller hears a short greeting and leaves up to 3 minutes; # or 6 seconds of silence ends it.
+- We match the caller to a client by phone. Known callers get a note on their page ("📞 Voicemail (0:42)" with the transcript); unknown numbers are still sent to Slack.
+- Migz DMs the team on Slack with who called, the transcript (ElevenLabs Scribe, about $0.01 a message) and a link to play it (CRM sign-in needed).
+- Needs migration `20270102000000_crm_voicemails.sql`. Hang-ups before the beep leave nothing and send no ping.
+
+## 9 AM tasks digest
+
+Every day at 9 AM Pacific (PST or PDT), Migz DMs the team one Slack message listing every open task due today (timed ones first) and every overdue task, with links to each client. Nothing is sent on a day with no tasks due. It runs from the crm-reminders cron (every 15 minutes) and goes once a day per agency (`crm_agencies.task_digest_on`, from the same migration). Each task's own reminder at its due time still goes out as before.
+
 ## Recording consent
 
 Many states require everyone on the call to agree to recording, including California, Florida, Washington, Pennsylvania, Massachusetts and Illinois. Say it at the start of the call, for example: "Quick heads up, I record my calls so I don't miss anything." This is not legal advice.

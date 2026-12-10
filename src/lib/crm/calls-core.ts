@@ -79,6 +79,39 @@ export const sayTwiml = (text: string) => `<?xml version="1.0" encoding="UTF-8"?
 
 export const EMPTY_TWIML = `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
 
+export const VOICEMAIL_GREETING =
+  "Hi, you've reached Anryh Labs. Sorry we missed your call. Please leave your name, your clinic, and a good time to reach you after the tone, and we'll call you back.";
+const VOICE = "Polly.Joanna-Neural";
+
+/**
+ * A call to our CRM caller ID (someone calling back): the greeting, then up to 3 minutes of message. Pressing # or
+ * 6 seconds of silence ends it. Twilio posts the recording to /voicemail/recording and goes on to /voicemail/done;
+ * with nothing recorded it skips both and reads the last line.
+ */
+export function voicemailTwiml(base: string) {
+  const b = base.replace(/\/$/, "");
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Response>` +
+    `<Say voice="${VOICE}">${xml(VOICEMAIL_GREETING)}</Say>` +
+    `<Record action="${xml(`${b}/api/crm/call/voicemail/done`)}" method="POST" maxLength="180" timeout="6" finishOnKey="#" playBeep="true" ` +
+    `recordingStatusCallback="${xml(`${b}/api/crm/call/voicemail/recording`)}" recordingStatusCallbackMethod="POST" recordingStatusCallbackEvent="completed"/>` +
+    `<Say voice="${VOICE}">We didn't catch a message. Goodbye.</Say><Hangup/>` +
+    `</Response>`
+  );
+}
+
+export const VOICEMAIL_THANKS_TWIML = `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="${VOICE}">Thanks, we got your message and we'll call you back soon. Goodbye.</Say><Hangup/></Response>`;
+
+/** Same number either way? Both as +1XXXXXXXXXX, or the raw strings when either isn't a US number. */
+export function samePhone(a: string | null | undefined, b: string | null | undefined) {
+  const n = (s: string) => {
+    const d = s.replace(/\D/g, "");
+    const ten = d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
+    return ten.length === 10 ? ten : d;
+  };
+  return !!a && !!b && n(a) !== "" && n(a) === n(b);
+}
+
 const ENDED: Record<string, string> = { completed: "Answered", busy: "Busy", "no-answer": "No answer", failed: "Failed", canceled: "Hung up before answer", started: "In progress" };
 /** How a call row reads in the list. */
 export const callStatusLabel = (status: string) => ENDED[status] ?? status;
