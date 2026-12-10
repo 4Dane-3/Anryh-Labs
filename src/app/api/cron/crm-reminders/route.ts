@@ -8,6 +8,8 @@ import type { CrmMeeting, CrmSettings } from "@/lib/crm/types";
 import { callbackSoonText, crmSlackReady, taskDueText, tellAgency } from "@/lib/crm/slack";
 import { runPendingCallNotes } from "@/lib/crm/call-notes";
 import { purgeTrash } from "@/lib/crm/trash";
+import { appUrl } from "@/lib/crm/email";
+import { digestDay, digestText, type DigestTask } from "@/lib/crm/task-digest-core";
 
 // Transcribing a call that the webhook didn't finish can take a minute or two
 export const maxDuration = 300;
@@ -158,6 +160,49 @@ async function remindTasks(now: number, settingsFor: ReturnType<typeof settingsC
   return { due: data?.length ?? 0, sent };
 }
 
+/**
+ * At 9 AM Pacific (PST or PDT), one Slack DM per agency listing every open task due today or overdue. The first
+ * cron run in the 9 o'clock hour claims the day (task_digest_on), so it goes once; a failed send frees it for the next run.
+ */
+async function sendTaskDigests(now: number) {
+  const today = digestDay(now);
+  if (!today) return { due: 0, sent: 0, skipped: "Not 9 AM Pacific" };
+  if (!crmSlackReady()) return { due: 0, sent: 0, skipped: "Slack isn't set up (production and SLACK_BOT_TOKEN)" };
+  const { data, error } = await supabaseAdmin
+    .from("crm_tasks")
+    .select("agency_id, title, due_on, due_at, client:crm_clients(id, name, company)")
+    .is("done_at", null)
+    .lte("due_on", today)
+    .limit(2000);
+  if (error) throw new Error(`digest: ${error.message}`);
+  const byAgency = new Map<string, DigestTask[]>();
+  for (const t of (data ?? []) as unknown as (DigestTask & { agency_id: string })[]) byAgency.set(t.agency_id, [...(byAgency.get(t.agency_id) ?? []), t]);
+  let sent = 0;
+  for (const [agencyId, tasks] of byAgency) {
+    const text = digestText(tasks, today, appUrl());
+    if (!text) continue;
+    const { data: claimed, error: claimError } = await supabaseAdmin
+      .from("crm_agencies")
+      .update({ task_digest_on: today })
+      .eq("id", agencyId)
+      .or(`task_digest_on.is.null,task_digest_on.lt.${today}`)
+      .select("id")
+      .maybeSingle();
+    if (claimError) {
+      if (/task_digest_on/.test(claimError.message)) return { due: byAgency.size, sent, skipped: "Run migration 20270102000000_crm_voicemails.sql" };
+      throw new Error(`digest claim: ${claimError.message}`);
+    }
+    if (!claimed) continue;
+    try {
+      if (await tellAgency(agencyId, text)) sent++;
+    } catch (e) {
+      console.error("crm task digest failed", agencyId, e);
+      await supabaseAdmin.from("crm_agencies").update({ task_digest_on: null }).eq("id", agencyId).eq("task_digest_on", today);
+    }
+  }
+  return { due: byAgency.size, sent };
+}
+
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return new Response("Unauthorized", { status: 401 });
   const now = Date.now();
@@ -181,6 +226,12 @@ export async function GET(req: Request) {
     out.tasks = await remindTasks(now, settingsFor);
   } catch (e) {
     out.tasks = { error: e instanceof Error ? e.message : String(e) };
+  }
+  // The 9 AM Pacific digest of every task due today or overdue
+  try {
+    out.taskDigest = await sendTaskDigests(now);
+  } catch (e) {
+    out.taskDigest = { error: e instanceof Error ? e.message : String(e) };
   }
   // Follow-up emails (offer and process recap) that are due
   try {

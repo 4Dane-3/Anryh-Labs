@@ -1,7 +1,7 @@
 // Pure checks for calling from the CRM: the access token, identities, the TwiML and labels.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { callStatusLabel, clock, resolveDue, transcriptLines, transcriptText, dialTwiml, identityFor, memberFromIdentity, sayTwiml, talkShare, voiceAccessToken, waveformPeaks } from "../../src/lib/crm/calls-core.ts";
+import { callStatusLabel, clock, resolveDue, transcriptLines, transcriptText, dialTwiml, identityFor, memberFromIdentity, samePhone, sayTwiml, VOICEMAIL_THANKS_TWIML, voicemailTwiml, talkShare, voiceAccessToken, waveformPeaks } from "../../src/lib/crm/calls-core.ts";
 
 // Identity round trip (Twilio allows letters, digits, underscores)
 const member = "3f2b8c1e-9a4d-4e2f-8b1c-0d9e8f7a6b5c";
@@ -92,5 +92,20 @@ assert.equal(past.due_on, "2026-12-07", "past dates become today");
 assert.equal(past.remind_at, new Date(mon).toISOString(), "a reminder already due goes on the next run");
 assert.equal(resolveDue({ due_date: "nonsense", due_time: "99:99", part_of_day: "none" }, zone, mon).due_on, "2026-12-07");
 assert.equal(resolveDue({ due_date: "2031-01-01", due_time: "", part_of_day: "none" }, zone, mon).due_on, "2027-12-07");
+
+// Voicemail on the caller ID: greeting, then a recording that reports back to our routes
+const vm = voicemailTwiml("https://anryhlabs.com/");
+assert.match(vm, /<Say voice="Polly\.Joanna-Neural">Hi, you&apos;ve reached Anryh Labs\./);
+assert.match(vm, /<Record action="https:\/\/anryhlabs\.com\/api\/crm\/call\/voicemail\/done"/);
+assert.match(vm, /recordingStatusCallback="https:\/\/anryhlabs\.com\/api\/crm\/call\/voicemail\/recording"/);
+assert.match(vm, /maxLength="180"/);
+assert.ok(vm.indexOf("<Record") < vm.indexOf("catch a message"), "the no-message line comes after the recording");
+assert.match(VOICEMAIL_THANKS_TWIML, /<Hangup\/><\/Response>$/);
+// Phone matching across formats
+assert.ok(samePhone("+14256752235", "(425) 675-2235"));
+assert.ok(samePhone("1-425-675-2235", "425.675.2235"));
+assert.ok(!samePhone("+14256752235", "+14256752236"));
+assert.ok(!samePhone("", ""));
+assert.ok(!samePhone(null, "+14256752235"));
 
 console.log("crm calls: ok");
