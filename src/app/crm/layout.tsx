@@ -3,6 +3,7 @@ import { AdminTopBar } from "@/components/admin/AdminShell";
 import { CrmTopBar, VisitingBanner } from "@/components/crm/CrmShell";
 import { NeedsMigration } from "@/components/admin/crm/NeedsMigration";
 import { GlassBackdrop } from "@/components/glass/GlassBackdrop";
+import { WorldClock } from "@/components/crm/WorldClock";
 import { CrmNotReady, requireCrm } from "@/lib/crm/agency";
 import { isAnryhAdmin } from "@/lib/auth";
 import { leaveAgency } from "@/app/admin/agencies/actions";
@@ -47,6 +48,7 @@ function Shell({ top, children }: { top: React.ReactNode; children: React.ReactN
       <GlassBackdrop tone="admin" />
       {top}
       <main className="relative">{children}</main>
+      <WorldClock />
     </div>
   );
 }
