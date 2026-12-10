@@ -95,7 +95,7 @@ assert.equal(resolveDue({ due_date: "2031-01-01", due_time: "", part_of_day: "no
 
 // Voicemail on the caller ID: greeting, then a recording that reports back to our routes
 const vm = voicemailTwiml("https://anryhlabs.com/");
-assert.match(vm, /<Say voice="Polly\.Joanna-Neural">Hi, you&apos;ve reached Anryh Labs\./);
+assert.match(vm, /<Say voice="Polly\.Joanna-Neural">Hi, you&apos;ve reached Ann-rye Labs\./);
 assert.match(vm, /<Record action="https:\/\/anryhlabs\.com\/api\/crm\/call\/voicemail\/done"/);
 assert.match(vm, /recordingStatusCallback="https:\/\/anryhlabs\.com\/api\/crm\/call\/voicemail\/recording"/);
 assert.match(vm, /maxLength="180"/);

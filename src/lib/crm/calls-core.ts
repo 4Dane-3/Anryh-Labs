@@ -80,7 +80,7 @@ export const sayTwiml = (text: string) => `<?xml version="1.0" encoding="UTF-8"?
 export const EMPTY_TWIML = `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
 
 export const VOICEMAIL_GREETING =
-  "Hi, you've reached Anryh Labs. Sorry we missed your call. Please leave your name, your clinic, and a good time to reach you after the tone, and we'll call you back.";
+  "Hi, you've reached Ann-rye Labs. Sorry we missed your call. Please leave your name, your clinic, and a good time to reach you after the tone, and we'll call you back.";
 const VOICE = "Polly.Joanna-Neural";
 
 /**
