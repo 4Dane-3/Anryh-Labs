@@ -1,0 +1,130 @@
+import "server-only";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { openSecret, sealSecret } from "@/lib/crm/secrets";
+import { homeAgencyId } from "@/lib/crm/calling";
+
+// Who sends an agency's CRM emails (info email, follow-ups, meeting invites). Anryh Labs: our Resend account
+// (RESEND_API_KEY, BOOKING_EMAIL_FROM, CRM_NOREPLY_FROM). Every other agency connects its own Resend account
+// and a From address on a domain it verified there (CRM Settings → Email, and a step of /crm/setup), so its
+// emails come from its own domain and its sending reputation is its own.
+
+const RESEND = "https://api.resend.com";
+const EMAIL = /^[^@\s<>"]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+
+export type EmailSender = {
+  apiKey: string;
+  /** For emails clients can reply to (follow-ups, meeting invites) */
+  from: string;
+  /** For the info email: Anryh Labs uses a no-reply address; agencies use their From address */
+  infoFrom: string;
+  /** Agencies: where replies go (else the CRM settings' reply-to). Null for Anryh Labs. */
+  replyTo: string | null;
+  home: boolean;
+};
+
+type Row = { agency_id: string; api_key_enc: string; from_email: string; reply_to: string | null; verified_at: string | null; connected_by: string | null; updated_at: string };
+
+function homeSender(): EmailSender | null {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.BOOKING_EMAIL_FROM?.trim();
+  if (!apiKey || !from) return null;
+  return { apiKey, from, infoFrom: process.env.CRM_NOREPLY_FROM?.trim() || from, replyTo: null, home: true };
+}
+
+/** How this agency sends email, or why it can't yet. A missing agency id is Anryh Labs (older rows). */
+export async function senderFor(agencyId: string | null | undefined): Promise<{ ok: true; sender: EmailSender } | { ok: false; reason: string }> {
+  const home = await homeAgencyId();
+  if (!agencyId || agencyId === home) {
+    const s = homeSender();
+    return s ? { ok: true, sender: s } : { ok: false, reason: "Email isn't set up: add RESEND_API_KEY and BOOKING_EMAIL_FROM." };
+  }
+  const { data } = await supabaseAdmin.from("crm_agency_email").select("api_key_enc, from_email, reply_to, verified_at").eq("agency_id", agencyId).maybeSingle();
+  const apiKey = openSecret(data?.api_key_enc as string | undefined);
+  if (!data || !apiKey || !data.verified_at) return { ok: false, reason: "Your agency's email isn't connected yet. An owner can connect Resend in Settings → Email." };
+  return { ok: true, sender: { apiKey, from: data.from_email, infoFrom: data.from_email, replyTo: data.reply_to, home: false } };
+}
+
+export type EmailStatus = { ready: boolean; home: boolean; connected: boolean; fromEmail?: string; replyTo?: string | null; connectedBy?: string | null; updatedAt?: string; broken?: boolean; homeFrom?: string };
+
+export async function getEmailStatus(agencyId: string, isHome: boolean): Promise<EmailStatus> {
+  if (isHome) return { ready: true, home: true, connected: !!homeSender(), homeFrom: process.env.BOOKING_EMAIL_FROM?.trim() };
+  const { data, error } = await supabaseAdmin.from("crm_agency_email").select("*").eq("agency_id", agencyId).maybeSingle();
+  if (error) return { ready: false, home: false, connected: false };
+  if (!data) return { ready: true, home: false, connected: false };
+  const r = data as Row;
+  const broken = !openSecret(r.api_key_enc);
+  return { ready: true, home: false, connected: !broken && !!r.verified_at, broken, fromEmail: r.from_email, replyTo: r.reply_to, connectedBy: r.connected_by, updatedAt: r.updated_at };
+}
+
+async function resend(key: string, method: "GET" | "POST", path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
+  try {
+    const res = await fetch(`${RESEND}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${key}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+    return { status: res.status, json: ((await res.json().catch(() => ({}))) ?? {}) as Record<string, unknown> };
+  } catch {
+    return { status: 0, json: { message: "Couldn't reach Resend. Try again in a minute." } };
+  }
+}
+
+/**
+ * Connects an agency's Resend account: checks the domain is verified (when the key can list domains), then
+ * sends a test email to the owner through it. Only a key that just sent an email is saved.
+ */
+export async function connectResend(input: { agencyId: string; apiKey: string; fromEmail: string; replyTo: string; testTo: string; agencyName: string; by: string }): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const prev = await supabaseAdmin.from("crm_agency_email").select("api_key_enc").eq("agency_id", input.agencyId).maybeSingle();
+  // A blank key keeps the saved one (changing the address only)
+  const key = input.apiKey.trim() || openSecret(prev.data?.api_key_enc as string | undefined) || "";
+  const from = input.fromEmail.trim().toLowerCase();
+  const replyTo = input.replyTo.trim().toLowerCase() || null;
+  if (!/^re_[A-Za-z0-9_]{10,}$/.test(key)) return { ok: false, error: "Paste your Resend API key. It starts with re_ (Resend → API Keys → Create API key)." };
+  if (!EMAIL.test(from)) return { ok: false, error: "Add the address your emails come from, like jordan@mail.youragency.com." };
+  if (replyTo && !EMAIL.test(replyTo)) return { ok: false, error: "The reply-to address doesn't look right." };
+  const domain = from.split("@")[1];
+  if (/^(gmail|googlemail|yahoo|outlook|hotmail|icloud|aol|proton(mail)?)\./.test(domain)) return { ok: false, error: `You can't send from a ${domain} address through Resend. Use an address on your agency's own domain (verify it in Resend first).` };
+  const fallback = process.env.BOOKING_EMAIL_FROM?.split("@")[1]?.toLowerCase();
+  if (fallback && (domain === fallback || domain.endsWith(`.${fallback}`))) return { ok: false, error: "That's Anryh Labs' sending domain. Use your agency's own domain." };
+
+  // A full-access key can list domains, so we can say exactly what's wrong; a sending-only key can't (fine)
+  const domains = await resend(key, "GET", "/domains");
+  if (domains.status === 0) return { ok: false, error: String(domains.json.message) };
+  if (domains.status === 200) {
+    const list = ((domains.json.data as { name: string; status: string }[] | undefined) ?? []).map((d) => ({ name: d.name.toLowerCase(), status: d.status }));
+    const match = list.find((d) => d.name === domain) ?? list.find((d) => domain.endsWith(`.${d.name}`));
+    if (!match) return { ok: false, error: `${domain} isn't in your Resend account. Add it under Resend → Domains and add the DNS records it shows, then try again.` };
+    if (match.status !== "verified") return { ok: false, error: `${match.name} isn't verified in Resend yet (it says “${match.status}”). Add the DNS records Resend shows at your domain provider, wait for it to say Verified, then try again.` };
+  } else if (domains.status === 400 || domains.status === 401 || domains.status === 403) {
+    const name = String(domains.json.name ?? "");
+    if (name !== "restricted_api_key") return { ok: false, error: "Resend didn't accept that API key. Copy it again from Resend → API Keys." };
+  }
+
+  const test = await resend(key, "POST", "/emails", {
+    from: `${input.agencyName.replace(/[<>"]/g, "")} <${from}>`,
+    to: [input.testTo],
+    ...(replyTo ? { reply_to: replyTo } : {}),
+    subject: "Your CRM email is connected",
+    text: `This is a test from your CRM. Info emails, follow-ups and meeting invites will now come from ${from}${replyTo ? `, and replies go to ${replyTo}` : ""}.\n\nIf this landed in spam, mark it "Not spam" and check that your domain's SPF, DKIM and DMARC records are set (Resend → Domains).`,
+  });
+  if (test.status !== 200 && test.status !== 201) {
+    const msg = String(test.json.message ?? `Resend said ${test.status}`);
+    if (/not verified|verify a domain/i.test(msg)) return { ok: false, error: `${domain} isn't verified in Resend yet. Add the DNS records Resend shows under Domains, wait for Verified, then try again.` };
+    if (test.status === 401 || test.status === 403) return { ok: false, error: `Resend wouldn't send with that key: ${msg}` };
+    return { ok: false, error: `The test email didn't send: ${msg}` };
+  }
+
+  const { error } = await supabaseAdmin.from("crm_agency_email").upsert(
+    { agency_id: input.agencyId, api_key_enc: sealSecret(key), from_email: from, reply_to: replyTo, verified_at: new Date().toISOString(), connected_by: input.by, updated_at: new Date().toISOString() },
+    { onConflict: "agency_id" },
+  );
+  if (error) return { ok: false, error: /crm_agency_email/.test(error.message) ? "Ask Anryh Labs to run migration 20270104000000_crm_agency_setup.sql." : "Couldn't save the connection." };
+  return { ok: true, message: `Connected. A test email went to ${input.testTo}. Your CRM emails now come from ${from}.` };
+}
+
+export async function disconnectResend(agencyId: string): Promise<boolean> {
+  const { error } = await supabaseAdmin.from("crm_agency_email").delete().eq("agency_id", agencyId);
+  return !error;
+}

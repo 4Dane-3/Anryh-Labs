@@ -7,6 +7,7 @@ import { getInfoEmailSettings, getSettings } from "@/lib/crm/data";
 import { appUrl, describeOutcome, sendInfoEmail, unsubscribeUrl } from "@/lib/crm/email";
 import { INFO_CONTACT_EMAIL, infoEmail, infoVars, usesReference, type InfoVersion } from "@/lib/crm/info-email";
 import { infoSentText, tellAgency } from "@/lib/crm/slack";
+import { startFollowUpsAfterInfo } from "@/lib/crm/followup-start";
 
 // The info email ("just send me an email"): its template and booking hours, the preview, and sending it
 // to a client from the admin. Staff only.
@@ -155,7 +156,7 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
   const email = infoEmail({ subject, body, vars: infoVars({ ...client, reference }, sender, await bookingUrl(client.email_token), input.version ?? "direct"), from: settings.from_name, unsubscribeUrl: unsubscribeUrl(client.email_token), contact: contactEmail(ctx, settings.reply_to) });
   let outcome;
   try {
-    outcome = await sendInfoEmail({ clientId: client.id, to, token: client.email_token, email, settings, sender: ctx.member.name });
+    outcome = await sendInfoEmail({ agencyId: ag, clientId: client.id, to, token: client.email_token, email, settings, sender: ctx.member.name });
   } catch (e) {
     console.error("crm info email failed", client.id, e);
     return { ok: false, error: `The email didn't send: ${e instanceof Error ? e.message : "unknown error"}` };
@@ -170,7 +171,9 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
     supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: client.id, body: `Info email${usesReference(subject, body) && reference ? ` (referred by ${reference})` : ""} ${"sent" in outcome ? "sent" : "logged (dev, not sent)"} to ${to}: “${email.subject}”. It links to the booking page.`, author: who }),
   ]);
   await tellAgency(ag, infoSentText(client, to, "sent" in outcome ? "sent" : "logged")).catch((e) => console.error("crm info slack failed", e));
+  // Then the follow-ups start on their own (the client's email may have just been added or fixed)
+  const followUps = await startFollowUpsAfterInfo({ agencyId: ag, home: ctx.agency.is_home, client: { ...client, email: to, status: client.status === "lead" ? "contacted" : client.status }, by: who, zone: settings.timezone });
   revalidatePath("/crm/clients");
   revalidatePath(`/crm/clients/${client.id}`);
-  return { ok: true, message: describeOutcome(outcome, "Info email") };
+  return { ok: true, message: `${describeOutcome(outcome, "Info email")} ${followUps}` };
 }

@@ -8,6 +8,7 @@ import { cleanSlackId, crmSlackReady, slackHello } from "@/lib/crm/slack";
 import { connectAgencyVoice, disconnectAgencyVoice } from "@/lib/crm/voice";
 import { checkCalling, connectTwilio, disconnectTwilio, lookupTwilio, saveCallNotesKeys, saveGreeting, type TwilioNumber } from "@/lib/crm/calling";
 import { allowWithin } from "@/lib/rate-limit";
+import { connectResend, disconnectResend } from "@/lib/crm/email-sending";
 
 // CRM Settings: your own name (it signs the emails you send), and for owners, the agency's name and team.
 
@@ -57,7 +58,7 @@ export async function saveAgencyName(name: string): Promise<Result> {
   const clean = name?.trim().replace(/\s+/g, " ").slice(0, 80);
   if (!clean) return { ok: false, error: "Name the agency." };
   const [a, s] = await Promise.all([
-    supabaseAdmin.from("crm_agencies").update({ name: clean }).eq("id", ctx.agency.id),
+    supabaseAdmin.from("crm_agencies").update(ctx.agency.name_set === false ? { name: clean, name_set: true } : { name: clean }).eq("id", ctx.agency.id),
     supabaseAdmin.from("crm_settings").upsert({ agency_id: ctx.agency.id, from_name: clean, updated_at: new Date().toISOString() }),
   ]);
   if (a.error || s.error) return { ok: false, error: "Couldn't rename the agency." };
@@ -192,4 +193,28 @@ export async function testCalling(): Promise<{ ok: true; healthy: boolean; items
   if (!(await allowWithin(`crm-calling-test:${ctx.member.id}`, 60, 10))) return { ok: false, error: "Too many checks. Wait a minute." };
   const r = await checkCalling(ctx.agency.id);
   return { ok: true, healthy: r.ok, items: r.items };
+}
+
+// ---------------------------------------------------------------- Email (an agency's own Resend account)
+
+/** Connects Resend: checks the domain and sends a test email to you before saving. Owners only. */
+export async function connectEmail(input: { apiKey: string; fromEmail: string; replyTo: string }): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can connect email." };
+  if (ctx.agency.is_home) return { ok: false, error: "Anryh Labs sends through its own Resend account, set up in Vercel." };
+  if (!(await allowWithin(`crm-email:${ctx.member.id}`, 60, 10))) return { ok: false, error: "Too many tries. Wait a minute." };
+  const r = await connectResend({ agencyId: ctx.agency.id, apiKey: input.apiKey ?? "", fromEmail: input.fromEmail ?? "", replyTo: input.replyTo ?? "", testTo: ctx.member.email, agencyName: ctx.agency.name, by: ctx.member.email });
+  if (!r.ok) return r;
+  refresh();
+  return { ok: true, message: r.message };
+}
+
+export async function disconnectEmail(): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can disconnect email." };
+  if (!(await disconnectResend(ctx.agency.id))) return { ok: false, error: "Couldn't disconnect." };
+  refresh();
+  return { ok: true, message: "Disconnected. Your Resend key was deleted here. Info emails, follow-ups and invites won't send until you connect again." };
 }

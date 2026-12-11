@@ -18,13 +18,20 @@ const STARTER_COLUMN = { label: "Response", type: "select", options: [{ value: "
 export async function createAgency(input: { name: string; ownerEmail: string; ownerName?: string }): Promise<Result> {
   if (!(await isAnryhAdmin())) return { ok: false, error: "Staff only." };
   const ctx = await getCrm();
-  const name = input.name?.trim().slice(0, 120);
-  if (!name) return { ok: false, error: "Name the agency." };
-  const { data: agency, error } = await supabaseAdmin.from("crm_agencies").insert({ name }).select("id").single();
+  // No name: the owner names it as the first step of their setup
+  const typed = input.name?.trim().replace(/\s+/g, " ").slice(0, 120);
+  const name = typed || "New agency";
+  const row = { name, setup_completed_at: null, name_set: !!typed };
+  let { data: agency, error } = await supabaseAdmin.from("crm_agencies").insert(row).select("id").single();
+  // Before migration 20270104000000: no setup columns yet, so a name is needed
+  if (error && /setup_completed_at|name_set/.test(error.message)) {
+    if (!typed) return { ok: false, error: "Name the agency (or run migration 20270104000000_crm_agency_setup.sql to let the owner name it)." };
+    ({ data: agency, error } = await supabaseAdmin.from("crm_agencies").insert({ name }).select("id").single());
+  }
   if (error || !agency) return { ok: false, error: "Couldn't add the agency." };
   // Its own settings (emails go out under its name, replies go to the owner) and the starter column
   await Promise.all([
-    supabaseAdmin.from("crm_settings").insert({ agency_id: agency.id, from_name: name, reply_to: input.ownerEmail?.trim().toLowerCase() || null }),
+    supabaseAdmin.from("crm_settings").insert({ agency_id: agency.id, from_name: typed || "Your agency", reply_to: input.ownerEmail?.trim().toLowerCase() || null }),
     supabaseAdmin.from("crm_columns").insert({ ...STARTER_COLUMN, agency_id: agency.id }),
   ]);
   const owner = await addMember({ agencyId: agency.id, email: input.ownerEmail, name: input.ownerName, role: "owner", invitedBy: ctx?.member.email ?? "staff" });
@@ -33,7 +40,7 @@ export async function createAgency(input: { name: string; ownerEmail: string; ow
     return owner;
   }
   revalidatePath("/admin/agencies");
-  return { ok: true, message: `${name} is set up. ${owner.message}` };
+  return { ok: true, message: `${typed || "The agency"} is added. ${owner.message} When they sign in, they finish setting up their CRM first.` };
 }
 
 /** Opens an agency's CRM (staff only), until they press "Back to my agency". */

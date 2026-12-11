@@ -8,12 +8,14 @@ import { connectVoice, disconnectVoice, inviteMember, removeMember, saveAgencyNa
 import type { AgencyVoice } from "@/lib/crm/voice";
 import type { CallingStatus } from "@/lib/crm/calling";
 import { CallingSetup } from "@/components/crm/CallingSetup";
+import { EmailSetup } from "@/components/crm/EmailSetup";
+import type { EmailStatus } from "@/lib/crm/email-sending";
 import { Badge, Button, inputClass, Label, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { selectClass } from "@/components/admin/crm/shared";
 
 type Member = { id: string; email: string; name: string | null; role: string; joined: boolean };
 
-export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, calling, visiting, members }: { me: { id: string; email: string; name: string | null; slack: string }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; calling: CallingStatus; visiting: boolean; members: Member[] }) {
+export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, calling, email, visiting, members }: { me: { id: string; email: string; name: string | null; slack: string }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; calling: CallingStatus; email: EmailStatus; visiting: boolean; members: Member[] }) {
   return (
     <div className="space-y-6">
       <Panel>
@@ -30,6 +32,13 @@ export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voic
         <PanelHeader title="Agency" description="Emails, invites and the booking page go out under this name." />
         <div className="p-5">
           <AgencyForm initial={agency.name} canManage={canManage} />
+        </div>
+      </Panel>
+
+      <Panel id="email" className="scroll-mt-24">
+        <PanelHeader title="Email" description="Your info emails, follow-ups and meeting invites go out from your own domain through Resend." />
+        <div className="p-5">
+          <EmailSetup status={email} canManage={canManage} ownerEmail={me.email} />
         </div>
       </Panel>
 
@@ -85,7 +94,7 @@ function useSave() {
   return { run, pending, note };
 }
 
-function NameForm({ initial, email }: { initial: string; email: string }) {
+export function NameForm({ initial, email }: { initial: string; email: string }) {
   const [name, setName] = useState(initial);
   const { run, pending, note } = useSave();
   return (
@@ -117,7 +126,7 @@ function NameForm({ initial, email }: { initial: string; email: string }) {
   );
 }
 
-function SlackForm({ initial, home, invite }: { initial: string; home: boolean; invite: string | null }) {
+export function SlackForm({ initial, home, invite }: { initial: string; home: boolean; invite: string | null }) {
   const [id, setId] = useState(initial);
   const { run, pending, note } = useSave();
   return (
@@ -227,7 +236,7 @@ function VoiceForm({ voice, canManage }: { voice: AgencyVoice; canManage: boolea
   );
 }
 
-function AgencyForm({ initial, canManage }: { initial: string; canManage: boolean }) {
+export function AgencyForm({ initial, canManage }: { initial: string; canManage: boolean }) {
   const [name, setName] = useState(initial);
   const { run, pending, note } = useSave();
   return (
@@ -292,7 +301,7 @@ function MemberRow({ m, me, canManage }: { m: Member; me: boolean; canManage: bo
   );
 }
 
-function InviteForm() {
+export function InviteForm() {
   const [f, setF] = useState({ email: "", name: "", role: "member" });
   const { run, pending, note } = useSave();
   return (

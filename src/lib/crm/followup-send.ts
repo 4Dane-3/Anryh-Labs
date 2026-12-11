@@ -56,7 +56,7 @@ export async function sendNextFollowUp(clientId: string, opts: { due?: boolean; 
   const email = followUpEmail({ step, total: f.max_emails, cadence: f.cadence, from: settings.from_name, client: c, copy, home, unsubscribeUrl: unsubscribeUrl(c.email_token!), sender });
   let outcome: SendOutcome;
   try {
-    outcome = await sendFollowUpEmail({ clientId, step, to: c.email!, token: c.email_token!, email, settings, sender });
+    outcome = await sendFollowUpEmail({ agencyId: f.agency_id, clientId, step, to: c.email!, token: c.email_token!, email, settings, sender });
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     await supabaseAdmin.from("crm_followup_emails").insert({ agency_id: ag, client_id: clientId, step, subject: email.subject, to_email: c.email!, outcome: "failed", error: error.slice(0, 500) });

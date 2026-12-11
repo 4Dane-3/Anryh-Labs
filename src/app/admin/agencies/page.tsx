@@ -8,7 +8,7 @@ export const metadata = { title: "Agencies · Admin" };
 
 // Every agency on the CRM: who's on it, how many clients, and a way in to help. Anryh Labs is the home one.
 export default async function AgenciesPage() {
-  const { data: agencies, error } = await supabaseAdmin.from("crm_agencies").select("id, name, is_home, created_at").order("is_home", { ascending: false }).order("created_at");
+  const { data: agencies, error } = await supabaseAdmin.from("crm_agencies").select("*").order("is_home", { ascending: false }).order("created_at");
   if (error) {
     return (
       <div className="mx-auto w-full max-w-5xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
@@ -28,6 +28,7 @@ export default async function AgenciesPage() {
     name: a.name,
     isHome: a.is_home,
     createdAt: a.created_at,
+    settingUp: !a.is_home && a.setup_completed_at === null,
     clients: clientCount.get(a.id) ?? 0,
     members: (members ?? []).filter((m) => m.agency_id === a.id).map((m) => ({ email: m.email, name: m.name, role: m.role, joined: !!m.joined_at })),
   }));

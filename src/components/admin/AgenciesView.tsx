@@ -10,6 +10,8 @@ import { Modal } from "@/components/admin/crm/shared";
 export type AgencyRow = {
   id: string;
   name: string;
+  /** The owner hasn't finished /crm/setup yet */
+  settingUp?: boolean;
   isHome: boolean;
   createdAt: string;
   clients: number;
@@ -42,7 +44,7 @@ export function AgenciesView({ agencies }: { agencies: AgencyRow[] }) {
                     {a.clients.toLocaleString()} {a.clients === 1 ? "client" : "clients"} · added {new Date(a.createdAt).toLocaleDateString()}
                   </p>
                 </div>
-                {a.isHome ? <Badge tone="accent">Yours</Badge> : null}
+                {a.isHome ? <Badge tone="accent">Yours</Badge> : a.settingUp ? <Badge tone="neutral">Setting up</Badge> : null}
               </div>
               <ul className="space-y-1 text-[13px]">
                 {a.members.map((m) => (
@@ -106,9 +108,9 @@ function AddForm({ onDone }: { onDone: (message: string) => void }) {
       }}
     >
       <div>
-        <Label htmlFor="ag-name">Agency name</Label>
-        <input id="ag-name" required className={inputClass} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Northside Marketing" />
-        <p className="mt-1 text-[12px] text-fg-faint">Their emails and booking page go out under this name.</p>
+        <Label htmlFor="ag-name">Agency name (optional)</Label>
+        <input id="ag-name" className={inputClass} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Northside Marketing" />
+        <p className="mt-1 text-[12px] text-fg-faint">Their emails and booking page go out under this name. Leave it blank and the owner names it during setup.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
@@ -120,7 +122,7 @@ function AddForm({ onDone }: { onDone: (message: string) => void }) {
           <input id="ag-owner-name" className={inputClass} value={f.ownerName} onChange={(e) => setF({ ...f, ownerName: e.target.value })} placeholder="Jordan Lee" />
         </div>
       </div>
-      <p className="text-[12px] text-fg-faint">They get an email with a sign-in link, and can invite their own team from Settings.</p>
+      <p className="text-[12px] text-fg-faint">They get an email with a sign-in link. Their first stop is a step-by-step setup (agency name, their name, Twilio calling and transcription keys) that they have to finish before the CRM opens.</p>
       {error && <p className="text-[13px] text-bad">{error}</p>}
       <div className="flex justify-end">
         <Button type="submit" variant="primary" disabled={pending}>

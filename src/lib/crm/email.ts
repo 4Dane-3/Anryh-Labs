@@ -2,9 +2,10 @@ import "server-only";
 import type { CrmMeeting, CrmSettings } from "@/lib/crm/types";
 import { inviteEmail, type InviteKind } from "@/lib/crm/invite-email";
 import { meetingIcs } from "@/lib/crm/ics";
+import { senderFor } from "@/lib/crm/email-sending";
 
-// Sends the CRM's meeting emails with Resend, the same way booking confirmations go out (RESEND_API_KEY
-// and BOOKING_EMAIL_FROM, an address on a domain verified in Resend). Replies go to the CRM settings'
+// Sends the CRM's emails with Resend: Anryh Labs through ours (RESEND_API_KEY, BOOKING_EMAIL_FROM), every
+// other agency through its own Resend account and domain (email-sending.ts). Replies go to the agency's
 // reply-to address.
 //
 // Outside production nothing reaches a real client: the email is logged to the server console instead,
@@ -12,10 +13,6 @@ import { meetingIcs } from "@/lib/crm/ics";
 
 export const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 export const confirmUrl = (token: string) => `${appUrl()}/meet/${token}`;
-
-export function crmEmailReady() {
-  return !!process.env.RESEND_API_KEY && !!process.env.BOOKING_EMAIL_FROM;
-}
 
 export type SendOutcome = { sent: true; to: string } | { logged: true; reason: string } | { skipped: true; reason: string };
 
@@ -31,27 +28,29 @@ export async function sendMeetingEmail(input: {
   // missed one, so it has none
   const ics = kind === "rebook" ? null : meetingIcs(meeting, { name: settings.from_name, email: settings.reply_to }, kind === "cancel" ? "CANCEL" : "PUBLISH");
 
+  const via = await senderFor(meeting.agency_id);
+  if (!via.ok) return { skipped: true, reason: via.reason };
   const live = process.env.NODE_ENV === "production" || process.env.CRM_EMAIL_LIVE === "1";
   const testTo = process.env.CRM_EMAIL_TEST_TO?.trim();
   if (!live && !testTo) {
     console.info(`[crm email: logged, not sent] ${kind} → ${client.email}\n  Subject: ${email.subject}\n  Confirm link: ${confirmUrl(meeting.token)}\n${email.text.replace(/^/gm, "  | ")}`);
     return { logged: true, reason: "Dev: the email was logged to the server console, not sent. Set CRM_EMAIL_TEST_TO to send it to yourself." };
   }
-  if (!crmEmailReady()) return { skipped: true, reason: "Email isn't set up: add RESEND_API_KEY and BOOKING_EMAIL_FROM." };
   const to = live ? client.email : testTo!;
+  const replyTo = via.sender.replyTo || settings.reply_to;
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      Authorization: `Bearer ${via.sender.apiKey}`,
       // A retried request never sends the same email twice
       "Idempotency-Key": `crm-${kind}/${meeting.id}/${meeting.sequence}/${Date.parse(meeting.starts_at)}`,
     },
     body: JSON.stringify({
-      from: `${settings.from_name.replace(/[<>"]/g, "")} <${process.env.BOOKING_EMAIL_FROM}>`,
+      from: `${settings.from_name.replace(/[<>"]/g, "")} <${via.sender.from}>`,
       to: [to],
-      ...(settings.reply_to ? { reply_to: settings.reply_to } : {}),
+      ...(replyTo ? { reply_to: replyTo } : {}),
       subject: live ? email.subject : `[test → ${client.email}] ${email.subject}`,
       html: email.html,
       text: email.text,
@@ -77,6 +76,7 @@ export const fromDisplay = (agencyName: string, sender?: string | null) => {
  * CRM_EMAIL_TEST_TO or CRM_EMAIL_LIVE=1. Carries one-click unsubscribe headers.
  */
 export async function sendFollowUpEmail(input: {
+  agencyId: string;
   clientId: string;
   step: number;
   to: string;
@@ -87,26 +87,28 @@ export async function sendFollowUpEmail(input: {
   sender?: string | null;
 }): Promise<SendOutcome> {
   const { email, settings } = input;
+  const via = await senderFor(input.agencyId);
+  if (!via.ok) return { skipped: true, reason: via.reason };
   const live = process.env.NODE_ENV === "production" || process.env.CRM_EMAIL_LIVE === "1";
   const testTo = process.env.CRM_EMAIL_TEST_TO?.trim();
   if (!live && !testTo) {
     console.info(`[crm follow-up: logged, not sent] #${input.step} → ${input.to}\n  Subject: ${email.subject}\n${email.text.replace(/^/gm, "  | ")}`);
     return { logged: true, reason: "Dev: the email was logged to the server console, not sent. Set CRM_EMAIL_TEST_TO to send it to yourself." };
   }
-  if (!crmEmailReady()) return { skipped: true, reason: "Email isn't set up: add RESEND_API_KEY and BOOKING_EMAIL_FROM." };
   const to = live ? input.to : testTo!;
   const unsub = `${appUrl()}/api/crm/unsubscribe?t=${input.token}`;
+  const replyTo = via.sender.replyTo || settings.reply_to;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      Authorization: `Bearer ${via.sender.apiKey}`,
       "Idempotency-Key": `crm-followup/${input.clientId}/${input.step}`,
     },
     body: JSON.stringify({
-      from: `${fromDisplay(settings.from_name, input.sender)} <${process.env.BOOKING_EMAIL_FROM}>`,
+      from: `${fromDisplay(settings.from_name, input.sender)} <${via.sender.from}>`,
       to: [to],
-      ...(settings.reply_to ? { reply_to: settings.reply_to } : {}),
+      ...(replyTo ? { reply_to: replyTo } : {}),
       subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
       html: email.html,
       text: email.text,
@@ -118,35 +120,36 @@ export async function sendFollowUpEmail(input: {
   return { sent: true, to };
 }
 
-/** The no-reply sender: CRM_NOREPLY_FROM, else BOOKING_EMAIL_FROM. Both must be on a domain verified in Resend. */
-export const noReplyFrom = () => process.env.CRM_NOREPLY_FROM?.trim() || process.env.BOOKING_EMAIL_FROM?.trim() || "";
-
 /**
- * The info email, from the no-reply address with no reply-to. Same rules as the other CRM emails: logged
+ * The info email. Anryh Labs: from the no-reply address with no reply-to. Other agencies: from their own
+ * address, replies to their reply-to. Same rules as the other CRM emails: logged
  * in dev unless CRM_EMAIL_TEST_TO or CRM_EMAIL_LIVE=1. Carries one-click unsubscribe headers.
  */
-export async function sendInfoEmail(input: { clientId: string; to: string; token: string; email: { subject: string; html: string; text: string }; settings: CrmSettings; sender?: string | null }): Promise<SendOutcome> {
+export async function sendInfoEmail(input: { agencyId: string; clientId: string; to: string; token: string; email: { subject: string; html: string; text: string }; settings: CrmSettings; sender?: string | null }): Promise<SendOutcome> {
   const { email, settings } = input;
+  const via = await senderFor(input.agencyId);
+  if (!via.ok) return { skipped: true, reason: via.reason };
   const live = process.env.NODE_ENV === "production" || process.env.CRM_EMAIL_LIVE === "1";
   const testTo = process.env.CRM_EMAIL_TEST_TO?.trim();
   if (!live && !testTo) {
-    console.info(`[crm info email: logged, not sent] → ${input.to}\n  From: ${fromDisplay(settings.from_name, input.sender)} <${noReplyFrom() || "(no sender set)"}>\n  Subject: ${email.subject}\n${email.text.replace(/^/gm, "  | ")}`);
+    console.info(`[crm info email: logged, not sent] → ${input.to}\n  From: ${fromDisplay(settings.from_name, input.sender)} <${via.sender.infoFrom}>\n  Subject: ${email.subject}\n${email.text.replace(/^/gm, "  | ")}`);
     return { logged: true, reason: "Dev: the email was logged to the server console, not sent. Set CRM_EMAIL_TEST_TO to send it to yourself." };
   }
-  if (!process.env.RESEND_API_KEY || !noReplyFrom()) return { skipped: true, reason: "Email isn't set up: add RESEND_API_KEY and CRM_NOREPLY_FROM (or BOOKING_EMAIL_FROM)." };
   const to = live ? input.to : testTo!;
+  const replyTo = via.sender.home ? null : via.sender.replyTo || settings.reply_to;
   const unsub = `${appUrl()}/api/crm/unsubscribe?t=${input.token}`;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      Authorization: `Bearer ${via.sender.apiKey}`,
       // One send per client per minute, so a double click doesn't send twice
       "Idempotency-Key": `crm-info/${input.clientId}/${Math.floor(Date.now() / 60_000)}`,
     },
     body: JSON.stringify({
-      from: `${fromDisplay(settings.from_name, input.sender)} <${noReplyFrom()}>`,
+      from: `${fromDisplay(settings.from_name, input.sender)} <${via.sender.infoFrom}>`,
       to: [to],
+      ...(replyTo ? { reply_to: replyTo } : {}),
       subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
       html: email.html,
       text: email.text,
