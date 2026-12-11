@@ -78,6 +78,12 @@ assert.deepEqual(lines, [
 ]);
 assert.equal(transcriptText(lines, ["Dane", "Dr. Lee"]).split("\n")[1], "[0:02] Dr. Lee: Hello there.");
 assert.deepEqual(transcriptLines([]), []);
+// A lone "." after a pause sticks to the line before it instead of becoming its own line
+assert.deepEqual(
+  transcriptLines([{ words: [{ text: "Oh,", type: "word", start: 15, end: 15.4, channel_index: 1 }, { text: ".", type: "word", start: 19, end: 19.1, channel_index: 1 }] }]),
+  [{ who: 1, start: 15, text: "Oh,." }],
+);
+assert.deepEqual(transcriptLines([{ words: [{ text: ".", type: "word", start: 1, end: 1.1, channel_index: 0 }] }]), []);
 
 // Due times: Monday Dec 7 2026, 10:00 AM in Los Angeles
 const zone = "America/Los_Angeles";

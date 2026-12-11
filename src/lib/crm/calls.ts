@@ -9,7 +9,7 @@ import type { CrmCall } from "@/lib/crm/calls-core";
 export async function getClientCalls(agencyId: string, clientId: string): Promise<{ ready: boolean; calls: CrmCall[] }> {
   const base = "id, agency_id, client_id, member_id, caller, to_phone, from_phone, call_sid, status, duration_seconds, recording_sid, recording_seconds, started_at, ended_at";
   const read = (cols: string) => supabaseAdmin.from("crm_calls").select(cols).eq("agency_id", agencyId).eq("client_id", clientId).order("started_at", { ascending: false }).limit(100);
-  let { data, error } = await read(`${base}, transcript, summary, notes_status`);
+  let { data, error } = await read(`${base}, transcript, summary, notes_status, notes_attempts`);
   // Before the call notes migration (20261229000000) those columns aren't there yet
   if (error?.code === "42703") ({ data, error } = await read(base));
   if (missingTable(error)) return { ready: false, calls: [] };

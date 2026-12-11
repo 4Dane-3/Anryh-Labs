@@ -209,7 +209,11 @@ export function CallsPanel({ calls, ready, timezone, canCall, onCall, client }: 
                     <Loader2 className="size-3 animate-spin" /> Transcribing and writing up the call. The summary goes in Notes and next steps in Tasks.
                   </p>
                 ) : c.notes_status === "failed" ? (
-                  <p className="mt-2 text-[12px] text-fg-muted">Couldn&apos;t write up this call yet. It tries again every 15 minutes.</p>
+                  <p className="mt-2 text-[12px] text-fg-muted">
+                    {(c.notes_attempts ?? 0) < 3 && Date.parse(c.started_at) > now - 3 * 24 * 60 * 60_000
+                      ? "Couldn't write up this call yet. It tries again every 15 minutes."
+                      : "Couldn't write up this call."}
+                  </p>
                 ) : null}
               </li>
             );
