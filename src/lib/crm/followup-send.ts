@@ -2,7 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { memberNameByEmail } from "@/lib/crm/agency";
 import { getFollowUpCopy, getSettings, isHomeAgency } from "@/lib/crm/data";
-import { sendFollowUpEmail, unsubscribeUrl, type SendOutcome } from "@/lib/crm/email";
+import { appUrl, sendFollowUpEmail, unsubscribeUrl, type SendOutcome } from "@/lib/crm/email";
 import { blockedReason, followUpEmail, isOngoing, nextSendAt, type CrmFollowUp } from "@/lib/crm/followups";
 import type { CrmClient } from "@/lib/crm/types";
 
@@ -53,7 +53,9 @@ export async function sendNextFollowUp(clientId: string, opts: { due?: boolean; 
   }
 
   const step = f.sent_count + 1;
-  const email = followUpEmail({ step, total: f.max_emails, cadence: f.cadence, from: settings.from_name, client: c, copy, home, unsubscribeUrl: unsubscribeUrl(c.email_token!), sender });
+  // No button link of their own: the client's booking page, the same one the info email links to
+  const withCta = copy.ctaUrl ? copy : { ...copy, ctaUrl: `${appUrl()}/book/${c.email_token}` };
+  const email = followUpEmail({ step, total: f.max_emails, cadence: f.cadence, from: settings.from_name, client: c, copy: withCta, home, unsubscribeUrl: unsubscribeUrl(c.email_token!), sender });
   let outcome: SendOutcome;
   try {
     outcome = await sendFollowUpEmail({ agencyId: f.agency_id, clientId, step, to: c.email!, token: c.email_token!, email, settings, sender });

@@ -3,9 +3,9 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { Eye, Mail, Pause, Play, Send, Settings2, Square } from "lucide-react";
+import { ArrowUp, Eye, Mail, Pause, Play, Plus, Send, Settings2, Square, X } from "lucide-react";
 import { changeFollowUp, previewFollowUp, saveFollowUpCopy, sendFollowUpNow, setFollowUpState, startFollowUps } from "@/app/admin/crm/followup-actions";
-import { blockedReason, CADENCES, isOngoing, type Cadence, type CrmFollowUp, type CrmFollowUpEmail, type FollowUpCopy } from "@/lib/crm/followups";
+import { blockedReason, builtInEmails, CADENCES, EMAIL_PLACEHOLDERS, isOngoing, MAX_CUSTOM_EMAILS, type Cadence, type CrmFollowUp, type CrmFollowUpEmail, type FollowUpCopy, type FollowUpEmailDraft } from "@/lib/crm/followups";
 import type { CrmClient } from "@/lib/crm/types";
 import { Badge, Button, inputClass, Label, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { Modal } from "@/components/admin/crm/shared";
@@ -191,7 +191,7 @@ export function FollowUpPanel({ client, followUp, emails, hasUpcomingMeeting, co
 }
 
 /** The email as it'll look, step by step (each opens differently; the last asks whether to keep in touch). */
-export function PreviewModal({ open, onClose, clientId, total, startStep = 1, copy, cadence }: { open: boolean; onClose: () => void; clientId?: string; total: number; startStep?: number; cadence?: Cadence; copy?: { offer: string; process: string; ctaUrl: string; ctaLabel: string; postalAddress: string } }) {
+export function PreviewModal({ open, onClose, clientId, total, startStep = 1, copy, cadence }: { open: boolean; onClose: () => void; clientId?: string; total: number; startStep?: number; cadence?: Cadence; copy?: { offer: string; process: string; ctaUrl: string; ctaLabel: string; postalAddress: string; emails?: FollowUpEmailDraft[] } }) {
   const [step, setStep] = useState(startStep);
   const [mail, setMail] = useState<{ subject: string; html: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -239,6 +239,7 @@ export function PreviewModal({ open, onClose, clientId, total, startStep = 1, co
 export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClose: () => void; copy: FollowUpCopyView }) {
   const router = useRouter();
   const [f, setF] = useState({ offer: copy.offer, process: copy.process, ctaUrl: copy.ctaUrl ?? "", ctaLabel: copy.ctaLabel, postalAddress: copy.postalAddress ?? "" });
+  const [emails, setEmails] = useState<FollowUpEmailDraft[]>(copy.emails ?? []);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const [pending, start] = useTransition();
@@ -251,7 +252,7 @@ export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClo
           e.preventDefault();
           start(async () => {
             setError(null);
-            const r = await saveFollowUpCopy(f);
+            const r = await saveFollowUpCopy({ ...f, emails });
             if (!r.ok) return setError(r.error);
             router.refresh();
             onClose();
@@ -271,10 +272,11 @@ export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClo
           <textarea id="fc-process" rows={6} className={cn(inputClass, "font-mono text-[12px]")} value={f.process} onChange={set("process")} />
           <p className="mt-1 text-[12px] text-fg-faint">“Title: what happens” on each line becomes a numbered step.</p>
         </div>
+        <OwnEmails emails={emails} setEmails={setEmails} home={!!copy.home} />
         <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
           <div>
             <Label htmlFor="fc-url">Button link (optional)</Label>
-            <input id="fc-url" className={inputClass} value={f.ctaUrl} onChange={set("ctaUrl")} placeholder="Your booking page, e.g. a Calendly link" />
+            <input id="fc-url" className={inputClass} value={f.ctaUrl} onChange={set("ctaUrl")} placeholder="Empty: each client's own booking page, like the info email" />
           </div>
           <div>
             <Label htmlFor="fc-label">Button text</Label>
@@ -301,8 +303,82 @@ export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClo
           </div>
         </div>
       </form>
-      <PreviewModal open={preview} onClose={() => setPreview(false)} total={6} copy={f} />
+      <PreviewModal open={preview} onClose={() => setPreview(false)} total={Math.max(6, emails.length + 1)} copy={{ ...f, emails }} />
     </Modal>
+  );
+}
+
+/** The agency's own emails, in order. Empty = the built-in ones. The last "keep in touch?" note stays built in. */
+function OwnEmails({ emails, setEmails, home }: { emails: FollowUpEmailDraft[]; setEmails: (e: FollowUpEmailDraft[]) => void; home: boolean }) {
+  const change = (i: number, patch: Partial<FollowUpEmailDraft>) => setEmails(emails.map((e, j) => (j === i ? { ...e, ...patch } : e)));
+  const add = () => setEmails([...emails, { subject: "", heading: "", opening: "", process: true }]);
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-[14px] font-medium text-fg">Your emails {emails.length > 0 && <span className="text-fg-faint">· {emails.length}</span>}</p>
+        <span className="text-[12px] text-fg-faint">Optional</span>
+      </div>
+      <p className="mt-1 text-[12px] text-fg-muted">
+        Write each email in your sequence, in order. Each one opens with your words, then your offer, your process (if you tick it) and the button. They go out in this order and start over if the sequence is longer; the last one is always a short &ldquo;Should I keep in touch?&rdquo; note. Leave this empty to use the built-in emails. Use {EMAIL_PLACEHOLDERS.join(", ")}.
+      </p>
+      {emails.length === 0 ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button type="button" variant="ghost" onClick={() => setEmails(builtInEmails(home))}>
+            Start from the built-in ones
+          </Button>
+          <Button type="button" variant="ghost" onClick={add}>
+            <Plus /> Write my own
+          </Button>
+        </div>
+      ) : (
+        <div className="mt-3 space-y-3">
+          {emails.map((e, i) => (
+            <div key={i} className="rounded-lg border border-line bg-white/[0.02] p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[12px] font-medium uppercase tracking-wide text-fg-faint">Email {i + 1}</span>
+                <div className="flex gap-1">
+                  {i > 0 && (
+                    <button type="button" aria-label={`Move email ${i + 1} up`} className="rounded p-1 text-fg-faint hover:text-fg" onClick={() => setEmails(emails.map((x, j) => (j === i - 1 ? emails[i] : j === i ? emails[i - 1] : x)))}>
+                      <ArrowUp className="size-3.5" />
+                    </button>
+                  )}
+                  <button type="button" aria-label={`Remove email ${i + 1}`} className="rounded p-1 text-fg-faint hover:text-bad" onClick={() => setEmails(emails.filter((_, j) => j !== i))}>
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor={`fe-subject-${i}`}>Subject</Label>
+                  <input id={`fe-subject-${i}`} className={inputClass} value={e.subject} onChange={(ev) => change(i, { subject: ev.target.value })} placeholder="A quick intro from {agency}" />
+                </div>
+                <div>
+                  <Label htmlFor={`fe-heading-${i}`}>Heading (optional)</Label>
+                  <input id={`fe-heading-${i}`} className={inputClass} value={e.heading} onChange={(ev) => change(i, { heading: ev.target.value })} placeholder="Big title at the top; empty = the subject" />
+                </div>
+              </div>
+              <div className="mt-2">
+                <Label htmlFor={`fe-opening-${i}`}>Opening</Label>
+                <textarea id={`fe-opening-${i}`} rows={3} className={inputClass} value={e.opening} onChange={(ev) => change(i, { opening: ev.target.value })} placeholder="Hi {first_name}, …" />
+              </div>
+              <label className="mt-2 flex items-center gap-2 text-[13px] text-fg-muted">
+                <input type="checkbox" checked={e.process} onChange={(ev) => change(i, { process: ev.target.checked })} /> Show your process (“How it works”)
+              </label>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            {emails.length < MAX_CUSTOM_EMAILS && (
+              <Button type="button" variant="ghost" onClick={add}>
+                <Plus /> Add an email
+              </Button>
+            )}
+            <Button type="button" variant="ghost" onClick={() => setEmails([])}>
+              Use the built-in emails instead
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -31,7 +31,14 @@ export type CrmFollowUp = {
 };
 export type CrmFollowUpEmail = { id: number; client_id: string; step: number; subject: string; to_email: string; outcome: "sent" | "logged" | "failed"; error: string | null; sent_at: string };
 
+/** One of an agency's own follow-up emails. {first_name}, {company} and {agency} are filled in. */
+export type FollowUpEmailDraft = { subject: string; heading: string; opening: string; process: boolean };
+export const MAX_CUSTOM_EMAILS = 8;
+export const EMAIL_PLACEHOLDERS = ["{first_name}", "{company}", "{agency}"] as const;
+
 export type FollowUpCopy = {
+  /** The agency's own emails, in order; empty = the built-in ones */
+  emails?: FollowUpEmailDraft[];
   offer: string;
   process: string; // one step a line: "Title: what happens"
   ctaUrl: string | null;
@@ -39,18 +46,20 @@ export type FollowUpCopy = {
   postalAddress: string | null;
 };
 
-export const DEFAULT_OFFER = `We run your Meta ads and book roof inspections for you. Migz AI launches 15–20 image and video ads built for your area, cuts the losers and moves budget to the winners every day. Emma, our AI voice assistant, calls every new lead within seconds, checks they're a job you take, and books the inspection on your calendar.
+// Anryh Labs' own pitch, in line with the info email (info-email.ts): hair transplant clinics, Meta ads under
+// the clinic's name, a steady flow of new ads for Andromeda, health ad rules, and a call back within a minute.
+export const DEFAULT_OFFER = `Anryh Labs helps hair transplant clinics bring more of the right people to their consultation calendar from Facebook and Instagram, under the clinic's own name.
 
-Our guarantee: 8 booked inspections in your first 30 days, or you don't pay the Anryh Labs fee.`;
+We build and test a steady flow of new ads for your clinic, stay inside Meta's health ad rules, and follow up with every new inquiry within a minute so it turns into a booked consultation.`;
 
-export const DEFAULT_PROCESS = `Launch: 15–20 image and video ads built for your area
-Learn and cut: losing ads paused, budget moved to the winners
-Call in seconds: an AI assistant phones every new lead right away
-Qualify and book: only jobs you take land on your calendar
-Follow up: reminders, a check-in call, reviews and referrals
-Reach the neighbors: we mail the houses around every finished job`;
+export const DEFAULT_PROCESS = `Look at your numbers: a 15-minute call on how many consultations you see, where they come from, and what a new patient is worth
+Launch: a steady flow of new image and video ads under your clinic's name
+Stay compliant: every ad written within Meta's health ad rules
+Learn and cut: ads that don't bring consultations are paused, and budget moves to the ones that do
+Call within a minute: every new inquiry gets a call back right away
+Book the consultation: interested patients land on your calendar`;
 
-export const DEFAULT_CTA_LABEL = "Book a quick call";
+export const DEFAULT_CTA_LABEL = "Book a 15-minute call";
 
 /** Emails go out at this local hour (the CRM's timezone), on weekdays. */
 export const SEND_HOUR = 9;
@@ -86,59 +95,69 @@ export function blockedReason(c: { email: string | null; status: string; unsubsc
 }
 
 // Each email in the sequence opens differently, so a daily cadence doesn't send the same thing twice.
-// The offer and the process are in every one; the last one asks whether to keep in touch.
-const STEPS = [
+// The first (right after the info email) is a short intro: who we are, no process. The rest carry the offer and
+// the process; the last one asks whether to keep in touch.
+type Opener = { subject: (co: string, from: string) => string; heading: string; lead: (first: string, from: string) => string; short?: boolean };
+const STEPS: Opener[] = [
   {
-    subject: (co: string) => `Quick recap for ${co}: booked roof inspections`,
-    heading: "Catching you up",
-    lead: (first: string, from: string) => `Hi ${first}, here's a quick recap of what we do at ${from}, all in one place.`,
+    subject: (_co, from) => `A quick intro from ${from}`,
+    heading: "Who we are",
+    lead: (first: string) => `Hi ${first}, following up on my email with a short note on who we are. We work only with hair transplant clinics.`,
+    short: true,
   },
   {
-    subject: () => "How we book inspections for roofers",
+    subject: (co: string) => `How we'd fill ${co}'s consultation calendar`,
     heading: "How it works",
-    lead: (first: string) => `Hi ${first}, following up with the short version of how we fill a roofer's calendar, from the first ad to the booked inspection.`,
+    lead: (first: string) => `Hi ${first}, following up with the step-by-step: from the first ad to a booked consultation.`,
   },
   {
-    subject: () => "8 booked inspections in 30 days, or no fee",
-    heading: "Our guarantee",
-    lead: (first: string) => `Hi ${first}, the part most roofers ask about first: if we don't book 8 inspections that fit your rules in your first 30 days, you don't pay our fee.`,
+    subject: () => "Why one or two ads stop working on Meta",
+    heading: "Why fresh ads matter",
+    lead: (first: string) =>
+      `Hi ${first}, one thing we see at most clinics: Meta's ad system, Andromeda, now matches many different ads to many different people. A clinic running the same one or two ads for months gets shown to fewer of the right people, so we keep new ones coming.`,
   },
   {
-    subject: (co: string) => `Still looking for more jobs at ${co}?`,
+    subject: () => "How fast does a new inquiry get a call back?",
+    heading: "Speed to the first call",
+    lead: (first: string) => `Hi ${first}, someone who asks about a hair transplant is usually comparing a few clinics, and the one that calls back first tends to get the consultation. That's why we follow up with every new inquiry within a minute.`,
+  },
+  {
+    subject: (co: string) => `Still looking for more consultations at ${co}?`,
     heading: "Still a fit?",
-    lead: (first: string) => `Hi ${first}, checking in. If more booked inspections would help this season, here's where we'd start.`,
+    lead: (first: string) => `Hi ${first}, checking in. If more booked consultations would help in the next few months, a 15-minute look at your numbers is the easiest place to start.`,
   },
 ];
 // The monthly retainer: a lighter "still here when you need us" note, rotating, never a last one
-const MONTHLY = [
+const MONTHLY: Opener[] = [
   {
     subject: (co: string) => `Your monthly check-in from us, ${co}`,
     heading: "Still here when you need us",
     lead: (first: string, from: string) => `Hi ${first}, a quick monthly note from ${from}. No pressure; here's what we do, in case it's useful now or down the road.`,
   },
   {
-    subject: () => "Is your calendar as full as you want it?",
+    subject: () => "Is your consultation calendar as full as you want it?",
     heading: "A quick monthly check",
-    lead: (first: string) => `Hi ${first}, if your current marketing isn't filling the calendar with inspections the way you'd like, we're an easy switch, and the guarantee below takes the risk off you.`,
+    lead: (first: string) => `Hi ${first}, if your current ads aren't filling the consultation calendar the way you'd like, we're an easy switch, and a 15-minute look at your numbers costs nothing.`,
   },
   {
-    subject: () => "8 booked inspections in 30 days, or no fee",
-    heading: "Our guarantee still stands",
-    lead: (first: string) => `Hi ${first}, a reminder of the offer: if we don't book 8 inspections that fit your rules in your first 30 days, you don't pay our fee.`,
+    subject: () => "Are your Meta ads still reaching new patients?",
+    heading: "Fresh ads, more reach",
+    lead: (first: string) => `Hi ${first}, ads that have run for months tend to reach fewer of the right people on Meta. If yours have slowed down, a steady flow of new ones usually fixes it.`,
   },
   {
-    subject: (co: string) => `How's the season going at ${co}?`,
+    subject: (co: string) => `How are consultations going at ${co}?`,
     heading: "Checking in",
-    lead: (first: string) => `Hi ${first}, hope the season's going well. If you ever want a second opinion on your ads or a backup plan for leads, here's how we work.`,
+    lead: (first: string) => `Hi ${first}, hope the clinic's busy. If you ever want a second opinion on your ads or a backup plan for consultations, here's how we work.`,
   },
 ];
-// Other agencies: openers with no claims of their own (no niche, no guarantee). Their offer and process,
-// written in Clients → Follow-up email, carry the pitch. The ones above are Anryh Labs' roofing sequence.
-const GENERIC_STEPS: typeof STEPS = [
+// Other agencies: openers with no claims of their own (no niche). Their offer and process, written in
+// Clients → Follow-up email, carry the pitch. The ones above are Anryh Labs' hair clinic sequence.
+const GENERIC_STEPS: Opener[] = [
   {
-    subject: (co: string) => `Quick recap for ${co}`,
-    heading: "Catching you up",
-    lead: (first: string, from: string) => `Hi ${first}, here's a quick recap of what we do at ${from}, all in one place.`,
+    subject: (_co, from) => `A quick intro from ${from}`,
+    heading: "Who we are",
+    lead: (first: string, from: string) => `Hi ${first}, a short note so you know who we are at ${from}.`,
+    short: true,
   },
   {
     subject: () => "How we'd work together",
@@ -151,7 +170,7 @@ const GENERIC_STEPS: typeof STEPS = [
     lead: (first: string) => `Hi ${first}, checking in. If the timing's right, here's where we'd start.`,
   },
 ];
-const GENERIC_MONTHLY: typeof MONTHLY = [
+const GENERIC_MONTHLY: Opener[] = [
   {
     subject: (co: string) => `Your monthly check-in from us, ${co}`,
     heading: "Still here when you need us",
@@ -163,11 +182,31 @@ const GENERIC_MONTHLY: typeof MONTHLY = [
     lead: (first: string) => `Hi ${first}, hope things are going well. If you ever want a hand, here's how we work.`,
   },
 ];
-const LAST = {
+const LAST: Opener = {
   subject: () => "Should I keep in touch?",
   heading: "One last check-in",
   lead: (first: string) => `Hi ${first}, I don't want to crowd your inbox, so this is my last note for now. If the timing's better later, just reply "later" and I'll reach back out.`,
 };
+
+/** The built-in emails as editable drafts, with placeholders: the starting point for an agency's own. */
+export function builtInEmails(home: boolean): FollowUpEmailDraft[] {
+  return (home ? STEPS : GENERIC_STEPS).map((s) => ({ subject: s.subject("{company}", "{agency}"), heading: s.heading, opening: s.lead("{first_name}", "{agency}"), process: !s.short }));
+}
+
+/** Whatever was saved or typed, trimmed to what the email can use; drops emails with no subject or opening. */
+export function cleanEmails(raw: unknown): FollowUpEmailDraft[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((e): e is Record<string, unknown> => !!e && typeof e === "object")
+    .map((e) => ({
+      subject: String(e.subject ?? "").replace(/\s+/g, " ").trim().slice(0, 150),
+      heading: String(e.heading ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
+      opening: String(e.opening ?? "").trim().slice(0, 1500),
+      process: e.process !== false,
+    }))
+    .filter((e) => e.subject && e.opening)
+    .slice(0, MAX_CUSTOM_EMAILS);
+}
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const nl2br = (s: string) => esc(s).replace(/\r?\n/g, "<br />");
@@ -200,7 +239,7 @@ export function followUpEmail(input: {
   from: string;
   client: { name: string | null; company: string | null };
   copy: FollowUpCopy;
-  /** Anryh Labs' own sequence (its roofing openers and guarantee); every other agency gets the neutral one */
+  /** Anryh Labs' own sequence (its hair clinic openers); every other agency gets the neutral one */
   home: boolean;
   unsubscribeUrl: string;
   /** Who signs it: the person who started the follow-ups (their name in the CRM). None = no sign-off. */
@@ -210,12 +249,16 @@ export function followUpEmail(input: {
   const sender = input.sender?.trim() || null;
   const first = clientFirstName(input.client) ?? "there";
   const co = input.client.company?.trim() || "your team";
-  const openers = input.home ? STEPS : GENERIC_STEPS;
+  const fill = (t: string) => t.replace(/\{first_name\}/g, first).replace(/\{company\}/g, co).replace(/\{agency\}/g, from);
+  // The agency's own emails, when it wrote them, in place of the built-in openers
+  const own = cleanEmails(copy.emails);
+  const openers: Opener[] = own.length ? own.map((d) => ({ subject: () => fill(d.subject), heading: fill(d.heading || d.subject), lead: () => fill(d.opening), short: !d.process })) : input.home ? STEPS : GENERIC_STEPS;
   const monthlies = input.home ? MONTHLY : GENERIC_MONTHLY;
   const s = input.cadence && isOngoing(input.cadence) ? monthlies[(step - 1) % monthlies.length] : step >= total && total > 1 ? LAST : openers[(step - 1) % openers.length];
-  const subject = s.subject(co);
+  const subject = s.subject(co, from);
   const lead = s.lead(first, from);
-  const steps = processSteps(copy.process);
+  // The intro right after the info email just says who we are; the process comes in the next ones
+  const steps = s.short ? [] : processSteps(copy.process);
   const offerParas = copy.offer.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   const monthly = !!input.cadence && isOngoing(input.cadence);
   const ask = monthly ? "Whenever the timing's right, we'd love to talk." : "Would it make sense to talk this week?";
