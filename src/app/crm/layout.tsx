@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
   let ctx;
   try {
-    ctx = await requireCrm();
+    ctx = await requireCrm({ setup: true });
   } catch (e) {
     // Before the agencies migration, staff see what to run; anyone else can't be in yet
     if (e instanceof CrmNotReady && (await isAnryhAdmin())) {

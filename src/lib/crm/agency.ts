@@ -11,7 +11,16 @@ import { createSupabaseServer } from "@/lib/supabase-server";
 //   agency's CRM from /admin/agencies to help them (the crm_agency cookie).
 // - Everyone else is a crm_members row: invited by email, linked to their login on first sign-in.
 
-export type CrmAgency = { id: string; name: string; is_home: boolean; created_at: string };
+export type CrmAgency = {
+  id: string;
+  name: string;
+  is_home: boolean;
+  created_at: string;
+  /** When its owner finished /crm/setup; null = still to do (undefined before migration 20270104000000) */
+  setup_completed_at?: string | null;
+  /** false while it has the placeholder name staff gave it */
+  name_set?: boolean;
+};
 export type CrmMemberRole = "owner" | "member";
 export type CrmMember = {
   id: string;
@@ -117,10 +126,17 @@ export const getCrm = cache(async (): Promise<CrmContext | null> => {
   return { agency: agency as CrmAgency, member: member as CrmMember, staff: false, visiting: false, canManage: member.role === "owner" };
 });
 
-/** For CRM pages: the context, or off to sign in. */
-export async function requireCrm(): Promise<CrmContext> {
+/** The agency's owner hasn't finished /crm/setup yet (staff aren't held up by it). */
+export const agencySetupPending = (agency: CrmAgency) => !agency.is_home && agency.setup_completed_at === null;
+
+/** This person still has setup to do: the agency's (owners and members wait for it) or their own name. */
+export const needsSetup = (ctx: CrmContext) => !ctx.staff && (agencySetupPending(ctx.agency) || !ctx.member.name?.trim());
+
+/** For CRM pages: the context, or off to sign in, or to /crm/setup until it's done. */
+export async function requireCrm(opts: { setup?: boolean } = {}): Promise<CrmContext> {
   const ctx = await getCrm();
   if (!ctx) redirect("/login?next=/crm");
+  if (!opts.setup && needsSetup(ctx)) redirect("/crm/setup");
   return ctx;
 }
 
