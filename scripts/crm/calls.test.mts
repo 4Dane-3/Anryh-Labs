@@ -1,7 +1,7 @@
 // Pure checks for calling from the CRM: the access token, identities, the TwiML and labels.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { callStatusLabel, clock, resolveDue, transcriptLines, transcriptText, dialTwiml, identityFor, memberFromIdentity, samePhone, sayTwiml, VOICEMAIL_THANKS_TWIML, voicemailTwiml, talkShare, voiceAccessToken, waveformPeaks } from "../../src/lib/crm/calls-core.ts";
+import { callStatusLabel, clock, resolveDue, transcriptLines, transcriptText, dialTwiml, identityFor, memberFromIdentity, samePhone, sayTwiml, VOICEMAIL_THANKS_TWIML, voicemailTwiml, defaultGreeting, VOICEMAIL_GREETING, talkShare, voiceAccessToken, waveformPeaks } from "../../src/lib/crm/calls-core.ts";
 
 // Identity round trip (Twilio allows letters, digits, underscores)
 const member = "3f2b8c1e-9a4d-4e2f-8b1c-0d9e8f7a6b5c";
@@ -107,5 +107,12 @@ assert.ok(samePhone("1-425-675-2235", "425.675.2235"));
 assert.ok(!samePhone("+14256752235", "+14256752236"));
 assert.ok(!samePhone("", ""));
 assert.ok(!samePhone(null, "+14256752235"));
+
+// Each agency's greeting: its own name by default, any text it writes, XML-escaped
+assert.equal(defaultGreeting(null), VOICEMAIL_GREETING);
+assert.match(defaultGreeting("  Rivera   & Co "), /^Hi, you've reached Rivera & Co\. Sorry we missed your call\./);
+assert.ok(!defaultGreeting("Rivera & Co").includes("clinic"), "agencies' callers aren't all clinics");
+const custom = voicemailTwiml("https://anryhlabs.com", "Thanks for calling <Rivera & Co>!");
+assert.match(custom, /<Say voice="Polly\.Joanna-Neural">Thanks for calling &lt;Rivera &amp; Co&gt;!<\/Say>/);
 
 console.log("crm calls: ok");

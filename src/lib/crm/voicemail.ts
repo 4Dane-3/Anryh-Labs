@@ -1,20 +1,14 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { callingConfig } from "@/lib/crm/calls";
+import { callingForAgency, type CallingConfig } from "@/lib/crm/calling";
 import { clock, samePhone } from "@/lib/crm/calls-core";
 import { appUrl } from "@/lib/crm/email";
 import { tellAgency } from "@/lib/crm/slack";
 import { clientLabel } from "@/lib/crm/types";
 
-// Voicemail on our CRM caller ID. Only Anryh Labs' own agency calls out (one caller ID), so a call back to it
-// belongs to that agency. The message is transcribed by ElevenLabs, noted on the caller's client page when we
-// know their number, and DMed to the team on Slack with a link to play it.
-
-/** The agency our caller ID belongs to (Anryh Labs, is_home). */
-export async function homeAgencyId(): Promise<string | null> {
-  const { data } = await supabaseAdmin.from("crm_agencies").select("id").eq("is_home", true).maybeSingle();
-  return (data?.id as string | undefined) ?? null;
-}
+// Voicemail on each agency's caller ID (a client calling back the number the CRM called from). The message is
+// transcribed with the agency's ElevenLabs key (Anryh Labs: ours), noted on the caller's client page when we know
+// their number, and DMed to the agency's team on Slack with a link to play it.
 
 /** The agency's client with this phone number, if any (newest first when several share it). */
 export async function clientByPhone(agencyId: string, phone: string) {
@@ -31,10 +25,9 @@ export async function clientByPhone(agencyId: string, phone: string) {
 }
 
 /** The message as plain text (ElevenLabs Scribe, one speaker). Empty when nothing was said. */
-async function transcribe(recordingUrl: string): Promise<string> {
-  const cfg = callingConfig();
-  const key = process.env.ELEVENLABS_API_KEY?.trim();
-  if (!cfg || !key || process.env.CRM_CALL_NOTES === "off") return "";
+async function transcribe(cfg: CallingConfig | null, recordingUrl: string): Promise<string> {
+  const key = cfg?.eleven;
+  if (!cfg || !key) return "";
   const auth = `Basic ${Buffer.from(`${cfg.accountSid}:${cfg.authToken}`).toString("base64")}`;
   const audio = await fetch(`${recordingUrl}.mp3`, { headers: { Authorization: auth }, cache: "no-store", signal: AbortSignal.timeout(60_000) });
   if (!audio.ok) throw new Error(`recording fetch ${audio.status}`);
@@ -63,7 +56,7 @@ export async function processVoicemail(id: string) {
 
   let transcript = "";
   try {
-    transcript = await transcribe(vm.recording_url);
+    transcript = await transcribe(await callingForAgency(vm.agency_id), vm.recording_url);
   } catch (e) {
     console.error("crm voicemail transcribe failed", id, e);
   }

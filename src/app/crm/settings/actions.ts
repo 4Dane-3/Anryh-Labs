@@ -6,6 +6,8 @@ import { getCrm, type CrmMemberRole } from "@/lib/crm/agency";
 import { addMember } from "@/lib/crm/team";
 import { cleanSlackId, crmSlackReady, slackHello } from "@/lib/crm/slack";
 import { connectAgencyVoice, disconnectAgencyVoice } from "@/lib/crm/voice";
+import { checkCalling, connectTwilio, disconnectTwilio, lookupTwilio, saveCallNotesKeys, saveGreeting, type TwilioNumber } from "@/lib/crm/calling";
+import { allowWithin } from "@/lib/rate-limit";
 
 // CRM Settings: your own name (it signs the emails you send), and for owners, the agency's name and team.
 
@@ -126,4 +128,68 @@ export async function disconnectVoice(): Promise<Result> {
   if (!(await disconnectAgencyVoice(ctx.agency.id))) return { ok: false, error: "Couldn't disconnect." };
   refresh();
   return { ok: true, message: "Disconnected. Your API key was deleted." };
+}
+
+// ---------------------------------------------------------------- Calling (an agency's own Twilio account)
+
+async function callingOwner(verb: string) {
+  const ctx = await getCrm();
+  if (!ctx) return { error: SIGNED_OUT } as const;
+  if (!ctx.canManage) return { error: `Only the agency's owners can ${verb}.` } as const;
+  if (ctx.agency.is_home) return { error: "Anryh Labs' calling is set up in Vercel (docs/crm-calling.md)." } as const;
+  if (!(await allowWithin(`crm-calling:${ctx.member.id}`, 60, 20))) return { error: "Too many tries. Wait a minute." } as const;
+  return { ctx } as const;
+}
+
+/** Step 1: checks the Account SID and Auth Token (read-only) and lists the account's numbers to pick from. */
+export async function lookupCalling(input: { accountSid: string; authToken: string }): Promise<{ ok: true; trial: boolean; name: string; numbers: TwilioNumber[] } | { ok: false; error: string }> {
+  const o = await callingOwner("connect Twilio");
+  if ("error" in o) return { ok: false, error: o.error! };
+  return lookupTwilio(input.accountSid ?? "", input.authToken ?? "");
+}
+
+/** Step 2: connects the account with the chosen number (creates the API key and calling app in their Twilio). */
+export async function connectCalling(input: { accountSid: string; authToken: string; phoneSid: string }): Promise<Result> {
+  const o = await callingOwner("connect Twilio");
+  if ("error" in o) return { ok: false, error: o.error! };
+  const r = await connectTwilio({ agencyId: o.ctx.agency.id, accountSid: input.accountSid ?? "", authToken: input.authToken ?? "", phoneSid: input.phoneSid ?? "", by: o.ctx.member.email });
+  if (!r.ok) return r;
+  refresh();
+  return { ok: true, message: "Connected. The Call button is on every client's page, and callbacks to your number go to voicemail." };
+}
+
+export async function disconnectCalling(): Promise<Result> {
+  const o = await callingOwner("disconnect Twilio");
+  if ("error" in o) return { ok: false, error: o.error! };
+  if (!(await disconnectTwilio(o.ctx.agency.id))) return { ok: false, error: "Couldn't disconnect." };
+  refresh();
+  return { ok: true, message: "Disconnected. We removed the API key and calling app from your Twilio account and deleted your keys here. Past recordings stay in your Twilio account." };
+}
+
+/** Step 3: transcription keys ("" keeps a key, "-" removes it). */
+export async function saveCallingKeys(input: { elevenlabs: string; anthropic: string; useVoiceKey?: boolean }): Promise<Result> {
+  const o = await callingOwner("change the transcription keys");
+  if ("error" in o) return { ok: false, error: o.error! };
+  const r = await saveCallNotesKeys({ agencyId: o.ctx.agency.id, elevenlabs: input.elevenlabs ?? "", anthropic: input.anthropic ?? "", useVoiceKey: !!input.useVoiceKey });
+  if (!r.ok) return r;
+  refresh();
+  return { ok: true, message: "Saved. Calls from now on get transcribed." };
+}
+
+export async function saveCallingGreeting(text: string): Promise<Result> {
+  const o = await callingOwner("change the voicemail greeting");
+  if ("error" in o) return { ok: false, error: o.error! };
+  const r = await saveGreeting(o.ctx.agency.id, text ?? "");
+  if (!r.ok) return r;
+  refresh();
+  return { ok: true, message: text?.trim() ? "Saved. Callers hear it from the next call." : "Back to the standard greeting." };
+}
+
+/** Checks the whole setup with Twilio (read-only). */
+export async function testCalling(): Promise<{ ok: true; healthy: boolean; items: { label: string; ok: boolean; detail: string }[] } | { ok: false; error: string }> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!(await allowWithin(`crm-calling-test:${ctx.member.id}`, 60, 10))) return { ok: false, error: "Too many checks. Wait a minute." };
+  const r = await checkCalling(ctx.agency.id);
+  return { ok: true, healthy: r.ok, items: r.items };
 }

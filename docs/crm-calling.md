@@ -2,7 +2,7 @@
 
 Press **Call** on a client in the CRM and talk through your browser with a headset. The call comes from our Twilio number, both sides are recorded from the moment they answer, and the recording shows up in the client's **Calls** panel to replay.
 
-Only Anryh Labs' own agency can call for now (one caller ID, ours). Agencies don't see the button.
+Anryh Labs calls from its own Twilio account, set up in Vercel (below). Every other agency on the CRM connects **its own** Twilio account in **CRM Settings → Calling**, so calls go out on their number and Twilio bills them. Their transcripts and call notes run on their own ElevenLabs and Anthropic keys.
 
 ## How it works
 
@@ -12,7 +12,21 @@ Only Anryh Labs' own agency can call for now (one caller ID, ours). Agencies don
 4. Twilio reports how the call ended to `/api/crm/call/status` and the finished recording to `/api/crm/call/recording`.
 5. The recording stays in Twilio. The CRM plays it through `/api/crm/calls/[id]/audio`, only for signed-in members of the same agency.
 
-## One-time setup in Twilio
+## Agencies: CRM Settings → Calling
+
+An agency owner follows the steps on the page; nothing is needed from Anryh Labs once migration `20270103000000_crm_agency_calling.sql` has run and `APP_URL` is the public https address.
+
+1. **Twilio account.** Sign up at twilio.com, upgrade (a trial can only call verified numbers and plays a trial message) and add funds.
+2. **A number.** Console → Phone Numbers → Buy a number (local, Voice). Recommended: Trust Hub → Business Profile → SHAKEN/STIR, and CNAM, so calls don't show as Spam Likely.
+3. **Connect.** Paste the Account SID and Auth Token from the Console home page, press *Find my numbers*, pick one, and connect. We create, in their account:
+   - an API key and a TwiML App, both named "Anryh Labs CRM calling" (the App's Voice URL is `APP_URL/api/crm/call/twiml`),
+   - and set the number's incoming-call webhook to `APP_URL/api/crm/call/voicemail`.
+4. **Transcripts and call notes.** An ElevenLabs key (Speech to Text) for transcripts, and an Anthropic key for the summary and tasks. Either can be left out: no ElevenLabs key = recorded only; no Anthropic key = transcript only.
+5. **Voicemail greeting.** Defaults to "Hi, you've reached <agency name>…"; owners can write their own.
+
+*Check setup* re-reads everything from Twilio (account status and trial, the App's Voice URL, the API key, the number's routing). *Disconnect* deletes the API key and App from their account and stops the number sending calls to us. Every webhook is matched to its agency by Twilio's `AccountSid` and checked with that agency's Auth Token. Secrets are encrypted with `CRM_SECRETS_KEY` (AES-256-GCM); changing that key means agencies reconnect.
+
+## One-time setup in Twilio (Anryh Labs)
 
 1. **Phone number.** Console → Phone Numbers → Buy a number. Pick a local number with Voice. This is the caller ID people see.
 2. **Trust Hub (so you don't show as "Spam Likely").** Console → Trust Hub: create a Business Profile for Anryh Labs LLC, then a SHAKEN/STIR Trust Product, and assign the number to it. Optional extra: CNAM, so "Anryh Labs" shows as the caller name.

@@ -79,8 +79,15 @@ export const sayTwiml = (text: string) => `<?xml version="1.0" encoding="UTF-8"?
 
 export const EMPTY_TWIML = `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
 
+/** Anryh Labs' greeting ("Ann-rye" so the voice says it right). */
 export const VOICEMAIL_GREETING =
   "Hi, you've reached Ann-rye Labs. Sorry we missed your call. Please leave your name, your clinic, and a good time to reach you after the tone, and we'll call you back.";
+
+/** The greeting an agency's callers hear unless they write their own: Anryh Labs' with no name. */
+export function defaultGreeting(agencyName: string | null) {
+  const name = agencyName?.trim().replace(/\s+/g, " ").slice(0, 80);
+  return name ? `Hi, you've reached ${name}. Sorry we missed your call. Please leave your name and a good time to reach you after the tone, and we'll call you back.` : VOICEMAIL_GREETING;
+}
 const VOICE = "Polly.Joanna-Neural";
 
 /**
@@ -88,11 +95,11 @@ const VOICE = "Polly.Joanna-Neural";
  * 6 seconds of silence ends it. Twilio posts the recording to /voicemail/recording and goes on to /voicemail/done;
  * with nothing recorded it skips both and reads the last line.
  */
-export function voicemailTwiml(base: string) {
+export function voicemailTwiml(base: string, greeting: string = VOICEMAIL_GREETING) {
   const b = base.replace(/\/$/, "");
   return (
     `<?xml version="1.0" encoding="UTF-8"?><Response>` +
-    `<Say voice="${VOICE}">${xml(VOICEMAIL_GREETING)}</Say>` +
+    `<Say voice="${VOICE}">${xml(greeting)}</Say>` +
     `<Record action="${xml(`${b}/api/crm/call/voicemail/done`)}" method="POST" maxLength="180" timeout="6" finishOnKey="#" playBeep="true" ` +
     `recordingStatusCallback="${xml(`${b}/api/crm/call/voicemail/recording`)}" recordingStatusCallbackMethod="POST" recordingStatusCallbackEvent="completed"/>` +
     `<Say voice="${VOICE}">We didn't catch a message. Goodbye.</Say><Hangup/>` +

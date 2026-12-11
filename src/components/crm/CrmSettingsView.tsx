@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { Phone, Trash2, UserPlus } from "lucide-react";
 import { connectVoice, disconnectVoice, inviteMember, removeMember, saveAgencyName, saveMyName, saveMySlack, setMemberRole } from "@/app/crm/settings/actions";
 import type { AgencyVoice } from "@/lib/crm/voice";
+import type { CallingStatus } from "@/lib/crm/calling";
+import { CallingSetup } from "@/components/crm/CallingSetup";
 import { Badge, Button, inputClass, Label, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { selectClass } from "@/components/admin/crm/shared";
 
 type Member = { id: string; email: string; name: string | null; role: string; joined: boolean };
 
-export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, visiting, members }: { me: { id: string; email: string; name: string | null; slack: string }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; visiting: boolean; members: Member[] }) {
+export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, calling, visiting, members }: { me: { id: string; email: string; name: string | null; slack: string }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; calling: CallingStatus; visiting: boolean; members: Member[] }) {
   return (
     <div className="space-y-6">
       <Panel>
@@ -28,6 +30,13 @@ export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voic
         <PanelHeader title="Agency" description="Emails, invites and the booking page go out under this name." />
         <div className="p-5">
           <AgencyForm initial={agency.name} canManage={canManage} />
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader title="Calling" description="Call clients from the CRM on your own number. Calls are recorded, transcribed and written up into notes and tasks, and callbacks go to voicemail." />
+        <div className="p-5">
+          <CallingSetup status={calling} canManage={canManage} hasVoiceKey={voice.connected} />
         </div>
       </Panel>
 
