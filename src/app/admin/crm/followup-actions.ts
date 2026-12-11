@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getCrm } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getFollowUpCopy, getSettings } from "@/lib/crm/data";
-import { describeOutcome, unsubscribeUrl } from "@/lib/crm/email";
-import { blockedReason, CADENCES, firstMorning, followUpEmail, isCadence, isOngoing, nextSendAt, type Cadence } from "@/lib/crm/followups";
+import { appUrl, describeOutcome, unsubscribeUrl } from "@/lib/crm/email";
+import { blockedReason, CADENCES, cleanEmails, firstMorning, followUpEmail, isCadence, isOngoing, nextSendAt, type Cadence, type FollowUpEmailDraft } from "@/lib/crm/followups";
 import { sendNextFollowUp } from "@/lib/crm/followup-send";
 import type { CrmClient } from "@/lib/crm/types";
 
@@ -145,26 +145,30 @@ export async function sendFollowUpNow(clientId: string): Promise<Result> {
 }
 
 /** The email as it would go out: for a client (their name and company), or a sample. */
-export async function previewFollowUp(input: { clientId?: string | null; step: number; total: number; cadence?: string; copy?: { offer: string; process: string; ctaUrl: string; ctaLabel: string; postalAddress: string } }): Promise<Result<{ subject: string; html: string }>> {
+export async function previewFollowUp(input: { clientId?: string | null; step: number; total: number; cadence?: string; copy?: CopyInput }): Promise<Result<{ subject: string; html: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const ag = ctx.agency.id;
   const [settings, saved] = await Promise.all([getSettings(ag), getFollowUpCopy(ag)]);
-  let client = { name: "Alex Rivera", company: ctx.agency.is_home ? "Rivera Roofing" : "Rivera & Co" } as { name: string | null; company: string | null };
+  let client = { name: "Dr. Jane Smith", company: ctx.agency.is_home ? "Example Hair Clinic" : "Rivera & Co", email_token: "preview" } as { name: string | null; company: string | null; email_token: string | null };
   if (input.clientId && isUuid(input.clientId)) {
-    const { data } = await supabaseAdmin.from("crm_clients").select("name, company").eq("agency_id", ag).eq("id", input.clientId).maybeSingle();
+    const { data } = await supabaseAdmin.from("crm_clients").select("name, company, email_token").eq("agency_id", ag).eq("id", input.clientId).maybeSingle();
     if (data) client = data;
   }
   const copy = input.copy
-    ? { offer: input.copy.offer.trim() || saved.offer, process: input.copy.process.trim() || saved.process, ctaUrl: input.copy.ctaUrl.trim() || null, ctaLabel: input.copy.ctaLabel.trim() || saved.ctaLabel, postalAddress: input.copy.postalAddress.trim() || null }
+    ? { emails: input.copy.emails ? cleanEmails(input.copy.emails) : saved.emails, offer: input.copy.offer.trim() || saved.offer, process: input.copy.process.trim() || saved.process, ctaUrl: input.copy.ctaUrl.trim() || null, ctaLabel: input.copy.ctaLabel.trim() || saved.ctaLabel, postalAddress: input.copy.postalAddress.trim() || null }
     : saved;
+  // Like the real send: no button link of their own means the client's booking page
+  if (!copy.ctaUrl) Object.assign(copy, { ctaUrl: `${appUrl()}/book/${client.email_token ?? "preview"}` });
   const step = Math.max(1, Math.min(30, Math.round(input.step)));
   const total = Math.max(step, Math.min(30, Math.round(input.total)));
   const e = followUpEmail({ step, total, cadence: isCadence(input.cadence) ? input.cadence : undefined, from: settings.from_name, client, copy, home: ctx.agency.is_home, unsubscribeUrl: unsubscribeUrl("preview"), sender: ctx.member.name });
   return { ok: true, subject: e.subject, html: e.html };
 }
 
-export async function saveFollowUpCopy(input: { offer: string; process: string; ctaUrl: string; ctaLabel: string; postalAddress: string }): Promise<Result> {
+type CopyInput = { offer: string; process: string; ctaUrl: string; ctaLabel: string; postalAddress: string; emails?: FollowUpEmailDraft[] };
+
+export async function saveFollowUpCopy(input: CopyInput): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const ag = ctx.agency.id;
@@ -177,7 +181,9 @@ export async function saveFollowUpCopy(input: { offer: string; process: string; 
       return { ok: false, error: "That button link doesn't look right." };
     }
   }
-  const { error } = await supabaseAdmin.from("crm_settings").upsert({
+  const emails = cleanEmails(input.emails);
+  if ((input.emails ?? []).some((e) => !e.subject.trim() !== !e.opening.trim())) return { ok: false, error: "Each of your emails needs a subject and an opening." };
+  const row = {
     agency_id: ag,
     followup_offer: input.offer.trim().slice(0, 4000) || null,
     followup_process: input.process.trim().slice(0, 3000) || null,
@@ -185,7 +191,13 @@ export async function saveFollowUpCopy(input: { offer: string; process: string; 
     followup_cta_label: input.ctaLabel.trim().slice(0, 60) || null,
     postal_address: input.postalAddress.trim().slice(0, 300) || null,
     updated_at: new Date().toISOString(),
-  });
+  };
+  let { error } = await supabaseAdmin.from("crm_settings").upsert({ ...row, followup_emails: emails.length ? emails : null });
+  if (error && /followup_emails/.test(error.message)) {
+    // Before migration 20270105000000: the rest still saves, but their own emails can't yet
+    if (emails.length) return { ok: false, error: "Run migration 20270105000000_crm_followup_emails_custom.sql first to save your own emails." };
+    ({ error } = await supabaseAdmin.from("crm_settings").upsert(row));
+  }
   if (migrationError(error)) return { ok: false, error: NEEDS_MIGRATION };
   if (error) return { ok: false, error: "Couldn't save the email." };
   refresh();

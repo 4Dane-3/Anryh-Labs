@@ -3,7 +3,7 @@ import { DateTime } from "luxon";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { DEFAULT_BOOKING, type BookingSettings, type Busy } from "@/lib/crm/booking";
 import { DEFAULT_INFO_BODY, DEFAULT_INFO_SUBJECT, DEFAULT_REFERRAL_BODY, DEFAULT_REFERRAL_SUBJECT } from "@/lib/crm/info-email";
-import { DEFAULT_CTA_LABEL, DEFAULT_OFFER, DEFAULT_PROCESS, type CrmFollowUp, type CrmFollowUpEmail, type FollowUpCopy } from "@/lib/crm/followups";
+import { cleanEmails, DEFAULT_CTA_LABEL, DEFAULT_OFFER, DEFAULT_PROCESS, type CrmFollowUp, type CrmFollowUpEmail, type FollowUpCopy } from "@/lib/crm/followups";
 import { dayIn, DEFAULT_SETTINGS, type CalendarMeeting, type CalendarCallback, type CrmTask, type DueTask, type ClientRef, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings } from "@/lib/crm/types";
 
 // Reads for the CRM, always for one agency. Callers have checked the user belongs to it (getCrm), or found the
@@ -23,8 +23,13 @@ export async function getSettings(agencyId: string): Promise<CrmSettings> {
 
 /** What the follow-up emails say. Read on its own so the meeting settings still load before the migration runs. */
 export async function getFollowUpCopy(agencyId: string): Promise<FollowUpCopy & { ready: boolean; custom: boolean }> {
-  const { data, error } = await supabaseAdmin.from("crm_settings").select("followup_offer, followup_process, followup_cta_url, followup_cta_label, postal_address").eq("agency_id", agencyId).maybeSingle();
+  const cols = "followup_offer, followup_process, followup_cta_url, followup_cta_label, postal_address";
+  const read = (sel: string) => supabaseAdmin.from("crm_settings").select(sel).eq("agency_id", agencyId).maybeSingle<Record<string, string | null> & { followup_emails?: unknown }>();
+  let { data, error } = await read(`${cols}, followup_emails`);
+  // Before migration 20270105000000: no custom emails yet
+  if (error && /followup_emails/.test(error.message)) ({ data, error } = await read(cols));
   return {
+    emails: cleanEmails(data?.followup_emails),
     ready: !error,
     // The agency wrote its own (the built-in copy is Anryh Labs')
     custom: !!data?.followup_offer?.trim(),
