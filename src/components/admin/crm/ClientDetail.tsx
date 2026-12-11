@@ -88,6 +88,15 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                 <Phone /> {onCall ? "On a call" : "Call"}
               </Button>
             )}
+            {!calling.enabled && calling.setup && client.phone && (
+              <Link
+                href="/crm/settings#calling"
+                title="Connect your agency's Twilio number to call clients from the CRM"
+                className="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-dashed border-line px-3 text-[13px] font-medium text-fg-muted transition-colors hover:border-line-strong hover:text-fg [&_svg]:size-4"
+              >
+                <Phone /> Set up calling
+              </Link>
+            )}
             <Button size="sm" variant={canCall ? "secondary" : "primary"} onClick={() => setModal("meeting")}>
               <CalendarPlus /> Schedule meeting
             </Button>

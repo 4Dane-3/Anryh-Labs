@@ -16,7 +16,8 @@ import { CallRecording } from "@/components/admin/crm/CallRecording";
 
 type Phase = "idle" | "connecting" | "ringing" | "live" | "ended";
 
-export type CallingView = { enabled: boolean; ready: boolean; calls: CrmCall[] };
+/** setup: calling isn't connected for this agency and the viewer is an owner, so point them at Settings → Calling */
+export type CallingView = { enabled: boolean; ready: boolean; calls: CrmCall[]; setup?: boolean };
 
 export function useCrmCall(clientId: string) {
   const router = useRouter();
