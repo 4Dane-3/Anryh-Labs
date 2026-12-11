@@ -4,6 +4,7 @@ import { requireCrm } from "@/lib/crm/agency";
 import { getSettings } from "@/lib/crm/data";
 import { listMembers } from "@/lib/crm/team";
 import { getAgencyVoice } from "@/lib/crm/voice";
+import { getCallingStatus } from "@/lib/crm/calling";
 import { slackInvite } from "@/lib/crm/slack";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +12,10 @@ export const metadata = { title: "Settings · CRM" };
 
 export default async function CrmSettingsPage() {
   const ctx = await requireCrm();
-  const [members, settings, voice] = await Promise.all([listMembers(ctx.agency.id), getSettings(ctx.agency.id), getAgencyVoice(ctx.agency.id)]);
+  const [members, settings, voice, calling] = await Promise.all([listMembers(ctx.agency.id), getSettings(ctx.agency.id), getAgencyVoice(ctx.agency.id), getCallingStatus(ctx.agency.id, ctx.agency.is_home)]);
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
-      <PageHead eyebrow="CRM" title="Settings" description={<>Your name signs the emails you send, and Migz pings you in Slack. Owners manage the agency, its team and its voice agent.</>} />
+      <PageHead eyebrow="CRM" title="Settings" description={<>Your name signs the emails you send, and Migz pings you in Slack. Owners manage the agency, its team, calling and its voice agent.</>} />
       <CrmSettingsView
         me={{ id: ctx.member.id, email: ctx.member.email, name: ctx.member.name, slack: ctx.member.slack_user_id ?? "" }}
         agency={{ name: ctx.agency.name, fromName: settings.from_name }}
@@ -22,6 +23,7 @@ export default async function CrmSettingsPage() {
         home={ctx.agency.is_home}
         slackInvite={ctx.agency.is_home || ctx.visiting ? null : slackInvite()}
         voice={voice}
+        calling={calling}
         visiting={ctx.visiting}
         members={members.map((m) => ({ id: m.id, email: m.email, name: m.name, role: m.role, joined: !!m.joined_at || !!m.user_id }))}
       />

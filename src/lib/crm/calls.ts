@@ -3,23 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { missingTable } from "@/lib/crm/data";
 import type { CrmCall } from "@/lib/crm/calls-core";
 
-// Calling from the CRM: setup and reads. Only Anryh Labs' own agency calls for now (one caller ID, ours).
-// Setup is in docs/crm-calling.md.
-
-export function callingConfig() {
-  const c = {
-    accountSid: process.env.TWILIO_ACCOUNT_SID ?? "",
-    authToken: process.env.TWILIO_AUTH_TOKEN ?? "",
-    apiKey: process.env.TWILIO_API_KEY ?? "",
-    apiSecret: process.env.TWILIO_API_SECRET ?? "",
-    appSid: process.env.TWILIO_TWIML_APP_SID ?? "",
-    callerId: process.env.TWILIO_CRM_CALLER_ID ?? "",
-    base: process.env.APP_URL?.replace(/\/$/, "") ?? "",
-  };
-  return Object.values(c).every(Boolean) ? c : null;
-}
-
-export const callingReady = () => !!callingConfig();
+// Calling from the CRM: reads and Twilio request helpers. Each agency's setup is in calling.ts (docs/crm-calling.md).
 
 /** A client's calls, newest first (empty before migration 20261228000000). */
 export async function getClientCalls(agencyId: string, clientId: string): Promise<{ ready: boolean; calls: CrmCall[] }> {

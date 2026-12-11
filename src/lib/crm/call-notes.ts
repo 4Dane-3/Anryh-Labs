@@ -1,35 +1,46 @@
 import "server-only";
 import { DateTime } from "luxon";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { callModel, defaultCreateMessage } from "@/lib/migz/router";
+import Anthropic from "@anthropic-ai/sdk";
+import { callModel, defaultCreateMessage, type CreateMessage } from "@/lib/migz/router";
 import { getSettings } from "@/lib/crm/data";
-import { callingConfig } from "@/lib/crm/calls";
+import { callingForAgency, type CallingConfig } from "@/lib/crm/calling";
 import { callNotesText, crmSlackReady, tellAgency } from "@/lib/crm/slack";
 import { clock, resolveDue, transcriptLines, transcriptText, type CallStep, type TranscriptLine } from "@/lib/crm/calls-core";
 
 // After a recorded CRM call: ElevenLabs transcribes it (one channel per side, so we know who said what), Claude
 // writes a short summary and the next steps it heard ("send them the pricing", "call back Thursday afternoon"),
 // the summary goes in the client's Notes and each step becomes a Task with a Slack reminder when it's due.
+// Each agency brings its own keys (CRM Settings → Calling): ElevenLabs for the transcript, Anthropic for the
+// write-up. With only ElevenLabs the transcript is kept and nothing is written up. Anryh Labs uses ours.
 // Runs right after Twilio delivers the recording, and the crm-reminders cron retries anything that failed.
 
 const MIN = 60_000;
 const MAX_ATTEMPTS = 3;
 
-/** Transcription and notes need the calling setup, ElevenLabs and Claude. CRM_CALL_NOTES=off turns it off. */
-export function callNotesConfig() {
-  const calling = callingConfig();
-  const eleven = process.env.ELEVENLABS_API_KEY?.trim();
-  if (!calling || !eleven || !process.env.ANTHROPIC_API_KEY || process.env.CRM_CALL_NOTES === "off") return null;
-  return { calling, eleven, model: process.env.CRM_TRANSCRIBE_MODEL?.trim() || "scribe_v2" };
+type NotesConfig = CallingConfig & { eleven: string };
+
+/** Each agency's own Anthropic key gets its own client (Anryh Labs uses the shared one). */
+const agencyClients = new Map<string, Anthropic>();
+function createMessageFor(cfg: CallingConfig): CreateMessage {
+  if (cfg.writeUp === "env" || !cfg.writeUp) return defaultCreateMessage;
+  const key = cfg.writeUp.apiKey;
+  let client = agencyClients.get(key);
+  if (!client) {
+    client = new Anthropic({ apiKey: key, timeout: 150_000, maxRetries: 1 });
+    agencyClients.set(key, client);
+  }
+  const c = client;
+  return (params) => c.beta.messages.create(params);
 }
 
 /** The recording from Twilio, then ElevenLabs Scribe with each channel transcribed on its own. */
-async function transcribe(cfg: NonNullable<ReturnType<typeof callNotesConfig>>, recordingUrl: string): Promise<TranscriptLine[]> {
-  const auth = `Basic ${Buffer.from(`${cfg.calling.accountSid}:${cfg.calling.authToken}`).toString("base64")}`;
+async function transcribe(cfg: NotesConfig, recordingUrl: string): Promise<TranscriptLine[]> {
+  const auth = `Basic ${Buffer.from(`${cfg.accountSid}:${cfg.authToken}`).toString("base64")}`;
   const audio = await fetch(`${recordingUrl}.mp3`, { headers: { Authorization: auth }, cache: "no-store", signal: AbortSignal.timeout(60_000) });
   if (!audio.ok) throw new Error(`recording fetch ${audio.status}`);
   const form = new FormData();
-  form.set("model_id", cfg.model);
+  form.set("model_id", process.env.CRM_TRANSCRIBE_MODEL?.trim() || "scribe_v2");
   form.set("file", new Blob([await audio.arrayBuffer()], { type: "audio/mpeg" }), "call.mp3");
   form.set("use_multi_channel", "true");
   form.set("timestamps_granularity", "word");
@@ -75,14 +86,14 @@ const SCHEMA = {
   },
 } as const;
 
-async function writeUp(input: { lines: TranscriptLine[]; caller: string; client: string; company: string | null; startedAt: string; zone: string }) {
+async function writeUp(input: { lines: TranscriptLine[]; caller: string; client: string; company: string | null; startedAt: string; zone: string; createMessage: CreateMessage }) {
   const at = DateTime.fromISO(input.startedAt).setZone(input.zone);
   const res = await callModel({
     task: "call_notes",
     tier: "opus",
     agentId: null,
     runId: null,
-    createMessage: defaultCreateMessage,
+    createMessage: input.createMessage,
     params: {
       max_tokens: 4000,
       output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
@@ -117,8 +128,15 @@ type ClaimedCall = { id: string; agency_id: string; client_id: string; caller: s
  * the cron never both do it. Returns what happened, for the cron's log.
  */
 export async function processCallNotes(callId: string): Promise<string> {
-  const cfg = callNotesConfig();
-  if (!cfg) return "not set up";
+  // Whose keys: the call's agency (an agency without an ElevenLabs key gets no transcript, so the call is skipped)
+  const { data: pre } = await supabaseAdmin.from("crm_calls").select("agency_id").eq("id", callId).maybeSingle();
+  if (!pre) return "gone";
+  const calling = await callingForAgency(pre.agency_id as string);
+  if (!calling?.eleven) {
+    await supabaseAdmin.from("crm_calls").update({ notes_status: "skipped" }).eq("id", callId).is("notes_status", null);
+    return "no transcription key";
+  }
+  const cfg: NotesConfig = { ...calling, eleven: calling.eleven };
   const now = Date.now();
   const stale = new Date(now - 15 * MIN).toISOString();
   const { data: claimed, error } = await supabaseAdmin
@@ -145,6 +163,11 @@ export async function processCallNotes(callId: string): Promise<string> {
       await supabaseAdmin.from("crm_calls").update({ notes_status: "skipped", transcript: [] }).eq("id", call.id);
       return "nobody spoke";
     }
+    // Transcript only: the agency hasn't added an Anthropic key for the write-up
+    if (!cfg.writeUp) {
+      await supabaseAdmin.from("crm_calls").update({ notes_status: "done", transcript: lines }).eq("id", call.id);
+      return "done: transcript only";
+    }
     const [{ data: client }, settings] = await Promise.all([
       supabaseAdmin.from("crm_clients").select("id, name, company, phone").eq("id", call.client_id).maybeSingle(),
       getSettings(call.agency_id),
@@ -153,7 +176,7 @@ export async function processCallNotes(callId: string): Promise<string> {
     const zone = settings.timezone;
     const caller = call.caller?.trim() || "Caller";
     const clientName = client.name?.trim() || client.company?.trim() || "Client";
-    const { summary, steps } = await writeUp({ lines, caller, client: clientName, company: client.company, startedAt: call.started_at, zone });
+    const { summary, steps } = await writeUp({ lines, caller, client: clientName, company: client.company, startedAt: call.started_at, zone, createMessage: createMessageFor(cfg) });
 
     const tasks = steps.map((s) => ({ step: s, due: resolveDue(s, zone, Date.now()) }));
     const whenOf = (d: ReturnType<typeof resolveDue>) => (d.due_at ? DateTime.fromISO(d.due_at).setZone(zone).toFormat("ccc, LLL d 'at' h:mm a") : DateTime.fromISO(d.due_on).toFormat("ccc, LLL d"));
@@ -203,7 +226,6 @@ export async function processCallNotes(callId: string): Promise<string> {
 
 /** For the cron: recordings from the last 3 days with no notes yet, failed ones (up to 3 tries) and stuck ones. */
 export async function runPendingCallNotes(limit = 2) {
-  if (!callNotesConfig()) return { due: 0, sent: 0, skipped: "Call notes need the calling setup, ELEVENLABS_API_KEY and ANTHROPIC_API_KEY" };
   const now = Date.now();
   const { data, error } = await supabaseAdmin
     .from("crm_calls")
