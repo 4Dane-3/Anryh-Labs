@@ -33,7 +33,7 @@ export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voic
         </div>
       </Panel>
 
-      <Panel>
+      <Panel id="calling" className="scroll-mt-24">
         <PanelHeader title="Calling" description="Call clients from the CRM on your own number. Calls are recorded, transcribed and written up into notes and tasks, and callbacks go to voicemail." />
         <div className="p-5">
           <CallingSetup status={calling} canManage={canManage} hasVoiceKey={voice.connected} />
