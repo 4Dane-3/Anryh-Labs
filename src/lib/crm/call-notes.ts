@@ -6,7 +6,7 @@ import { callModel, defaultCreateMessage, type CreateMessage } from "@/lib/migz/
 import { getSettings } from "@/lib/crm/data";
 import { callingForAgency, type CallingConfig } from "@/lib/crm/calling";
 import { callNotesText, crmSlackReady, tellAgency } from "@/lib/crm/slack";
-import { clock, resolveDue, transcriptLines, transcriptText, type CallStep, type TranscriptLine } from "@/lib/crm/calls-core";
+import { clock, decodeWav, markBackground, resolveDue, transcriptLines, transcriptText, type CallStep, type TranscriptLine } from "@/lib/crm/calls-core";
 
 // After a recorded CRM call: ElevenLabs transcribes it (one channel per side, so we know who said what), Claude
 // writes a short summary and the next steps it heard ("send them the pricing", "call back Thursday afternoon"),
@@ -23,7 +23,7 @@ type NotesConfig = CallingConfig & { eleven: string };
 
 /** Each agency's own Anthropic key gets its own client (Anryh Labs uses the shared one). */
 const agencyClients = new Map<string, Anthropic>();
-function createMessageFor(cfg: CallingConfig): CreateMessage {
+export function createMessageFor(cfg: CallingConfig): CreateMessage {
   if (cfg.writeUp === "env" || !cfg.writeUp) return defaultCreateMessage;
   const key = cfg.writeUp.apiKey;
   let client = agencyClients.get(key);
@@ -35,24 +35,32 @@ function createMessageFor(cfg: CallingConfig): CreateMessage {
   return (params) => c.beta.messages.create(params);
 }
 
-/** The recording from Twilio, then ElevenLabs Scribe with each channel transcribed on its own. */
+/**
+ * The recording from Twilio (as WAV, so we can measure it), then ElevenLabs Scribe with each channel transcribed
+ * on its own, then quiet background speech on either line is marked so it isn't taken for the person on the call.
+ */
 async function transcribe(cfg: NotesConfig, recordingUrl: string): Promise<TranscriptLine[]> {
   const auth = `Basic ${Buffer.from(`${cfg.accountSid}:${cfg.authToken}`).toString("base64")}`;
-  const audio = await fetch(`${recordingUrl}.mp3`, { headers: { Authorization: auth }, cache: "no-store", signal: AbortSignal.timeout(60_000) });
+  const audio = await fetch(`${recordingUrl}.wav`, { headers: { Authorization: auth }, cache: "no-store", signal: AbortSignal.timeout(60_000) });
   if (!audio.ok) throw new Error(`recording fetch ${audio.status}`);
+  const bytes = new Uint8Array(await audio.arrayBuffer());
   const form = new FormData();
   form.set("model_id", process.env.CRM_TRANSCRIBE_MODEL?.trim() || "scribe_v2");
-  form.set("file", new Blob([await audio.arrayBuffer()], { type: "audio/mpeg" }), "call.mp3");
+  form.set("file", new Blob([bytes], { type: "audio/wav" }), "call.wav");
   form.set("use_multi_channel", "true");
   form.set("timestamps_granularity", "word");
   form.set("tag_audio_events", "false");
   const res = await fetch("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": cfg.eleven }, body: form, signal: AbortSignal.timeout(180_000) });
   if (!res.ok) throw new Error(`speech-to-text ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const body = (await res.json()) as { transcripts?: { words?: [] }[]; words?: [] };
-  return transcriptLines(body.transcripts ?? [body]);
+  const transcripts = body.transcripts ?? [body];
+  const pcm = decodeWav(bytes);
+  return transcriptLines(pcm ? markBackground(transcripts, pcm) : transcripts);
 }
 
 const SYSTEM = `You write up a sales call for a CRM, from its transcript. The caller is on our side; the other person is the client (a prospect or customer).
+
+The transcript has one line per side of the phone call. Quiet background speech (a passenger, a radio, someone else in the room) has already been taken out, but some may slip through: a fragment that doesn't follow the conversation ("should have been told", an unrelated remark) is background, not something the client said. Leave it out of the summary and never attribute it to them.
 
 Return:
 - summary: 2 to 5 lines, each starting with "- ". Plain, specific words: who they spoke to, what the client said they need or object to, what was agreed, how it ended. No filler, no praise, nothing that wasn't said. If nobody really talked (voicemail, wrong number, a gatekeeper who hung up), say that in one line.

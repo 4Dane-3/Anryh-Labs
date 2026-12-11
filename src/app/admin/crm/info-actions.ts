@@ -8,6 +8,10 @@ import { appUrl, describeOutcome, sendInfoEmail, unsubscribeUrl } from "@/lib/cr
 import { INFO_CONTACT_EMAIL, infoEmail, infoVars, usesReference, type InfoVersion } from "@/lib/crm/info-email";
 import { infoSentText, tellAgency } from "@/lib/crm/slack";
 import { startFollowUpsAfterInfo } from "@/lib/crm/followup-start";
+import { callingForAgency } from "@/lib/crm/calling";
+import { createMessageFor } from "@/lib/crm/call-notes";
+import { rewriteForContext } from "@/lib/crm/info-rewrite";
+import { allowWithin } from "@/lib/rate-limit";
 
 // The info email ("just send me an email"): its template and booking hours, the preview, and sending it
 // to a client from the admin. Staff only.
@@ -120,11 +124,45 @@ export async function previewInfoEmail(input: { clientId?: string | null; versio
   return { ok: true, subject: e.subject, html: e.html };
 }
 
+/** The summary of the last call with this client (in the past two weeks), to start the context from. */
+export async function lastCallNotes(clientId: string): Promise<Result<{ notes: string | null }>> {
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!isUuid(clientId)) return { ok: true, notes: null };
+  const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const { data } = await supabaseAdmin.from("crm_calls").select("summary").eq("agency_id", ctx.agency.id).eq("client_id", clientId).not("summary", "is", null).gte("started_at", since).order("started_at", { ascending: false }).limit(1).maybeSingle();
+  return { ok: true, notes: (data?.summary as string | undefined)?.trim() || null };
+}
+
+/**
+ * The subject and message reworded for what happened on the call (Claude, with the agency's own Anthropic key;
+ * Anryh Labs uses ours). Nothing is saved or sent: the send form shows the result to check and edit.
+ */
+export async function rewriteInfoEmail(input: { context: string; subject: string; body: string }): Promise<Result<{ subject: string; body: string }>> {
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const context = input.context.trim().slice(0, 2000);
+  if (!context) return { ok: false, error: "Write what happened on the call first." };
+  if (!input.subject.trim() || !input.body.trim()) return { ok: false, error: "The email is empty." };
+  if (!(await allowWithin(`crm-info-rewrite:${ctx.member.id}`, 60, 10))) return { ok: false, error: "That's a lot of rewrites. Try again in a minute." };
+  const [cfg, settings] = await Promise.all([callingForAgency(ctx.agency.id), getSettings(ctx.agency.id)]);
+  if (!cfg?.writeUp) return { ok: false, error: ctx.agency.is_home ? "Claude isn't set up here (ANTHROPIC_API_KEY)." : "Add your Anthropic key in Settings → Calling to rewrite emails with Claude." };
+  try {
+    const out = await rewriteForContext({ subject: input.subject, body: input.body.slice(0, 8000), context, agency: settings.from_name, createMessage: createMessageFor(cfg) });
+    return { ok: true, ...out };
+  } catch (e) {
+    console.error("crm info rewrite failed", e);
+    const msg = e instanceof Error ? e.message : "unknown error";
+    if (/401|invalid x-api-key|authentication/i.test(msg)) return { ok: false, error: ctx.agency.is_home ? "Claude rejected our API key (ANTHROPIC_API_KEY)." : "Claude rejected your Anthropic key. Check it in Settings → Calling." };
+    return { ok: false, error: `Couldn't rewrite it: ${msg.slice(0, 200)}` };
+  }
+}
+
 /**
  * Sends the info email to a client from the no-reply address. `to` can fix or add their email (it's saved
  * on the client). Logs a note, moves a lead to Contacted, and pings staff in Slack.
  */
-export async function sendInfoEmailToClient(input: { clientId: string; to: string; version?: InfoVersion; reference?: string; subject: string; body: string }): Promise<Result> {
+export async function sendInfoEmailToClient(input: { clientId: string; to: string; version?: InfoVersion; reference?: string; subject: string; body: string; /** What it was rewritten for, kept in the note */ context?: string }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const ag = ctx.agency.id;
@@ -168,7 +206,7 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
       .from("crm_clients")
       .update({ info_email_sent_at: now, ...(client.status === "lead" ? { status: "contacted" } : {}), updated_at: now }).eq("agency_id", ag)
       .eq("id", client.id),
-    supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: client.id, body: `Info email${usesReference(subject, body) && reference ? ` (referred by ${reference})` : ""} ${"sent" in outcome ? "sent" : "logged (dev, not sent)"} to ${to}: “${email.subject}”. It links to the booking page.`, author: who }),
+    supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: client.id, body: `Info email${usesReference(subject, body) && reference ? ` (referred by ${reference})` : ""} ${"sent" in outcome ? "sent" : "logged (dev, not sent)"} to ${to}: “${email.subject}”. It links to the booking page.${input.context?.trim() ? ` Written for: ${input.context.trim().replace(/\s+/g, " ").slice(0, 300)}` : ""}`, author: who }),
   ]);
   await tellAgency(ag, infoSentText(client, to, "sent" in outcome ? "sent" : "logged")).catch((e) => console.error("crm info slack failed", e));
   // Then the follow-ups start on their own (the client's email may have just been added or fixed)

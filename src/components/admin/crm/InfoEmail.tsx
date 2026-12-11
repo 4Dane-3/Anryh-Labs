@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, Pencil } from "lucide-react";
-import { previewInfoEmail, saveInfoEmailSettings, sendInfoEmailToClient } from "@/app/admin/crm/info-actions";
+import { Eye, Pencil, Undo2, WandSparkles } from "lucide-react";
+import { lastCallNotes, previewInfoEmail, rewriteInfoEmail, saveInfoEmailSettings, sendInfoEmailToClient } from "@/app/admin/crm/info-actions";
 import { clientLabel } from "@/lib/crm/types";
 import { INFO_PLACEHOLDERS, usesReference, type InfoVersion } from "@/lib/crm/info-email";
 import type { BookingSettings } from "@/lib/crm/booking";
@@ -229,7 +229,29 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
   const pick = (v: InfoVersion) => {
     setVersion(v);
     setF({ ...f, subject: template(v).subject, body: template(v).body });
+    setBefore(null);
   };
+  // What happened on the call, and the email as it was before Claude reworded it for that (to undo)
+  const [context, setContext] = useState("");
+  const [lastCall, setLastCall] = useState<string | null>(null);
+  const [before, setBefore] = useState<{ subject: string; body: string } | null>(null);
+  const [rewriting, startRewrite] = useTransition();
+  useEffect(() => {
+    let live = true;
+    lastCallNotes(client.id).then((r) => live && r.ok && setLastCall(r.notes));
+    return () => {
+      live = false;
+    };
+  }, [client.id]);
+  const rewrite = () =>
+    startRewrite(async () => {
+      setError(null);
+      const base = before ?? { subject: f.subject, body: f.body };
+      const r = await rewriteInfoEmail({ context, subject: base.subject, body: base.body });
+      if (!r.ok) return setError(r.error);
+      setBefore(base);
+      setF((cur) => ({ ...cur, subject: r.subject, body: r.body }));
+    });
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -243,7 +265,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
         start(async () => {
           setError(null);
           if ((needsReference || version === "referral") && !f.reference.trim()) return setError("Add who referred you.");
-          const r = await sendInfoEmailToClient({ clientId: client.id, to: f.to, version, reference: sendRef, subject: f.subject, body: f.body });
+          const r = await sendInfoEmailToClient({ clientId: client.id, to: f.to, version, reference: sendRef, subject: f.subject, body: f.body, context: before ? context : undefined });
           if (!r.ok) return setError(r.error);
           router.refresh();
           onClose();
@@ -268,6 +290,43 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
           <p className="mt-1 text-[12px] text-fg-faint">The email greets them by first name (&ldquo;Hi {f.reference.trim().split(/\s+/)[0] || "Sarah"}&rdquo;). Leave it empty to greet the contact. Saved on the client as Referred by.</p>
         </div>
       )}
+      <div className="rounded-xl border border-line p-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <Label htmlFor="se-context">What happened on the call (optional)</Label>
+          {lastCall && (
+            <button type="button" className="text-[12px] text-brand hover:underline" onClick={() => setContext(lastCall.replace(/^- /gm, "").trim())}>
+              Use my last call&apos;s notes
+            </button>
+          )}
+        </div>
+        <textarea
+          id="se-context"
+          rows={3}
+          className={inputClass}
+          value={context}
+          onChange={(e) => setContext(e.target.value)}
+          placeholder="Not ready to talk yet. Said I'd call back in about a week."
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="ghost" disabled={rewriting || !context.trim()} onClick={rewrite}>
+            <WandSparkles /> {rewriting ? "Rewriting…" : before ? "Rewrite again" : "Rewrite the email for this"}
+          </Button>
+          {before && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setF({ ...f, subject: before.subject, body: before.body });
+                setBefore(null);
+              }}
+            >
+              <Undo2 /> Back to the template
+            </Button>
+          )}
+          <span className="text-[12px] text-fg-faint">{before ? "Reworded below by Claude. Check it before sending." : "Claude rewords the subject and message to fit. Nothing sends until you press Send."}</span>
+        </div>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="se-to">To</Label>

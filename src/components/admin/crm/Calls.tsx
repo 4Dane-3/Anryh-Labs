@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { Grid3x3, Loader2, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
+import { AudioLines, Grid3x3, Loader2, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 import type { Call, Device } from "@twilio/voice-sdk";
 import { Button, EmptyState, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { callStatusLabel, clock, type CrmCall } from "@/lib/crm/calls-core";
 import { cn } from "@/lib/utils";
+import { createNoiseGate, gateSaved, saveGate, type NoiseGate } from "@/lib/crm/noise-gate";
 import { CallRecording } from "@/components/admin/crm/CallRecording";
 
 // Calling a client from the browser (Twilio Voice) and replaying past calls. The browser asks /api/crm/call/token
@@ -25,11 +26,15 @@ export function useCrmCall(clientId: string) {
   const call = useRef<Call | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [muted, setMuted] = useState(false);
+  const gate = useRef<NoiseGate | null>(null);
+  // The noise gate on your mic (on unless you turned it off in this browser); null = couldn't start it
+  const [gateOn, setGateOn] = useState<boolean | null>(true);
   const [since, setSince] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const cleanup = () => {
     call.current = null;
+    gate.current = null;
     device.current?.destroy();
     device.current = null;
     setMuted(false);
@@ -57,6 +62,18 @@ export function useCrmCall(clientId: string) {
       const { Device } = await import("@twilio/voice-sdk");
       const d = new Device(body.token, { closeProtection: "You're on a call. Leave and hang up?" });
       device.current = d;
+      // Keep other voices in the room off the call: noise suppression on, then the gate (if this browser can)
+      try {
+        const on = gateSaved();
+        await d.audio?.setAudioConstraints({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+        gate.current = createNoiseGate(on);
+        await d.audio?.addProcessor(gate.current);
+        setGateOn(on);
+      } catch (e) {
+        console.warn("noise gate unavailable", e);
+        gate.current = null;
+        setGateOn(null);
+      }
       const c = await d.connect({ params: { clientId } });
       call.current = c;
       c.on("ringing", () => setPhase("ringing"));
@@ -86,10 +103,16 @@ export function useCrmCall(clientId: string) {
     setMuted(!muted);
   };
   const digit = (d: string) => call.current?.sendDigits(d);
+  const toggleGate = () => {
+    if (!gate.current || gateOn === null) return;
+    gate.current.setOn(!gateOn);
+    saveGate(!gateOn);
+    setGateOn(!gateOn);
+  };
 
   useEffect(() => () => device.current?.destroy(), []);
 
-  return { phase, muted, since, error, start, hangUp, toggleMute, digit, clearError: () => setError(null) };
+  return { phase, muted, since, error, gateOn, toggleGate, start, hangUp, toggleMute, digit, clearError: () => setError(null) };
 }
 
 export type CrmCallControls = ReturnType<typeof useCrmCall>;
@@ -127,6 +150,16 @@ export function CallBar({ ctl, label, phone }: { ctl: CrmCallControls; label: st
               <button aria-label="Keypad" onClick={() => setKeypad((k) => !k)} className={cn("grid size-10 place-items-center rounded-full border border-line hover:bg-white/[0.06]", keypad && "bg-white/[0.08]")}>
                 <Grid3x3 className="size-4" />
               </button>
+              {ctl.gateOn !== null && (
+                <button
+                  aria-label={ctl.gateOn ? "Turn the noise gate off" : "Turn the noise gate on"}
+                  title={ctl.gateOn ? "Noise gate on: only your voice, close to the mic, gets through" : "Noise gate off: your mic picks up the room"}
+                  onClick={ctl.toggleGate}
+                  className={cn("grid size-10 place-items-center rounded-full border border-line hover:bg-white/[0.06]", ctl.gateOn ? "bg-good/15 text-good" : "text-fg-faint")}
+                >
+                  <AudioLines className="size-4" />
+                </button>
+              )}
               <button aria-label={ctl.muted ? "Unmute" : "Mute"} disabled={ctl.phase !== "live"} onClick={ctl.toggleMute} className={cn("grid size-10 place-items-center rounded-full border border-line hover:bg-white/[0.06] disabled:opacity-40", ctl.muted && "bg-bad/20 text-bad")}>
                 {ctl.muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
               </button>
