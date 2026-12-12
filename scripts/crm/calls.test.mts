@@ -1,7 +1,7 @@
 // Pure checks for calling from the CRM: the access token, identities, the TwiML and labels.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { callStatusLabel, clock, resolveDue, transcriptLines, transcriptText, dialTwiml, identityFor, memberFromIdentity, samePhone, sayTwiml, VOICEMAIL_THANKS_TWIML, voicemailTwiml, defaultGreeting, VOICEMAIL_GREETING, talkShare, voiceAccessToken, waveformPeaks } from "../../src/lib/crm/calls-core.ts";
+import { callStatusLabel, clock, resolveDue, transcriptLines, transcriptText, dialTwiml, identityFor, memberFromIdentity, samePhone, sayTwiml, VOICEMAIL_THANKS_TWIML, voicemailTwiml, defaultGreeting, VOICEMAIL_GREETING, talkShare, voiceAccessToken, waveformPeaks, decodeWav, markBackground } from "../../src/lib/crm/calls-core.ts";
 
 // Identity round trip (Twilio allows letters, digits, underscores)
 const member = "3f2b8c1e-9a4d-4e2f-8b1c-0d9e8f7a6b5c";
@@ -120,5 +120,39 @@ assert.match(defaultGreeting("  Rivera   & Co "), /^Hi, you've reached Rivera & 
 assert.ok(!defaultGreeting("Rivera & Co").includes("clinic"), "agencies' callers aren't all clinics");
 const custom = voicemailTwiml("https://anryhlabs.com", "Thanks for calling <Rivera & Co>!");
 assert.match(custom, /<Say voice="Polly\.Joanna-Neural">Thanks for calling &lt;Rivera &amp; Co&gt;!<\/Say>/);
+
+// Background speech: a two-channel WAV where channel 1 has the client loud (0.3) at 0-4 s and someone quiet
+// (0.02, about 23 dB lower) at 4-6 s. Channel 0 is the caller, loud throughout.
+{
+  const rate = 8000, secs = 6, n = rate * secs;
+  const wav = new Uint8Array(44 + n * 4);
+  const v = new DataView(wav.buffer);
+  const put = (o: number, t: string) => [...t].forEach((c, i) => (wav[o + i] = c.charCodeAt(0)));
+  put(0, "RIFF"); v.setUint32(4, 36 + n * 4, true); put(8, "WAVE"); put(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true);
+  put(36, "data"); v.setUint32(40, n * 4, true);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, tone = Math.sin(2 * Math.PI * 300 * t);
+    v.setInt16(44 + i * 4, Math.round(tone * 0.3 * 32767), true);
+    v.setInt16(46 + i * 4, Math.round(tone * (t < 4 ? 0.3 : 0.02) * 32767), true);
+  }
+  const pcm = decodeWav(wav)!;
+  assert.equal(pcm.rate, 8000);
+  assert.equal(pcm.channels.length, 2);
+  assert.ok(Math.abs(pcm.channels[1][rate * 5] ) <= 0.021);
+  const word = (text: string, start: number, ch: number) => [{ text, start, end: start + 0.4, channel_index: ch }, { text: " ", type: "spacing", channel_index: ch }];
+  const caller = { words: [0.2, 1.2, 2.2, 3.2, 4.2, 5.2].flatMap((s, i) => word(`c${i}`, s, 0)) };
+  const client = { words: [...["Yes,", "this", "is", "Doctor", "Kirsch."].flatMap((w, i) => word(w, 0.2 + i * 0.7, 1)), ...["should", "have", "been", "told"].flatMap((w, i) => word(w, 4.1 + i * 0.45, 1))] };
+  const lines = transcriptLines(markBackground([caller, client], pcm));
+  const theirs = lines.filter((l) => l.who === 1);
+  assert.deepEqual(theirs.map((l) => [l.text, !!l.bg]), [["Yes, this is Doctor Kirsch.", false], ["should have been told", true]]);
+  assert.ok(lines.filter((l) => l.who === 0).every((l) => !l.bg), "the caller, loud throughout, keeps every word");
+  const text = transcriptText(lines, ["Dane", "Dr. Kirsch"]);
+  assert.ok(text.includes("Doctor Kirsch") && !text.includes("should have been told"), "background stays out of the write-up");
+  // Mostly quiet channel: can't tell, so nothing is marked
+  const quietOnly = { words: ["a", "b", "c", "d", "e"].flatMap((w, i) => word(w, 4.1 + i * 0.35, 1)) };
+  assert.ok(transcriptLines(markBackground([caller, quietOnly], pcm)).every((l) => !l.bg));
+  assert.equal(decodeWav(new Uint8Array(10)), null);
+}
 
 console.log("crm calls: ok");

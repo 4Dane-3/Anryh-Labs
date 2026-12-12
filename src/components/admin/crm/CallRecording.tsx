@@ -217,8 +217,10 @@ export function CallRecording({ id, caller, client, label, lines }: { id: string
                     className={cn("flex w-full gap-2 rounded px-1.5 py-1 text-left text-[13px] hover:bg-white/[0.04]", current && "bg-white/[0.06]")}
                   >
                     <span className="w-9 shrink-0 pt-px font-mono text-[11px] text-fg-faint">{clock(l.start)}</span>
-                    <span className={cn("shrink-0 font-medium", l.who === 0 ? "text-fg" : "text-brand")}>{l.who === 0 ? caller : client}</span>
-                    <span className="min-w-0 text-fg-muted">{l.text}</span>
+                    <span className={cn("shrink-0 font-medium", l.bg ? "text-fg-faint" : l.who === 0 ? "text-fg" : "text-brand")}>{l.bg ? `Background (${l.who === 0 ? "your side" : "their side"})` : l.who === 0 ? caller : client}</span>
+                    <span className={cn("min-w-0", l.bg ? "italic text-fg-faint" : "text-fg-muted")} title={l.bg ? "Quiet speech behind the person on the call. Left out of the call notes." : undefined}>
+                      {l.text}
+                    </span>
                   </button>
                 </li>
               );

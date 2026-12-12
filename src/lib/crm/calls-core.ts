@@ -28,7 +28,8 @@ export type CrmCall = {
 };
 
 /** One stretch of one person talking. who: 0 = the caller (our side), 1 = the client. start in seconds. */
-export type TranscriptLine = { who: 0 | 1; start: number; text: string };
+/** bg: quiet speech in the background of that side's line (someone else in the room or car), not the person on the call */
+export type TranscriptLine = { who: 0 | 1; start: number; text: string; bg?: true };
 
 /** Twilio client identities allow letters, digits and underscores only. */
 export const identityFor = (memberId: string) => `m_${memberId.replace(/-/g, "_")}`;
@@ -165,7 +166,79 @@ export function talkShare(lanes: number[][]): number[] | null {
   return shares;
 }
 
-type SttWord = { text: string; type?: string; start?: number | null; end?: number | null; channel_index?: number | null };
+type SttWord = { text: string; type?: string; start?: number | null; end?: number | null; channel_index?: number | null; bg?: boolean };
+
+/** A 16-bit PCM WAV (what Twilio serves at <recording>.wav) as one float array per channel. Null if it isn't one. */
+export function decodeWav(buf: Uint8Array): { rate: number; channels: Float32Array[] } | null {
+  const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const tag = (o: number) => String.fromCharCode(buf[o], buf[o + 1], buf[o + 2], buf[o + 3]);
+  if (buf.length < 44 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
+  let o = 12;
+  let fmt: { count: number; rate: number; bits: number; format: number } | null = null;
+  while (o + 8 <= buf.length) {
+    const id = tag(o);
+    const size = v.getUint32(o + 4, true);
+    if (id === "fmt ") fmt = { format: v.getUint16(o + 8, true), count: v.getUint16(o + 10, true), rate: v.getUint32(o + 12, true), bits: v.getUint16(o + 22, true) };
+    if (id === "data") {
+      if (!fmt || fmt.format !== 1 || fmt.bits !== 16 || fmt.count < 1) return null;
+      const n = Math.floor(Math.min(size, buf.length - o - 8) / (2 * fmt.count));
+      const channels = Array.from({ length: fmt.count }, () => new Float32Array(n));
+      for (let i = 0; i < n; i++) for (let c = 0; c < fmt.count; c++) channels[c][i] = v.getInt16(o + 8 + (i * fmt.count + c) * 2, true) / 32768;
+      return { rate: fmt.rate, channels };
+    }
+    o += 8 + size + (size % 2);
+  }
+  return null;
+}
+
+/** Each 20 ms frame's loudness in dB, per channel. */
+function frameDb(channel: Float32Array, rate: number) {
+  const size = Math.max(1, Math.round(rate / 50));
+  const out = new Float32Array(Math.floor(channel.length / size));
+  for (let f = 0; f < out.length; f++) {
+    let s = 0;
+    for (let j = f * size; j < (f + 1) * size; j++) s += channel[j] * channel[j];
+    out[f] = 10 * Math.log10(s / size + 1e-12);
+  }
+  return out;
+}
+
+/** How far below a line's main speaker (dB) a word must be to count as background. */
+export const BACKGROUND_DB = 13;
+
+/**
+ * Marks words said quietly in the background of a line (a passenger, a TV, someone across the room) so they
+ * don't land in the transcript as the person on the call. On each channel, a word's loudness is the 90th
+ * percentile of its 20 ms frames; the main speaker's level is the 75th percentile across that channel's words;
+ * two or more words in a row BACKGROUND_DB below that are background (a single quiet word, like a trailing "uh", stays).
+ * A channel where most words would go is left alone: then we can't tell who the main speaker is.
+ */
+export function markBackground<T extends { words?: SttWord[] }>(transcripts: T[], audio: { rate: number; channels: Float32Array[] }): T[] {
+  return transcripts.map((t, i) => {
+    const words = t.words ?? [];
+    const spoken = words.map((w, k) => ({ w, k })).filter(({ w }) => w.type !== "spacing" && w.type !== "audio_event" && w.start != null && w.end != null && /[\p{L}\p{N}]/u.test(w.text));
+    if (spoken.length < 4) return t;
+    const ch = Math.min(audio.channels.length - 1, Math.max(0, spoken[0].w.channel_index ?? i));
+    const frames = frameDb(audio.channels[ch], audio.rate);
+    const level = spoken.map(({ w }) => {
+      // 80 ms either side: word timings are approximate, and a word that starts a little early shouldn't read as quiet
+      const a = Math.max(0, Math.floor((w.start! - 0.08) * 50));
+      const b = Math.min(frames.length, Math.max(a + 1, Math.ceil((w.end! + 0.08) * 50)));
+      const f = Array.from(frames.subarray(a, b)).sort((x, y) => x - y);
+      return f.length ? f[Math.min(f.length - 1, Math.floor(f.length * 0.9))] : -120;
+    });
+    const sorted = [...level].sort((x, y) => x - y);
+    const main = sorted[Math.floor(sorted.length * 0.75)];
+    const low = level.map((l) => l < main - BACKGROUND_DB);
+    // Only runs of two or more quiet words: a single quiet word is usually the speaker trailing off
+    const run = low.map((q, j) => q && (!!low[j - 1] || !!low[j + 1]));
+    // ...and a lone word wedged between two background runs belongs to them ("take the | phone. | She'd be")
+    const quiet = run.map((q, j) => q || (j > 0 && j < run.length - 1 && run[j - 1] && run[j + 1]));
+    if (quiet.filter(Boolean).length > spoken.length / 2) return t;
+    const bg = new Set(spoken.filter((_, j) => quiet[j]).map(({ k }) => k));
+    return { ...t, words: words.map((w, k) => (bg.has(k) ? { ...w, bg: true } : w)) };
+  });
+}
 
 /**
  * ElevenLabs' per-channel transcripts into who-said-what lines, in time order. A new line starts when the same
@@ -189,9 +262,10 @@ export function transcriptLines(transcripts: { words?: SttWord[] }[]): Transcrip
         continue;
       }
       const start = w.start ?? lastEnd;
-      if (!cur || start - lastEnd > 1.5 || cur.text.length > 400) {
+      // Background speech gets lines of its own, so it can be shown apart and left out of the write-up
+      if (!cur || start - lastEnd > 1.5 || cur.text.length > 400 || !!cur.bg !== !!w.bg) {
         if (cur?.text.trim()) lines.push({ ...cur, text: cur.text.trim() });
-        cur = { who, start: Math.max(0, Math.round((start ?? 0) * 10) / 10), text: "" };
+        cur = { who, start: Math.max(0, Math.round((start ?? 0) * 10) / 10), text: "", ...(w.bg ? { bg: true as const } : {}) };
       }
       cur.text += w.text;
       lastEnd = w.end ?? start;
@@ -202,7 +276,7 @@ export function transcriptLines(transcripts: { words?: SttWord[] }[]): Transcrip
 }
 
 /** The transcript as Claude reads it: "[1:05] Dane: …". */
-export const transcriptText = (lines: TranscriptLine[], names: [string, string]) => lines.map((l) => `[${clock(l.start)}] ${names[l.who]}: ${l.text}`).join("\n");
+export const transcriptText = (lines: TranscriptLine[], names: [string, string]) => lines.filter((l) => !l.bg).map((l) => `[${clock(l.start)}] ${names[l.who]}: ${l.text}`).join("\n");
 
 /** A next step Claude heard on the call. due_time "" and part_of_day "none" when no time was said. */
 export type CallStep = { title: string; kind: "email" | "call" | "meeting" | "other"; due_date: string; due_time: string; part_of_day: "morning" | "afternoon" | "evening" | "none" };
