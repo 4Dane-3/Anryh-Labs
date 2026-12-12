@@ -11,6 +11,39 @@ export const STATUS_LABEL: Record<ClientStatus, string> = {
   lost: "Lost",
 };
 
+/** Which days a client can be cold called. Unset (null) means nobody has checked yet. */
+export const AVAILABILITIES = ["any", "weekdays", "weekends", "saturday", "sunday"] as const;
+export type Availability = (typeof AVAILABILITIES)[number];
+export const AVAILABILITY_LABEL: Record<Availability, string> = {
+  any: "Any day",
+  weekdays: "Weekdays only",
+  weekends: "Weekends",
+  saturday: "Saturday only",
+  sunday: "Sunday only",
+};
+/** ISO weekdays (1 = Monday … 7 = Sunday) each one covers. */
+const AVAILABLE_DAYS: Record<Availability, readonly number[]> = { any: [1, 2, 3, 4, 5, 6, 7], weekdays: [1, 2, 3, 4, 5], weekends: [6, 7], saturday: [6], sunday: [7] };
+
+export const isAvailability = (v: unknown): v is Availability => (AVAILABILITIES as readonly unknown[]).includes(v);
+
+/** Whether they can be called on any of these ISO weekdays. Unset never matches. */
+export const availableOn = (a: Availability | null | undefined, days: readonly number[]) => !!a && days.some((d) => AVAILABLE_DAYS[a].includes(d));
+
+/** Reads a spreadsheet's wording ("Weekdays only", "Mon-Fri", "Sat & Sun", "7 days a week"); null when it isn't clear. */
+export function parseAvailability(v: string | null | undefined): Availability | null {
+  const s = (v ?? "").trim().toLowerCase();
+  if (!s) return null;
+  if (/\b(any ?(day|time)?|all week|every ?day|daily|7 days|24\/7)\b/.test(s) || /\bmon(day)?s?\s*(-|–|to|through)\s*sun(day)?s?\b/.test(s)) return "any";
+  const week = /\bweek ?days?\b/.test(s) || /\bmon(day)?s?\s*(-|–|to|through)\s*fri(day)?s?\b/.test(s);
+  const sat = /\b(sat(urday)?s?|week ?ends?)\b/.test(s);
+  const sun = /\b(sun(day)?s?|week ?ends?)\b/.test(s);
+  // "Not weekends", "closed Sunday", or weekdays plus one weekend day don't fit one choice: leave it blank
+  if (/\b(no|not|except|closed)\b/.test(s)) return null;
+  if (week) return sat && sun ? "any" : sat || sun ? null : "weekdays";
+  if (/\b(mon|tue|wed|thu|fri)/.test(s)) return null;
+  return sat && sun ? "weekends" : sat ? "saturday" : sun ? "sunday" : null;
+}
+
 export const COLUMN_TYPES = ["text", "select", "checkbox", "date", "number"] as const;
 export type ColumnType = (typeof COLUMN_TYPES)[number];
 export const OPTION_COLORS = ["neutral", "accent", "good", "bad"] as const;
@@ -38,6 +71,7 @@ export type CrmClient = {
   callback_reminded_at?: string | null; // the hour-before Slack reminder went out
   info_email_sent_at?: string | null; // the info email last went out (migration 20261224000000)
   reference?: string | null; // who referred us to them, e.g. "Sarah at the front desk" (migration 20261225000000)
+  availability?: Availability | null; // which days to cold call them (migration 20270106000000)
   status: ClientStatus;
   custom: Record<string, CustomValue>; // keyed by CrmColumn.id
   source: "manual" | "csv";
@@ -170,7 +204,7 @@ export const DEFAULT_SETTINGS: CrmSettings = {
 };
 
 /** The fields a CSV column can map to: a built-in field, an existing custom column, or skip. */
-export type ImportRow = { name?: string; email?: string; phone?: string; company?: string; industry?: string; status?: string; note?: string; custom?: Record<string, CustomValue> };
+export type ImportRow = { name?: string; email?: string; phone?: string; company?: string; industry?: string; availability?: string; status?: string; note?: string; custom?: Record<string, CustomValue> };
 
 /** The industries offered in the client form; any other text is kept as typed. */
 export const INDUSTRIES = ["Roofing", "Hair transplant clinic", "Insurance", "Med spa", "Dental", "Home services", "Other"] as const;

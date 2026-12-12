@@ -18,6 +18,7 @@ const BUILT_IN = [
   ["email", "Email"],
   ["phone", "Phone"],
   ["industry", "Industry"],
+  ["availability", "Availability (any day, weekdays, weekends, Saturday, Sunday)"],
   ["status", "Status (lead, contacted, callback, meeting, client, lost)"],
   ["note", "Note (added to the notes thread)"],
 ] as const;
@@ -110,7 +111,7 @@ function Importer({ columns, onClose }: { columns: CrmColumn[]; onClose: () => v
         finalMap.forEach((t, i) => {
           if (t.startsWith("col:") && (r[i] ?? "").trim()) custom[t.slice(4)] = r[i].trim();
         });
-        return { name: get("name") || [get("first"), get("last")].filter(Boolean).join(" "), email: get("email"), phone: get("phone"), company: get("company"), industry: get("industry"), status: get("status"), note: get("note"), custom };
+        return { name: get("name") || [get("first"), get("last")].filter(Boolean).join(" "), email: get("email"), phone: get("phone"), company: get("company"), industry: get("industry"), availability: get("availability"), status: get("status"), note: get("note"), custom };
       });
       const total = { imported: 0, duplicates: 0, invalid: 0, cleaned: 0 };
       for (let i = 0; i < out.length; i += CHUNK) {
