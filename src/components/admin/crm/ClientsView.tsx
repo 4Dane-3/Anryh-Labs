@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DateTime } from "luxon";
 import { ChevronLeft, ChevronRight, Download, RotateCcw, FileUp, Mail, Pencil, Plus, Search, Send, Trash2, UserPlus } from "lucide-react";
-import { deleteClients, moveColumn, undoDelete, setClientField } from "@/app/admin/crm/actions";
-import { CLIENT_STATUSES, clientLabel, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmSettings } from "@/lib/crm/types";
+import { deleteClients, moveColumn, undoDelete, setAvailability, setClientField } from "@/app/admin/crm/actions";
+import { AVAILABILITIES, AVAILABILITY_LABEL, availableOn, CLIENT_STATUSES, clientLabel, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmSettings } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel } from "@/components/dashboard/ui";
 import { CustomCell } from "@/components/admin/crm/CustomCell";
 import { ColumnEditor } from "@/components/admin/crm/ColumnEditor";
 import { CsvImport } from "@/components/admin/crm/CsvImport";
+import { AvailabilitySelect } from "@/components/admin/crm/AvailabilitySelect";
 import { ClientForm } from "@/components/admin/crm/ClientForm";
 import { CallbackForm } from "@/components/admin/crm/CallbackForm";
 import { InfoEmailSettingsForm, type InfoEmailCopy } from "@/components/admin/crm/InfoEmail";
@@ -29,6 +30,19 @@ const ADDED_PRESETS = [
   { id: "30d", label: "Last 30 days" },
   { id: "month", label: "This month" },
 ] as const;
+/** The availability filter asks "who can I call then", so Saturday also finds "Weekends" and "Any day". */
+const CALL_WHEN = [
+  { id: "weekdays", label: "Weekdays", days: [1, 2, 3, 4, 5] },
+  { id: "weekend", label: "Weekend (Sat or Sun)", days: [6, 7] },
+  { id: "saturday", label: "Saturday", days: [6] },
+  { id: "sunday", label: "Sunday", days: [7] },
+] as const;
+type CallWhen = "all" | "today" | "none" | (typeof CALL_WHEN)[number]["id"];
+
+/** Today's ISO weekday (1 = Monday) in the staff timezone. */
+const weekdayIn = (zone: string, now: number): number => DateTime.fromMillis(now).setZone(zone).weekday;
+const WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 const localDay = (iso: string) => DateTime.fromISO(iso).toISODate()!;
 
 /** Whether a client added at `iso` passes the date filter (local time, whole days). */
@@ -54,6 +68,8 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
   const [status, setStatus] = useState<ClientStatus | "all">("all");
   const [filterCol, setFilterCol] = useState<{ id: string; value: string } | null>(null);
   const [industry, setIndustry] = useState<string>("all");
+  const [callWhen, setCallWhen] = useState<CallWhen>("all");
+  const todayIso = weekdayIn(settings.timezone, now);
   const [added, setAdded] = useState<AddedFilter>({ kind: "all" });
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -83,6 +99,12 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
     return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [clients]);
 
+  // How many clients each availability choice finds
+  const callCounts = useMemo(() => {
+    const on = (days: readonly number[]) => clients.filter((c) => availableOn(c.availability, days)).length;
+    return { today: on([todayIso]), none: clients.filter((c) => !c.availability).length, ...Object.fromEntries(CALL_WHEN.map((w) => [w.id, on(w.days)])) } as Record<Exclude<CallWhen, "all">, number>;
+  }, [clients, todayIso]);
+
   // The latest days clients were added, with counts: one pick finds a CSV import
   const recentDays = useMemo(() => {
     const m = new Map<string, number>();
@@ -99,6 +121,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
     return clients.filter((c) => {
       if (status !== "all" && (statusOverride[c.id] ?? c.status) !== status) return false;
       if (industry !== "all" && (industry === "__none" ? !!c.industry : c.industry !== industry)) return false;
+      if (callWhen === "none" ? !!c.availability : callWhen !== "all" && !availableOn(c.availability, callWhen === "today" ? [todayIso] : CALL_WHEN.find((w) => w.id === callWhen)!.days)) return false;
       if (!addedMatches(added, c.created_at, now)) return false;
       if (filterCol) {
         const v = c.custom[filterCol.id];
@@ -114,11 +137,11 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
         Object.values(c.custom).some((v) => typeof v === "string" && v.toLowerCase().includes(needle))
       );
     });
-  }, [clients, q, status, industry, filterCol, statusOverride, added, now]);
+  }, [clients, q, status, industry, filterCol, statusOverride, added, now, callWhen, todayIso]);
 
   const exportCsv = () => {
-    const head = ["Contact", "Email", "Phone", "Company", "Industry", "Status", ...columns.map((c) => c.label), "Added"];
-    const lines = shown.map((c) => [c.name, c.email, c.phone, c.company, c.industry, STATUS_LABEL[c.status], ...columns.map((col) => c.custom[col.id]), c.created_at.slice(0, 10)].map(csvEscape).join(","));
+    const head = ["Contact", "Email", "Phone", "Company", "Industry", "Availability", "Status", ...columns.map((c) => c.label), "Added"];
+    const lines = shown.map((c) => [c.name, c.email, c.phone, c.company, c.industry, c.availability ? AVAILABILITY_LABEL[c.availability] : null, STATUS_LABEL[c.status], ...columns.map((col) => c.custom[col.id]), c.created_at.slice(0, 10)].map(csvEscape).join(","));
     const blob = new Blob([[head.map(csvEscape).join(","), ...lines].join("\r\n")], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -153,6 +176,23 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
               <option value="__none">No industry</option>
             </select>
           )}
+          <select
+            aria-label="Filter by availability"
+            className={cn(inputClass, "h-8 w-auto py-0 text-[13px] [&>option]:bg-[#26282a]", callWhen === "all" && "text-fg-faint")}
+            value={callWhen}
+            onChange={(e) => setCallWhen(e.target.value as CallWhen)}
+          >
+            <option value="all">Any availability</option>
+            <option value="today">
+              Can call today, {WEEKDAY[todayIso - 1]} ({callCounts.today})
+            </option>
+            {CALL_WHEN.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.label} ({callCounts[w.id]})
+              </option>
+            ))}
+            <option value="none">Not set ({callCounts.none})</option>
+          </select>
           <select
             aria-label="Filter by date added"
             className={cn(inputClass, "h-8 w-auto py-0 text-[13px] [&>option]:bg-[#26282a] [&>optgroup]:bg-[#26282a]", added.kind === "all" && "text-fg-faint")}
@@ -278,7 +318,32 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
           <button className="text-fg-muted hover:text-fg" onClick={() => setSelected(new Set())}>
             Clear
           </button>
-          <span className="ml-auto flex items-center gap-1.5">
+          <span className="ml-auto flex flex-wrap items-center gap-1.5">
+            <select
+              aria-label="Set availability for the selected clients"
+              className={cn(inputClass, "h-8 w-auto py-0 text-[13px] [&>option]:bg-[#26282a]")}
+              value=""
+              disabled={pending}
+              onChange={(e) => {
+                const v = e.target.value;
+                start(async () => {
+                  const r = await setAvailability([...selected], v === "clear" ? "" : v);
+                  if (r.ok) setSelected(new Set());
+                  setNotice(r.ok ? { ok: true, text: `Availability updated for ${r.updated.toLocaleString()} client${r.updated === 1 ? "" : "s"}.` } : { ok: false, text: r.error });
+                  router.refresh();
+                });
+              }}
+            >
+              <option value="" disabled>
+                Set availability…
+              </option>
+              {AVAILABILITIES.map((a) => (
+                <option key={a} value={a}>
+                  {AVAILABILITY_LABEL[a]}
+                </option>
+              ))}
+              <option value="clear">Not set</option>
+            </select>
             <Button size="sm" variant="secondary" onClick={() => setModal("followup")}>
               <Mail /> Start follow-ups
             </Button>
@@ -381,6 +446,7 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
                   <th className="px-3 py-2.5 font-normal">Phone</th>
                   <th className="px-3 py-2.5 font-normal">Company</th>
                   <th className="px-3 py-2.5 font-normal">Industry</th>
+                  <th className="px-3 py-2.5 font-normal">Availability</th>
                   <th className="px-3 py-2.5 font-normal">Status</th>
                   {columns.map((c, i) => (
                     <th key={c.id} className="group min-w-[140px] px-3 py-2.5 font-normal">
@@ -445,6 +511,9 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
                       <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[12px] text-fg-muted">{c.phone ?? <span className="text-fg-faint">—</span>}</td>
                       <td className="max-w-[180px] truncate px-3 py-1.5 text-fg-muted">{c.company ?? <span className="text-fg-faint">—</span>}</td>
                       <td className="max-w-[160px] truncate px-3 py-1.5 text-fg-muted">{c.industry ?? <span className="text-fg-faint">—</span>}</td>
+                      <td className="whitespace-nowrap px-3 py-1.5">
+                        <AvailabilitySelect clientId={c.id} value={c.availability} label={`Availability of ${clientLabel(c)}`} />
+                      </td>
                       <td className="px-3 py-1.5">
                         <select
                           aria-label={`Status of ${clientLabel(c)}`}
