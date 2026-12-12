@@ -12,7 +12,7 @@ import { Modal } from "@/components/admin/crm/shared";
 import { cn } from "@/lib/utils";
 
 // The info email ("just send me an email") in the admin: the template and booking hours (from Clients),
-// and sending it to one client with a preview (from their page). It goes from the no-reply address.
+// and sending it to one client with a preview (from their page). It goes from a real address clients can reply to.
 
 export type InfoEmailCopy = { ready: boolean; /** The agency saved its own (the built-in copy is Anryh Labs') */ custom?: boolean; subject: string; body: string; referral: { ready: boolean; custom?: boolean; subject: string; body: string }; booking: BookingSettings; /** Anryh Labs (Slack pings, its own inbox in the footer) */ home?: boolean; /** Where the footer sends questions */ contact?: string };
 
@@ -284,7 +284,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
         <Placeholders />
       </div>
       <p className="text-[12px] text-fg-faint">
-        {copy.home ? "Sent from a no-reply address" : "Sent from your agency's email"}; the footer points questions to {copy.contact ?? "anryhlabs@gmail.com"}. Its button opens their own booking page; a booked call lands on your calendar and Migz pings your team in Slack. Follow-ups then start on their own (every 48 hours, up to 6) unless they&apos;re already running.
+        {copy.home ? `Sent from ${copy.contact ?? "dane@anryhlabs.com"}, so replies come straight to you` : "Sent from your agency's email"}; the footer points questions to {copy.contact ?? "dane@anryhlabs.com"}. Its button opens their own booking page; a booked call lands on your calendar and Migz pings your team in Slack. Follow-ups then start on their own (every 48 hours, up to 6) unless they&apos;re already running.
       </p>
       {error && <p className="text-[13px] text-bad">{error}</p>}
       <div className="flex items-center justify-between gap-2">
