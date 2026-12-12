@@ -141,11 +141,15 @@ export async function requireCrm(opts: { setup?: boolean } = {}): Promise<CrmCon
 }
 
 /** What signs a person's emails: their name, else the agency's sending name. */
-export const senderName = (member: Pick<CrmMember, "name"> | null | undefined, fallback: string) => member?.name?.trim() || fallback;
+/** The first name people sign emails with: "Dane Smith" → "Dane". Null when there's no name. */
+export const firstNameOf = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || null;
 
-/** A member's name by email within an agency (who started a follow-up), for automated sends. */
+/** Who signs an email ("Best, Dane") and names it ("Dane at Anryh Labs"): the member's first name, else the agency. */
+export const senderName = (member: Pick<CrmMember, "name"> | null | undefined, fallback: string) => firstNameOf(member?.name) || fallback;
+
+/** A member's first name by email within an agency (who started a follow-up), to sign automated sends. */
 export async function memberNameByEmail(agencyId: string, email: string | null | undefined) {
   if (!email) return null;
   const { data } = await supabaseAdmin.from("crm_members").select("name").eq("agency_id", agencyId).ilike("email", escapeLike(email)).maybeSingle();
-  return (data?.name as string | null | undefined)?.trim() || null;
+  return firstNameOf(data?.name as string | null | undefined);
 }
