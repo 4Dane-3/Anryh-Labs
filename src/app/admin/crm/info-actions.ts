@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCrm, senderName } from "@/lib/crm/agency";
+import { firstNameOf, getCrm, senderName } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getInfoEmailSettings, getSettings } from "@/lib/crm/data";
 import { appUrl, describeOutcome, sendInfoEmail, unsubscribeUrl } from "@/lib/crm/email";
@@ -194,7 +194,7 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
   const email = infoEmail({ subject, body, vars: infoVars({ ...client, reference }, sender, await bookingUrl(client.email_token), input.version ?? "direct"), from: settings.from_name, unsubscribeUrl: unsubscribeUrl(client.email_token), contact: contactEmail(ctx, settings.reply_to) });
   let outcome;
   try {
-    outcome = await sendInfoEmail({ agencyId: ag, clientId: client.id, to, token: client.email_token, email, settings, sender: ctx.member.name });
+    outcome = await sendInfoEmail({ agencyId: ag, clientId: client.id, to, token: client.email_token, email, settings, sender: firstNameOf(ctx.member.name) });
   } catch (e) {
     console.error("crm info email failed", client.id, e);
     return { ok: false, error: `The email didn't send: ${e instanceof Error ? e.message : "unknown error"}` };

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCrm } from "@/lib/crm/agency";
+import { firstNameOf, getCrm } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getFollowUpCopy, getSettings } from "@/lib/crm/data";
 import { appUrl, describeOutcome, unsubscribeUrl } from "@/lib/crm/email";
@@ -162,7 +162,7 @@ export async function previewFollowUp(input: { clientId?: string | null; step: n
   if (!copy.ctaUrl) Object.assign(copy, { ctaUrl: `${appUrl()}/book/${client.email_token ?? "preview"}` });
   const step = Math.max(1, Math.min(30, Math.round(input.step)));
   const total = Math.max(step, Math.min(30, Math.round(input.total)));
-  const e = followUpEmail({ step, total, cadence: isCadence(input.cadence) ? input.cadence : undefined, from: settings.from_name, client, copy, home: ctx.agency.is_home, unsubscribeUrl: unsubscribeUrl("preview"), sender: ctx.member.name });
+  const e = followUpEmail({ step, total, cadence: isCadence(input.cadence) ? input.cadence : undefined, from: settings.from_name, client, copy, home: ctx.agency.is_home, unsubscribeUrl: unsubscribeUrl("preview"), sender: firstNameOf(ctx.member.name) });
   return { ok: true, subject: e.subject, html: e.html };
 }
 
