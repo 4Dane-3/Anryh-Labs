@@ -2,7 +2,7 @@ import { clientFirstName } from "@/lib/crm/types";
 
 // The info email: what staff send a prospect who asks "just send me an email". Short, no prices or
 // promises, and one ask: book a 15-minute call on the booking page. Staff edit the subject and body in
-// the admin (with placeholders), and can change it per send. Goes from a no-reply address. Pure.
+// the admin (with placeholders), and can change it per send. Goes from a real address people can reply to. Pure.
 // Two versions: "direct" for the person we spoke with, and "referral" for someone they sent us to (it opens
 // with who referred us, the client's `reference`).
 
@@ -70,8 +70,8 @@ Best,
 export const usesReference = (...texts: string[]) => texts.some((t) => t.includes("{reference}"));
 
 export const INFO_CTA_LABEL = "Book a 15-minute call";
-/** Where people can write to Anryh Labs, since the info email comes from a no-reply address. Other agencies use their reply-to. */
-export const INFO_CONTACT_EMAIL = "anryhlabs@gmail.com";
+/** Where people can write to Anryh Labs (Dane's inbox, the same address the email comes from). Other agencies use their reply-to. */
+export const INFO_CONTACT_EMAIL = "dane@anryhlabs.com";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const INK = "#0f172a";
@@ -106,7 +106,7 @@ export function fill(text: string, v: InfoVars) {
  * The email from a subject and body (placeholders filled here). A paragraph that's just {booking_button}
  * becomes the booking button; with none, the button goes at the end.
  */
-export function infoEmail(input: { subject: string; body: string; vars: InfoVars; from: string; unsubscribeUrl: string; /** Where questions go (the email is no-reply); Anryh Labs' inbox if left out */ contact?: string }) {
+export function infoEmail(input: { subject: string; body: string; vars: InfoVars; from: string; unsubscribeUrl: string; /** Where else questions can go; Anryh Labs' inbox if left out */ contact?: string }) {
   const contact = input.contact?.trim() || INFO_CONTACT_EMAIL;
   const subject = fill(input.subject, input.vars).replace(/\s+/g, " ").trim();
   const paras = fill(input.body, input.vars)
@@ -154,7 +154,7 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
         <tr>
           <td style="padding:0 28px 28px;">
             <div style="border-top:1px solid ${LINE};padding-top:16px;font:400 12px/1.6 ${FONT};color:#94a3b8;">
-              Sent from a no-reply address, so replies aren&rsquo;t read. Questions? Email <a href="mailto:${esc(contact)}" style="color:#64748b;">${esc(contact)}</a>, or <a href="${esc(url)}" style="color:#94a3b8;">book a time</a>.<br />
+              Questions? Just reply to this email, write to <a href="mailto:${esc(contact)}" style="color:#64748b;">${esc(contact)}</a>, or <a href="${esc(url)}" style="color:#94a3b8;">book a time</a>.<br />
               <a href="${esc(input.unsubscribeUrl)}" style="color:#94a3b8;">Unsubscribe</a>
             </div>
           </td>
@@ -169,8 +169,7 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
   const text = [
     ...paras.map((p) => (p === "{booking_button}" ? `${INFO_CTA_LABEL}: ${url}` : items(p) ? items(p)!.map((i) => `• ${i}`).join("\n") : p)).flatMap((p) => [p, ""]),
     "--",
-    "Sent from a no-reply address, so replies aren't read.",
-    `Questions? Email ${contact}, or book a time: ${url}`,
+    `Questions? Just reply to this email, write to ${contact}, or book a time: ${url}`,
     `Unsubscribe: ${input.unsubscribeUrl}`,
   ].join("\n");
 

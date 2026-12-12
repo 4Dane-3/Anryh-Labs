@@ -121,8 +121,7 @@ export async function sendFollowUpEmail(input: {
 }
 
 /**
- * The info email. Anryh Labs: from the no-reply address with no reply-to. Other agencies: from their own
- * address, replies to their reply-to. Same rules as the other CRM emails: logged
+ * The info email, from the agency's address (Anryh Labs: Dane's inbox), replies to its reply-to. Same rules as the other CRM emails: logged
  * in dev unless CRM_EMAIL_TEST_TO or CRM_EMAIL_LIVE=1. Carries one-click unsubscribe headers.
  */
 export async function sendInfoEmail(input: { agencyId: string; clientId: string; to: string; token: string; email: { subject: string; html: string; text: string }; settings: CrmSettings; sender?: string | null }): Promise<SendOutcome> {
@@ -136,7 +135,7 @@ export async function sendInfoEmail(input: { agencyId: string; clientId: string;
     return { logged: true, reason: "Dev: the email was logged to the server console, not sent. Set CRM_EMAIL_TEST_TO to send it to yourself." };
   }
   const to = live ? input.to : testTo!;
-  const replyTo = via.sender.home ? null : via.sender.replyTo || settings.reply_to;
+  const replyTo = via.sender.replyTo || settings.reply_to;
   const unsub = `${appUrl()}/api/crm/unsubscribe?t=${input.token}`;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",

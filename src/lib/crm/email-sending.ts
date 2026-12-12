@@ -4,20 +4,28 @@ import { openSecret, sealSecret } from "@/lib/crm/secrets";
 import { homeAgencyId } from "@/lib/crm/calling";
 
 // Who sends an agency's CRM emails (info email, follow-ups, meeting invites). Anryh Labs: our Resend account
-// (RESEND_API_KEY, BOOKING_EMAIL_FROM, CRM_NOREPLY_FROM). Every other agency connects its own Resend account
+// (RESEND_API_KEY), from a person clients can reply to (CRM_FROM_EMAIL, default HOME_CRM_FROM). Every other agency connects its own Resend account
 // and a From address on a domain it verified there (CRM Settings → Email, and a step of /crm/setup), so its
 // emails come from its own domain and its sending reputation is its own.
 
 const RESEND = "https://api.resend.com";
 const EMAIL = /^[^@\s<>"]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 
+/**
+ * Anryh Labs' CRM emails come from Dane's own inbox (Google Workspace), not a no-reply address, so prospects
+ * can just hit reply. anryhlabs.com is verified in our Resend account. BOOKING_EMAIL_FROM stays for the
+ * booking, roofing and Migz emails.
+ */
+export const HOME_CRM_FROM = "dane@anryhlabs.com";
+export const homeCrmFrom = () => process.env.CRM_FROM_EMAIL?.trim() || HOME_CRM_FROM;
+
 export type EmailSender = {
   apiKey: string;
   /** For emails clients can reply to (follow-ups, meeting invites) */
   from: string;
-  /** For the info email: Anryh Labs uses a no-reply address; agencies use their From address */
+  /** For the info email (the same From address) */
   infoFrom: string;
-  /** Agencies: where replies go (else the CRM settings' reply-to). Null for Anryh Labs. */
+  /** Where replies go (else the CRM settings' reply-to). Anryh Labs: the From address itself. */
   replyTo: string | null;
   home: boolean;
 };
@@ -26,9 +34,9 @@ type Row = { agency_id: string; api_key_enc: string; from_email: string; reply_t
 
 function homeSender(): EmailSender | null {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.BOOKING_EMAIL_FROM?.trim();
-  if (!apiKey || !from) return null;
-  return { apiKey, from, infoFrom: process.env.CRM_NOREPLY_FROM?.trim() || from, replyTo: null, home: true };
+  if (!apiKey) return null;
+  const from = homeCrmFrom();
+  return { apiKey, from, infoFrom: from, replyTo: from, home: true };
 }
 
 /** How this agency sends email, or why it can't yet. A missing agency id is Anryh Labs (older rows). */
@@ -36,7 +44,7 @@ export async function senderFor(agencyId: string | null | undefined): Promise<{ 
   const home = await homeAgencyId();
   if (!agencyId || agencyId === home) {
     const s = homeSender();
-    return s ? { ok: true, sender: s } : { ok: false, reason: "Email isn't set up: add RESEND_API_KEY and BOOKING_EMAIL_FROM." };
+    return s ? { ok: true, sender: s } : { ok: false, reason: "Email isn't set up: add RESEND_API_KEY." };
   }
   const { data } = await supabaseAdmin.from("crm_agency_email").select("api_key_enc, from_email, reply_to, verified_at").eq("agency_id", agencyId).maybeSingle();
   const apiKey = openSecret(data?.api_key_enc as string | undefined);
@@ -47,7 +55,7 @@ export async function senderFor(agencyId: string | null | undefined): Promise<{ 
 export type EmailStatus = { ready: boolean; home: boolean; connected: boolean; fromEmail?: string; replyTo?: string | null; connectedBy?: string | null; updatedAt?: string; broken?: boolean; homeFrom?: string };
 
 export async function getEmailStatus(agencyId: string, isHome: boolean): Promise<EmailStatus> {
-  if (isHome) return { ready: true, home: true, connected: !!homeSender(), homeFrom: process.env.BOOKING_EMAIL_FROM?.trim() };
+  if (isHome) return { ready: true, home: true, connected: !!homeSender(), homeFrom: homeCrmFrom() };
   const { data, error } = await supabaseAdmin.from("crm_agency_email").select("*").eq("agency_id", agencyId).maybeSingle();
   if (error) return { ready: false, home: false, connected: false };
   if (!data) return { ready: true, home: false, connected: false };
@@ -86,8 +94,8 @@ export async function connectResend(input: { agencyId: string; apiKey: string; f
   if (replyTo && !EMAIL.test(replyTo)) return { ok: false, error: "The reply-to address doesn't look right." };
   const domain = from.split("@")[1];
   if (/^(gmail|googlemail|yahoo|outlook|hotmail|icloud|aol|proton(mail)?)\./.test(domain)) return { ok: false, error: `You can't send from a ${domain} address through Resend. Use an address on your agency's own domain (verify it in Resend first).` };
-  const fallback = process.env.BOOKING_EMAIL_FROM?.split("@")[1]?.toLowerCase();
-  if (fallback && (domain === fallback || domain.endsWith(`.${fallback}`))) return { ok: false, error: "That's Anryh Labs' sending domain. Use your agency's own domain." };
+  const ours = [process.env.BOOKING_EMAIL_FROM, homeCrmFrom()].map((a) => a?.split("@")[1]?.replace(/>$/, "").toLowerCase()).filter(Boolean) as string[];
+  if (ours.some((d) => domain === d || domain.endsWith(`.${d}`))) return { ok: false, error: "That's Anryh Labs' sending domain. Use your agency's own domain." };
 
   // A full-access key can list domains, so we can say exactly what's wrong; a sending-only key can't (fine)
   const domains = await resend(key, "GET", "/domains");

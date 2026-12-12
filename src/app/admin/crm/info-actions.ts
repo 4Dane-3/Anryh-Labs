@@ -159,7 +159,7 @@ export async function rewriteInfoEmail(input: { context: string; subject: string
 }
 
 /**
- * Sends the info email to a client from the no-reply address. `to` can fix or add their email (it's saved
+ * Sends the info email to a client from the agency's address (replies come back to it). `to` can fix or add their email (it's saved
  * on the client). Logs a note, moves a lead to Contacted, and pings staff in Slack.
  */
 export async function sendInfoEmailToClient(input: { clientId: string; to: string; version?: InfoVersion; reference?: string; subject: string; body: string; /** What it was rewritten for, kept in the note */ context?: string }): Promise<Result> {
