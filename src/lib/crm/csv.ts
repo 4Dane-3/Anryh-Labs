@@ -60,11 +60,12 @@ export function parseCsv(input: string, delimiter = detectDelimiter(input)): str
 }
 
 /** Guesses which field a CSV header means, e.g. "E-mail Address" → email. */
-export function guessField(header: string): "name" | "first" | "last" | "email" | "phone" | "company" | "industry" | "status" | "note" | null {
+export function guessField(header: string): "name" | "first" | "last" | "email" | "phone" | "company" | "industry" | "availability" | "status" | "note" | null {
   const h = header.toLowerCase().replace(/[^a-z]/g, "");
   if (/^(fullname|name|clientname|contactname|contact|contactperson|owner|ownername|decisionmaker|doctor|surgeon)$/.test(h)) return "name";
   if (/^(first|firstname|givenname|fname)$/.test(h)) return "first";
   if (/^(last|lastname|surname|familyname|lname)$/.test(h)) return "last";
+  if (/^(availability|available|availabledays|calldays|daystocall|bestdays?(tocall)?|whentocall|opendays|daysopen)$/.test(h)) return "availability";
   if (h.includes("email")) return "email";
   if (/(phone|mobile|cell|tel)/.test(h)) return "phone";
   if (/(industry|vertical|niche|trade|sector|businesstype|category)/.test(h)) return "industry";

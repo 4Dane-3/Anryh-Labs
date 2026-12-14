@@ -9,6 +9,7 @@ import { addNote, deleteClient, deleteNote, setClientField } from "@/app/admin/c
 import { CLIENT_STATUSES, clientLabel, meetingPhase, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings, type CrmTask } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { CustomCell } from "@/components/admin/crm/CustomCell";
+import { AvailabilitySelect } from "@/components/admin/crm/AvailabilitySelect";
 import { ClientForm } from "@/components/admin/crm/ClientForm";
 import { CallbackForm } from "@/components/admin/crm/CallbackForm";
 import { SendInfoEmailForm, type InfoEmailCopy } from "@/components/admin/crm/InfoEmail";
@@ -189,6 +190,12 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                   </dd>
                 </div>
               )}
+              <div className="grid grid-cols-[130px_1fr] items-center gap-3 px-5 py-2">
+                <dt className="text-fg-muted">Availability</dt>
+                <dd>
+                  <AvailabilitySelect clientId={client.id} value={client.availability} label="Availability" className="w-full" />
+                </dd>
+              </div>
               {columns.map((col) => (
                 <div key={col.id} className="grid grid-cols-[130px_1fr] items-center gap-3 px-5 py-2">
                   <dt className="truncate text-fg-muted">{col.label}</dt>

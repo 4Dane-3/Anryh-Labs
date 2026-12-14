@@ -26,6 +26,8 @@ import {
   type ImportRow,
   type OptionColor,
   normalizeIndustry,
+  isAvailability,
+  parseAvailability,
 } from "@/lib/crm/types";
 import { callbackSetText, tellAgency } from "@/lib/crm/slack";
 import { trashClients, undoTrash } from "@/lib/crm/trash";
@@ -61,6 +63,10 @@ const noIndustryColumn = (e: { code?: string; message?: string } | null) => !!e 
 /** The reference column isn't there yet (migration 20261225000000 not applied). */
 const noReferenceColumn = (e: { code?: string; message?: string } | null) => !!e && (e.code === "PGRST204" || e.code === "42703") && /reference/.test(e.message ?? "");
 
+/** The availability column isn't there yet (migration 20270106000000 not applied). */
+const noAvailabilityColumn = (e: { code?: string; message?: string } | null) => !!e && (e.code === "PGRST204" || e.code === "42703") && /availability/.test(e.message ?? "");
+const AVAILABILITY_MIGRATION = "Apply the CRM availability migration (20270106000000_crm_availability.sql) first.";
+
 function dupeError(e: { code?: string; message?: string }) {
   if (e.code !== "23505") return null;
   return /phone/.test(e.message ?? "") ? "A client with that phone number already exists." : "A client with that email already exists.";
@@ -68,7 +74,7 @@ function dupeError(e: { code?: string; message?: string }) {
 
 // ---------- Clients ----------
 
-export async function saveClient(input: { id?: string; name?: string; email?: string; phone?: string; company?: string; industry?: string; reference?: string; status?: string }): Promise<Result<{ id: string }>> {
+export async function saveClient(input: { id?: string; name?: string; email?: string; phone?: string; company?: string; industry?: string; reference?: string; availability?: string; status?: string }): Promise<Result<{ id: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const ag = ctx.agency.id;
@@ -83,10 +89,17 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
   const industry = normalizeIndustry(input.industry);
   // Who referred us to them; only written when the form sends it
   const reference = input.reference === undefined ? undefined : clean(input.reference, 120);
+  // Which days to call them; only written when the form sends it, blank clears it
+  const availability = input.availability === undefined ? undefined : isAvailability(input.availability) ? input.availability : null;
   const write = (row: Record<string, unknown>) => (input.id ? supabaseAdmin.from("crm_clients").update(row).eq("agency_id", ag).eq("id", input.id) : supabaseAdmin.from("crm_clients").insert({ ...row, agency_id: ag })).select("id").single();
   // Callback needs a time, which setCallback sets right after; any other status ends a planned callback
-  const row = { name, email, phone, company, industry, ...(reference === undefined ? {} : { reference }), status, ...(status === "callback" ? {} : callbackCleared()), updated_at: new Date().toISOString() };
+  const row = { name, email, phone, company, industry, ...(reference === undefined ? {} : { reference }), ...(availability === undefined ? {} : { availability }), status, ...(status === "callback" ? {} : callbackCleared()), updated_at: new Date().toISOString() };
   let { data, error } = await write(row);
+  if (noAvailabilityColumn(error)) {
+    if (availability) return { ok: false, error: AVAILABILITY_MIGRATION };
+    delete (row as { availability?: unknown }).availability;
+    ({ data, error } = await write(row));
+  }
   if (noReferenceColumn(error)) {
     if (reference) return { ok: false, error: "Apply the CRM reference migration (20261225000000_crm_reference.sql) first." };
     delete (row as { reference?: unknown }).reference;
@@ -103,6 +116,31 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
   if (error || !data) return { ok: false, error: (error && dupeError(error)) ?? "Couldn't save that client." };
   refresh(data.id);
   return { ok: true, id: data.id };
+}
+
+/** Sets which days to call one or more clients (a cell in the list, their page, or a selection). Blank clears it. */
+export async function setAvailability(ids: string[], value: string): Promise<Result<{ updated: number }>> {
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (value && !isAvailability(value)) return { ok: false, error: "Pick one of the options." };
+  const list = [...new Set((Array.isArray(ids) ? ids : []).filter(isUuid))].slice(0, 5000);
+  if (!list.length) return { ok: false, error: "Pick at least one client." };
+  let updated = 0;
+  for (let i = 0; i < list.length; i += 200) {
+    const { data, error } = await supabaseAdmin
+      .from("crm_clients")
+      .update({ availability: value || null, updated_at: new Date().toISOString() })
+      .eq("agency_id", ctx.agency.id)
+      .in("id", list.slice(i, i + 200))
+      .select("id");
+    if (error) {
+      refresh();
+      return { ok: false, error: noAvailabilityColumn(error) ? AVAILABILITY_MIGRATION : updated ? `Stopped after ${updated} clients. Try the rest again.` : "Couldn't save that." };
+    }
+    updated += data.length;
+  }
+  refresh(list.length === 1 ? list[0] : undefined);
+  return { ok: true, updated };
 }
 
 /** Deletes clients (one from their page, or a selection from the list), keeping a copy so it can be undone. */
@@ -278,6 +316,10 @@ export async function importClients(rows: ImportRow[]): Promise<Result<{ importe
     const phone = digits.length >= 7 && digits.length <= 15 ? phoneRaw : null;
     if (phoneRaw && !phone) kept.push(`Phone in the CSV: ${phoneRaw}`);
     if (kept.length) cleaned++;
+    // Wording we can't place ("Tue and Thu") is kept in a note rather than guessed
+    const availabilityRaw = clean(r.availability);
+    const availability = parseAvailability(availabilityRaw);
+    if (availabilityRaw && !availability) kept.push(`Availability in the CSV: ${availabilityRaw}`);
 
     const key = nameKey(name, company);
     if ((email && emails.has(email)) || (phone && phones.has(digits)) || (!email && !phone && names.has(key))) {
@@ -296,7 +338,7 @@ export async function importClients(rows: ImportRow[]): Promise<Result<{ importe
     const status = (CLIENT_STATUSES as readonly string[]).find((s) => s === r.status?.trim().toLowerCase()) ?? "lead";
     const note = [clean(r.note, 10000), ...kept].filter(Boolean).join("\n\n") || null;
     const industry = normalizeIndustry(r.industry);
-    insert.push({ row: { name, email, phone, company, ...(industry ? { industry } : {}), status, custom, source: "csv" }, note });
+    insert.push({ row: { name, email, phone, company, ...(industry ? { industry } : {}), ...(availability ? { availability } : {}), status, custom, source: "csv" }, note });
   }
 
   let imported = 0;
@@ -306,6 +348,10 @@ export async function importClients(rows: ImportRow[]): Promise<Result<{ importe
     if (noIndustryColumn(error)) {
       refresh();
       return { ok: false, error: `Stopped after ${imported} rows: apply the CRM industry migration (20261222000000_crm_industry.sql) to import an Industry column.` };
+    }
+    if (noAvailabilityColumn(error)) {
+      refresh();
+      return { ok: false, error: `Stopped after ${imported} rows: apply the CRM availability migration (20270106000000_crm_availability.sql) to import an Availability column.` };
     }
     let ids: (string | null)[] = (data ?? []).map((d) => d.id);
     if (error) {
