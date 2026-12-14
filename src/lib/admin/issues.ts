@@ -8,6 +8,7 @@ export type MetaThing = { id: string; name: string; effective_status: string };
 export type HealthInput = {
   agent: { id: string; slug: string; name: string; mode: string; setupDone: boolean; adAccount: string | null; slack: boolean; lastRunAt: string | null };
   now: number;
+  idle: boolean; // no live ads: Migz isn't reviewing, on purpose
   testMode: boolean;
   lastRun: { status: string; started_at: string; error: string | null } | null;
   batch: { day: number; days: number; budgetCents: number; spentCents: number } | null; // the running batch
@@ -57,7 +58,7 @@ export function findIssues(h: HealthInput): Issue[] {
   // Reviews
   const live = a.mode !== "off" && a.setupDone && !!a.adAccount;
   // A failed review is reported as it happens (an event alert) and closes when a later review works
-  if (live && a.lastRunAt && h.now - new Date(a.lastRunAt).getTime() > REVIEW_OVERDUE_HOURS * 3_600_000)
+  if (live && !h.idle && a.lastRunAt && h.now - new Date(a.lastRunAt).getTime() > REVIEW_OVERDUE_HOURS * 3_600_000)
     add(k("review_overdue"), "warn", "Reviews have stopped", `No review since ${new Date(a.lastRunAt).toISOString().slice(0, 16).replace("T", " ")} UTC; they should run every 6 hours.`);
   if (a.mode === "off" && a.setupDone) add(k("migz_off"), "info", "Migz is switched off", "The agent turned Migz off: no reviews or changes.");
 

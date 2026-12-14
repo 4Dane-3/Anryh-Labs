@@ -5,6 +5,7 @@ import type { Agent } from "@/lib/booking/data";
 import { graph, graphAll } from "@/lib/meta/graph";
 import { getActiveBatch, getBatchProgress } from "@/lib/dashboard/batches";
 import { monthlyBudget } from "@/lib/migz/router";
+import { nothingLive } from "@/lib/migz/idle";
 import { isTestMode } from "@/lib/migz/test-mode";
 import { briefLabel, type AnyBrief } from "@/lib/migz/brief";
 import { sendSlackMessage } from "@/lib/slack";
@@ -30,7 +31,7 @@ export async function gatherHealth(agent: Agent, now = Date.now()): Promise<Heal
   const today = DateTime.fromMillis(now).setZone(zone).startOf("day");
   const account = agent.meta_ad_account_id;
 
-  const [campaignRows, adsetRows, adRows, run, jobs, proposals, budget, batch] = await Promise.all([
+  const [campaignRows, adsetRows, adRows, run, jobs, proposals, budget, batch, idle] = await Promise.all([
     supabaseAdmin.from("ad_campaigns").select("meta_campaign_id, retired_at").eq("agent_id", agent.id),
     supabaseAdmin.from("ad_sets").select("meta_adset_id, ad_campaigns(retired_at)").eq("agent_id", agent.id),
     supabaseAdmin.from("ads").select("meta_ad_id").eq("agent_id", agent.id),
@@ -39,6 +40,7 @@ export async function gatherHealth(agent: Agent, now = Date.now()): Promise<Heal
     supabaseAdmin.from("ad_actions").select("id", { count: "exact", head: true }).eq("agent_id", agent.id).eq("status", "proposed").lt("created_at", new Date(now - 86_400_000).toISOString()),
     monthlyBudget(agent.id, agent.migz_model_budget_cents ?? 3000, agent.timezone),
     getActiveBatch(agent.id),
+    nothingLive(agent),
   ]);
 
   const ours = {
@@ -49,7 +51,8 @@ export async function gatherHealth(agent: Agent, now = Date.now()): Promise<Heal
 
   let meta: HealthInput["meta"] = null;
   let spend = { todayCents: 0, yesterdayCents: 0 };
-  if (account) {
+  // With no live ads there is nothing in Meta to watch
+  if (account && !idle) {
     try {
       type T = { id: string; name: string; effective_status: string };
       const [acct, campaigns, adsets, ads, days] = await Promise.all([
@@ -98,6 +101,7 @@ export async function gatherHealth(agent: Agent, now = Date.now()): Promise<Heal
       lastRunAt: agent.migz_last_run_at,
     },
     now,
+    idle,
     testMode: isTestMode(),
     lastRun: run.data ?? null,
     batch: batchInfo,

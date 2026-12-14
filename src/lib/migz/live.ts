@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { Agent } from "@/lib/booking/data";
 import { graphAll } from "@/lib/meta/graph";
 import { getActiveBatch, getBatchProgress } from "@/lib/dashboard/batches";
+import { nothingLive } from "@/lib/migz/idle";
 import { begin } from "@/lib/migz/events";
 import { defaultCreateMessage, monthlyBudget, type CreateMessage } from "@/lib/migz/router";
 import { PULSE_KIND, type LiveStats } from "@/lib/migz/brain-types";
@@ -144,6 +145,7 @@ export function pulseDue(lastPulseAt: string | null, reviewRunning: boolean, now
  */
 export async function pulseIfDue(agent: Agent, createMessage: CreateMessage = defaultCreateMessage) {
   if (!agent.meta_ad_account_id || !agent.onboarding_completed_at || agent.migz_mode === "off") return "off";
+  if (await nothingLive(agent)) return "idle";
   // Two tabs (or a page load's first polls) can ask at once: one check-in per agent at a time
   if (pulsing.has(agent.id)) return "not_due";
   pulsing.add(agent.id);

@@ -1,5 +1,6 @@
 import "server-only";
 import { DateTime } from "luxon";
+import { nothingLive } from "@/lib/migz/idle";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { Agent } from "@/lib/booking/data";
 import { buildSnapshot } from "@/lib/migz/snapshot";
@@ -18,7 +19,7 @@ const EVENT_COLS = "id, run_id, step, tier, model, summary, evidence, input_toke
 
 /** The live slice: run status and the latest events (or only those after an id). */
 export async function getBrainLive(agent: Agent, afterId?: number): Promise<BrainLive> {
-  const [{ data: runs }, events] = await Promise.all([
+  const [{ data: runs }, events, idle] = await Promise.all([
     supabaseAdmin.from("migz_runs").select("id, status, started_at, finished_at, summary, skipped_reason").eq("agent_id", agent.id).order("started_at", { ascending: false }).limit(1),
     afterId
       ? supabaseAdmin.from("migz_events").select(EVENT_COLS).eq("agent_id", agent.id).gt("id", afterId).order("id").limit(200)
@@ -27,6 +28,7 @@ export async function getBrainLive(agent: Agent, afterId?: number): Promise<Brai
           supabaseAdmin.from("migz_events").select(EVENT_COLS).eq("agent_id", agent.id).or(`evidence->>kind.is.null,evidence->>kind.not.in.(${PULSE_KIND},${RESEARCH_KIND})`).order("id", { ascending: false }).limit(80),
           supabaseAdmin.from("migz_events").select(EVENT_COLS).eq("agent_id", agent.id).in("evidence->>kind", [PULSE_KIND, RESEARCH_KIND]).order("id", { ascending: false }).limit(PULSE_KEEP * 2),
         ]).then(([a, b]) => ({ data: [...(a.data ?? []), ...(b.data ?? [])].sort((x, y) => y.id - x.id) })),
+    nothingLive(agent),
   ]);
   const last = runs?.[0] ?? null;
   // A run that's been "running" for over 10 minutes died without finishing (function timeout)
@@ -42,7 +44,7 @@ export async function getBrainLive(agent: Agent, afterId?: number): Promise<Brai
     running,
     runId: last?.id ?? null,
     lastRun: last ? { status: last.status, started_at: last.started_at, finished_at: last.finished_at, summary: last.summary, skipped_reason: last.skipped_reason } : null,
-    nextRunAt: agent.migz_mode === "off" ? null : next.toISO(),
+    nextRunAt: agent.migz_mode === "off" || idle ? null : next.toISO(),
     mode: agent.migz_mode,
     events: list,
   };

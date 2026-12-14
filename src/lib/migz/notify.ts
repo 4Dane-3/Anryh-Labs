@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { landingUrl } from "@/lib/booking/sites";
 import type { Agent } from "@/lib/booking/data";
 import { sendSlackMessage } from "@/lib/slack";
+import { nothingLive } from "@/lib/migz/idle";
 import { graphAll } from "@/lib/meta/graph";
 import {
   adsReviewedMessage,
@@ -88,8 +89,8 @@ export async function notifyAdReviews(deadlineMs: number) {
 
   for (const [agentId, ads] of byAgent) {
     if (Date.now() > deadlineMs) break;
-    const { data: agent } = await supabaseAdmin.from("agents").select("id, slug, full_name, slack_user_id, licensed_states, meta_ad_account_id").eq("id", agentId).single();
-    if (!agent?.meta_ad_account_id) continue;
+    const { data: agent } = await supabaseAdmin.from("agents").select("id, slug, full_name, slack_user_id, licensed_states, meta_ad_account_id, timezone, ads_paused, campaign_ends_on").eq("id", agentId).single();
+    if (!agent?.meta_ad_account_id || (await nothingLive(agent))) continue;
     let reviews: Record<string, MetaAdReview>;
     try {
       const list = await graphAll<MetaAdReview>(`${agent.meta_ad_account_id}/ads`, {
