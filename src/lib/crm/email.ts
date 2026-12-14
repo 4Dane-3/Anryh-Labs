@@ -72,6 +72,16 @@ export const fromDisplay = (agencyName: string, sender?: string | null) => {
 };
 
 /**
+ * A hidden copy of an info email or follow-up for the sender: it goes out through Resend, not Gmail, so it never
+ * shows in their Sent folder. Sent to the inbox replies go to (Anryh Labs: dane@anryhlabs.com), only on real sends,
+ * and never to the client themselves. A Gmail filter (from and delivered to that address) can label these.
+ */
+export const copyFor = (replyTo: string | null | undefined, to: string, live: boolean) => {
+  const r = replyTo?.trim().toLowerCase();
+  return live && r && r !== to.trim().toLowerCase() ? { bcc: [r] } : {};
+};
+
+/**
  * A follow-up email (offer and process recap). Same rules as the meeting emails: logged in dev unless
  * CRM_EMAIL_TEST_TO or CRM_EMAIL_LIVE=1. Carries one-click unsubscribe headers.
  */
@@ -108,6 +118,7 @@ export async function sendFollowUpEmail(input: {
     body: JSON.stringify({
       from: `${fromDisplay(settings.from_name, input.sender)} <${via.sender.from}>`,
       to: [to],
+      ...copyFor(replyTo, to, live),
       ...(replyTo ? { reply_to: replyTo } : {}),
       subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
       html: email.html,
@@ -148,6 +159,7 @@ export async function sendInfoEmail(input: { agencyId: string; clientId: string;
     body: JSON.stringify({
       from: `${fromDisplay(settings.from_name, input.sender)} <${via.sender.infoFrom}>`,
       to: [to],
+      ...copyFor(replyTo, to, live),
       ...(replyTo ? { reply_to: replyTo } : {}),
       subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
       html: email.html,
