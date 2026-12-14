@@ -9,6 +9,7 @@ import { settleGuarantees } from "@/lib/dashboard/guarantee";
 import { sendAllDueSequenceEmails } from "@/lib/dashboard/followups";
 import { sendInspectionReminders } from "@/lib/roofing/notify";
 import { sendSpecialChecks } from "@/lib/roofing/special-check";
+import { nothingLive } from "@/lib/migz/idle";
 import { syncSpend } from "@/lib/migz/sync";
 import { runGoogleAdsAll } from "@/lib/google-ads/review";
 import { advanceOpenRuns } from "@/lib/competitors/pipeline";
@@ -17,9 +18,11 @@ export const maxDuration = 300;
 
 const REVIEW_EVERY_HOURS = 6;
 const PROPOSAL_TTL_HOURS = 48;
+const REVIEWS_PER_RUN = 10;
 
 // Hourly (pg_cron). Reviews each Migz-enabled agent at most every 6 hours, oldest first, until the
-// time budget is used; agents not reached this hour are picked up next hour.
+// time budget is used; agents not reached this hour are picked up next hour. Accounts with no live ads
+// are left alone (nothingLive): starting a batch runs its first review right away.
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return new Response("Unauthorized", { status: 401 });
   const deadline = Date.now() + 240_000;
@@ -75,7 +78,7 @@ export async function GET(req: Request) {
     .not("onboarding_completed_at", "is", null) // setup finished: their first batch has started
     .or(`migz_last_run_at.is.null,migz_last_run_at.lt.${dueBefore}`)
     .order("migz_last_run_at", { ascending: true, nullsFirst: true })
-    .limit(10);
+    .limit(200);
 
   const results: Record<string, unknown> = {
     ...(Object.keys(topUps).length ? { topUps } : {}),
@@ -84,12 +87,18 @@ export async function GET(req: Request) {
     ...(Object.keys(inspections).length ? { inspections } : {}),
     ...(Object.keys(specials).length ? { specials } : {}),
   };
+  let reviewed = 0;
   for (const agent of (data ?? []) as Agent[]) {
-    if (Date.now() > deadline) break;
+    if (Date.now() > deadline || reviewed >= REVIEWS_PER_RUN) break;
     if (!migzReadyFor(agent)) {
       results[agent.slug] = "not configured";
       continue;
     }
+    if (await nothingLive(agent)) {
+      results[agent.slug] = "idle: no live ads";
+      continue;
+    }
+    reviewed++;
     const run = await runMigz(agent, { trigger: "schedule" });
     results[agent.slug] = run.status;
   }
@@ -123,7 +132,7 @@ export async function GET(req: Request) {
   const today = new Date().toISOString().slice(0, 10);
   for (const agent of (running ?? []) as Agent[]) {
     if (Date.now() > deadline + 30_000) break;
-    if (!migzReadyFor(agent) || (agent.campaign_ends_on ?? "") < today) continue;
+    if (!migzReadyFor(agent) || (agent.campaign_ends_on ?? "") < today || (await nothingLive(agent))) continue;
     await syncSpend(agent)
       .then(() => ((results[`${agent.slug} spend`] = "synced"), null))
       .catch((e) => ((results[`${agent.slug} spend`] = `failed: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`), null));

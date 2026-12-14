@@ -45,7 +45,7 @@ export function StatusLine({ live, demo }: { live: BrainLive; demo: boolean }) {
       · {when ? `last reviewed ${DateTime.fromISO(when).toRelative()}` : "no reviews yet"}
       {last?.status === "skipped" && " (quiet: nothing material changed)"}
       {last?.status === "failed" && " (failed)"}
-      {live.nextRunAt ? ` · next check ${DateTime.fromISO(live.nextRunAt).toRelative()}` : " · Migz is off"}
+      {live.nextRunAt ? ` · next check ${DateTime.fromISO(live.nextRunAt).toRelative()}` : live.mode === "off" ? " · Migz is off" : " · no live ads, so no checks"}
     </p>
   );
 }

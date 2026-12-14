@@ -1,5 +1,6 @@
 import "server-only";
 import { DateTime } from "luxon";
+import { nothingLive } from "@/lib/migz/idle";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { Agent } from "@/lib/booking/data";
 import { getActiveBatch, getBatchProgress } from "@/lib/dashboard/batches";
@@ -21,7 +22,7 @@ const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}
 
 export async function getMigzUpdate(agent: Agent): Promise<MigzUpdate> {
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
-  const [batch, jobs, ads, proposals, lastRun] = await Promise.all([
+  const [batch, jobs, ads, proposals, lastRun, idle] = await Promise.all([
     getActiveBatch(agent.id),
     supabaseAdmin
       .from("creative_jobs")
@@ -40,6 +41,7 @@ export async function getMigzUpdate(agent: Agent): Promise<MigzUpdate> {
       .is("ad_sets.ad_campaigns.retired_at", null),
     supabaseAdmin.from("ad_actions").select("id", { count: "exact", head: true }).eq("agent_id", agent.id).eq("status", "proposed"),
     supabaseAdmin.from("migz_runs").select("started_at, finished_at, status, summary").eq("agent_id", agent.id).neq("status", "running").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+    nothingLive(agent),
   ]);
 
   const lines: string[] = [];
@@ -73,7 +75,7 @@ export async function getMigzUpdate(agent: Agent): Promise<MigzUpdate> {
 
   // Reviews are checked hourly and run at most every few hours
   const lastAt = agent.migz_last_run_at ? DateTime.fromISO(agent.migz_last_run_at) : null;
-  const next = agent.migz_mode === "off" || !agent.onboarding_completed_at
+  const next = agent.migz_mode === "off" || !agent.onboarding_completed_at || idle
     ? null
     : lastAt
       ? DateTime.max(lastAt.plus({ hours: REVIEW_EVERY_HOURS }), DateTime.now().plus({ hours: 1 }).startOf("hour"))

@@ -170,7 +170,8 @@ export async function setAdsPaused(paused: boolean): Promise<Result> {
   if (!staffActing()) return fail(STAFF_ONLY);
   const { error } = await supabaseAdmin
     .from("agents")
-    .update({ ads_paused: paused })
+    // Reviews stop while ads are off; back on, the next hourly run reviews this account first
+    .update({ ads_paused: paused, ...(paused ? {} : { migz_last_run_at: null }) })
     .eq("id", agent.id);
   if (error) return fail("Couldn't update your ads.");
   // Pausing stops delivery in Meta now, not at the next review (hours later, and never with Migz off).

@@ -955,6 +955,7 @@ const hNow = Date.parse("2026-10-22T20:00:00Z");
 const healthy = {
   agent: { id: "ag1", slug: "miguel-cruz", name: "Miguel Cruz", mode: "auto", setupDone: true, adAccount: "act_1", slack: true, lastRunAt: "2026-10-22T18:00:00Z" },
   now: hNow,
+  idle: false,
   testMode: false,
   lastRun: { status: "succeeded", started_at: "2026-10-22T18:00:00Z", error: null },
   batch: { day: 3, days: 14, budgetCents: 28000, spentCents: 4000 },
@@ -985,6 +986,16 @@ assert.deepEqual(keys({ ...healthy, spend: { todayCents: 0, yesterdayCents: 0 } 
 assert.deepEqual(keys({ ...healthy, batch: { ...healthy.batch, day: 1 }, spend: { todayCents: 0, yesterdayCents: 0 } }), [], "day 1 can be quiet");
 assert.deepEqual(keys({ ...healthy, batch: { ...healthy.batch, spentCents: 29000 } }), ["critical:overspend"]);
 assert.deepEqual(keys({ ...healthy, agent: { ...healthy.agent, lastRunAt: "2026-10-22T08:00:00Z" } }), ["warn:review_overdue"]);
+assert.deepEqual(keys({ ...healthy, idle: true, batch: null as never, meta: null as never, agent: { ...healthy.agent, lastRunAt: "2026-10-01T08:00:00Z" } }), [], "no live ads: reviews stopping is expected");
+const { isIdle } = await import("@/lib/migz/idle-core");
+const idleBase = { adsPaused: false, ended: false, liveAdsets: 0, batch: null };
+assert.equal(isIdle({ ...idleBase, ended: true }), true, "batch over and everything paused");
+assert.equal(isIdle({ ...idleBase, ended: true, liveAdsets: 1 }), false, "over, but an ad set still needs pausing");
+assert.equal(isIdle({ ...idleBase, ended: true, batch: { over: true } }), false, "over, but the batch still needs closing");
+assert.equal(isIdle({ ...idleBase, adsPaused: true, batch: { over: false } }), true, "staff paused the ads mid-batch");
+assert.equal(isIdle({ ...idleBase, adsPaused: true, batch: { over: true } }), false, "paused, but the batch still needs closing");
+assert.equal(isIdle({ ...idleBase, batch: { over: false } }), false, "a running batch is always watched");
+assert.equal(isIdle(idleBase), false, "not ended or paused: ads may be waiting on funds");
 assert.deepEqual(keys({ ...healthy, jobs: [{ id: "j1", stage: "meta_processing", updated_at: "2026-10-22T18:30:00Z", brief: "Plan ahead" }] }), ["warn:job_stuck"]);
 assert.deepEqual(keys({ ...healthy, jobs: [{ id: "j1", stage: "generating", updated_at: "2026-10-22T19:30:00Z", brief: "Plan ahead" }] }), [], "a 30-minute generation is normal");
 assert.deepEqual(keys({ ...healthy, modelBudgetRatio: 1.05 }), ["warn:model_budget"]);
