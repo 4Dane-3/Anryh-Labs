@@ -52,6 +52,14 @@ async function meanLuma(file) {
 // The grade: gentle S-curve, warm highlights, cool shadows, a touch less saturation, light grain (no vignette: the
 // whole frame shows, edges included)
 const GRADE = "curves=master='0/0 0.25/0.22 0.5/0.5 0.75/0.79 1/1',colorbalance=rs=-0.02:bs=0.035:rh=0.035:gh=0.01:bh=-0.03,eq=saturation=0.92,noise=alls=3:allf=t";
+// The Content tab picks a look per video (job.look); Migz's ads send none and get the grade above
+const LOOKS = {
+  none: "null",
+  cinematic: GRADE,
+  bright: "curves=master='0/0.02 0.25/0.28 0.5/0.56 0.75/0.81 1/1',eq=saturation=1.08",
+  moody: "curves=master='0/0 0.25/0.18 0.5/0.44 0.75/0.74 1/0.97',colorbalance=rs=-0.03:bs=0.05:rh=0.02:bh=-0.02,eq=saturation=0.85",
+  black_and_white: "hue=s=0,curves=master='0/0 0.25/0.21 0.5/0.5 0.75/0.8 1/1'",
+};
 const FRAME = (fps) => `scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps=${fps},setsar=1`;
 
 const SFX_VOLUME = { hit: 0.5, click: 0.3, whoosh: 0.32, pop: 0.22, swoosh: 0.3, riser: 0.35, ding: 0.26 };
@@ -68,6 +76,7 @@ export async function render(job, outFile, log = console.log) {
   const project = join(dir, "project");
   await mkdir(join(project, "fonts"), { recursive: true });
   const fps = job.fps;
+  const grade = LOOKS[job.look] ?? GRADE;
   try {
     // 1. Media in
     log("downloading media");
@@ -98,7 +107,7 @@ export async function render(job, outFile, log = console.log) {
       return `[0:v]trim=start=${s.from.toFixed(4)}:end=${s.to.toFixed(4)},setpts=PTS-STARTPTS[v${i}];[0:a]atrim=start=${s.from.toFixed(4)}:end=${s.to.toFixed(4)},asetpts=PTS-STARTPTS,afade=t=in:d=0.005,afade=t=out:st=${Math.max(0, d - 0.005).toFixed(4)}:d=0.005[a${i}]`;
     });
     const concat = `${job.segments.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${job.segments.length}:v=1:a=1[cv][ca]`;
-    await ff(["-i", join(dir, "talk-src.mp4"), "-filter_complex", `${parts.join(";")};${concat};[cv]${FRAME(fps)},${GRADE},format=yuv420p[gv]`, "-map", "[gv]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "14", join(project, "talk.mp4"), "-map", "[ca]", "-vn", "-c:a", "pcm_s16le", "-ar", "48000", join(dir, "voice.wav")]);
+    await ff(["-i", join(dir, "talk-src.mp4"), "-filter_complex", `${parts.join(";")};${concat};[cv]${FRAME(fps)},${grade},format=yuv420p[gv]`, "-map", "[gv]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "14", join(project, "talk.mp4"), "-map", "[ca]", "-vn", "-c:a", "pcm_s16le", "-ar", "48000", join(dir, "voice.wav")]);
     await ff(["-i", join(project, "talk.mp4"), "-frames:v", "1", join(project, "frame0.png")]);
 
     // A card goes behind their head: the person cut out of the cut, graded video, on a transparent background
@@ -116,7 +125,7 @@ export async function render(job, outFile, log = console.log) {
       const lift = talkY !== null && y !== null ? Math.max(-0.08, Math.min(0.08, (talkY - y) / 255)) : 0;
       // A real clip from the roofer can be long: skip its shaky first second and keep 4 seconds
       const long = ((await info(join(dir, `broll${i}-src.mp4`))).seconds ?? 0) > 5;
-      await ff([...(long ? ["-ss", "1", "-t", "4"] : []), "-i", join(dir, `broll${i}-src.mp4`), "-vf", `${FRAME(fps)},eq=brightness=${lift.toFixed(3)},${GRADE},format=yuv420p`, "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "16", join(project, `broll${i}.mp4`)]);
+      await ff([...(long ? ["-ss", "1", "-t", "4"] : []), "-i", join(dir, `broll${i}-src.mp4`), "-vf", `${FRAME(fps)},eq=brightness=${lift.toFixed(3)},${grade},format=yuv420p`, "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "16", join(project, `broll${i}.mp4`)]);
     }
 
     // 4-6. The composition

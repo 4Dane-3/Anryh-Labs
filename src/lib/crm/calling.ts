@@ -301,7 +301,7 @@ export async function disconnectTwilio(agencyId: string): Promise<boolean> {
 }
 
 /** Checks an ElevenLabs key (read-only: the account's subscription). */
-async function checkElevenLabs(key: string) {
+export async function checkElevenLabs(key: string) {
   try {
     const res = await fetch("https://api.elevenlabs.io/v1/user/subscription", { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (res.ok) return null;
@@ -312,7 +312,7 @@ async function checkElevenLabs(key: string) {
 }
 
 /** Checks an Anthropic key (read-only: lists models; costs nothing). */
-async function checkAnthropic(key: string) {
+export async function checkAnthropic(key: string) {
   try {
     const res = await fetch("https://api.anthropic.com/v1/models?limit=1", { headers: { "x-api-key": key, "anthropic-version": "2023-06-01" }, signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (res.ok) return null;

@@ -53,13 +53,13 @@ async function sign(path: string) {
 }
 
 /** Where the face is in the 9:16 frame, from one frame of the talking video (a small vision call). */
-export async function findFace(frame: Buffer, agentId: string): Promise<Box | null> {
+export async function findFace(frame: Buffer, agentId: string | null, createMessage = defaultCreateMessage): Promise<Box | null> {
   const res = await callModel({
     task: "creative_traits",
     tier: "haiku",
     agentId,
     runId: null,
-    createMessage: defaultCreateMessage,
+    createMessage,
     params: {
       max_tokens: 2000,
       output_config: {
@@ -96,7 +96,7 @@ async function libraryUrls(kind: SfxKind): Promise<string[]> {
 }
 
 // Our library first, then a close kind's library files (a swoosh borrows the whooshes), then the generated sound
-async function sfxUrls(kind: SfxKind): Promise<string[] | string | null> {
+export async function sfxUrls(kind: SfxKind): Promise<string[] | string | null> {
   const own = await libraryUrls(kind);
   if (own.length) return own;
   const alt = SFX_STAND_INS.find(([k]) => k === kind)?.[1];
@@ -132,7 +132,7 @@ async function sfxUrl(kind: SfxKind): Promise<string | null> {
 
 // The music for the client's mood: the library track (made once by scripts/migz/make-music.mts), or, for a mood
 // with none yet, a new one made now and kept in the library so every later video reuses it. "none": no music.
-async function moodMusicUrl(mood: MusicMood | "none"): Promise<string | null> {
+export async function moodMusicUrl(mood: MusicMood | "none"): Promise<string | null> {
   if (mood === "none") return null;
   const dirPath = `${MUSIC_LIBRARY}/${mood}`;
   const { data } = await supabaseAdmin.storage.from("creatives").list(dirPath, { limit: 20, sortBy: { column: "name", order: "asc" } });

@@ -30,6 +30,8 @@ export type Task =
   | "ad_reader" // Haiku vision: reads competitors' Google text ads from their images
   | "call_notes" // Opus: a CRM call's summary and the next steps said on it, from the transcript
   | "founder_shots" // Sonnet: a clinic's founder footage shot list (what to wear, where, what to say)
+  | "content_style" // Opus vision: learns an editing style from an example video (CRM Content tab)
+  | "content_edit" // Opus: the edit decisions for a CRM Content video
   | "info_rewrite"; // Sonnet: the CRM info email reworded for what happened on the call
 
 const TASK_TIER: Record<Task, ModelTier> = {
@@ -51,6 +53,8 @@ const TASK_TIER: Record<Task, ModelTier> = {
   ad_reader: "haiku",
   call_notes: "opus",
   founder_shots: "sonnet",
+  content_style: "opus",
+  content_edit: "opus",
   info_rewrite: "sonnet",
 };
 

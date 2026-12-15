@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["ffmpeg-static"],
   outputFileTracingIncludes: {
     "/api/cron/migz": ["./node_modules/ffmpeg-static/ffmpeg"],
+    // Content reads frames from uploaded videos and example videos
+    "/crm/**": ["./node_modules/ffmpeg-static/ffmpeg"],
     "/dashboard/**": ["./node_modules/ffmpeg-static/ffmpeg"],
     // Finished videos get their narration mixed in wherever a creative job is advanced
     "/api/cron/creatives": ["./node_modules/ffmpeg-static/ffmpeg"],
