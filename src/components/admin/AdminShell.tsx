@@ -11,6 +11,7 @@ import {
   BellRing,
   Building2,
   CalendarDays,
+  Clapperboard,
   Gauge,
   HeartHandshake,
   LayoutDashboard,
@@ -56,6 +57,7 @@ const GROUPS: Group[] = [
     places: [
       { href: "/crm/clients", label: "Clients", icon: Users, hint: "Your CRM" },
       { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, hint: "Meetings and invites" },
+      { href: "/crm/content", label: "Content", icon: Clapperboard, hint: "Drop in a video, get it edited" },
       { href: "/crm/settings", label: "CRM settings", icon: Settings, hint: "Your name, your team" },
       { href: "/admin/agencies", label: "Agencies", icon: Building2, hint: "Other agencies on the CRM" },
     ],
@@ -82,6 +84,7 @@ const PILL = [
   { href: "/admin/accounts", label: "Accounts", icon: Megaphone, match: (p: string) => p.startsWith("/admin/accounts") },
   { href: "/crm/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/crm/clients") || p.startsWith("/crm/settings") || p.startsWith("/admin/agencies") },
   { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, match: (p: string) => p.startsWith("/crm/calendar") },
+  { href: "/crm/content", label: "Content", icon: Clapperboard, match: (p: string) => p.startsWith("/crm/content") },
   { href: "/admin/competitors", label: "Competitors", icon: Crosshair, match: (p: string) => p.startsWith("/admin/competitors") },
   { href: "/admin/demo-call", label: "Voice", icon: PhoneCall, match: (p: string) => p.startsWith("/admin/demo-call") || p.startsWith("/admin/inbound") },
 ];
@@ -228,7 +231,7 @@ export function AdminTopBar() {
           {PILL.map(({ href, label, icon: Icon, match }) => {
             const active = match(pathname);
             return (
-              <Link key={href} href={href} className={cn("relative rounded-xl px-3.5 py-2 text-sm transition-colors", active ? "text-fg" : "text-fg-muted hover:text-fg")}>
+              <Link key={href} href={href} className={cn("relative rounded-xl px-2 py-2 text-sm transition-colors xl:px-3.5", active ? "text-fg" : "text-fg-muted hover:text-fg")}>
                 {active && <motion.span layoutId="admin-top-active" className="absolute inset-0 rounded-xl bg-white/15" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
                 <span className="relative inline-flex items-center gap-2">
                   <Icon className={cn("size-4", active ? "text-brand" : "text-fg-faint")} />

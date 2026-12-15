@@ -4,17 +4,18 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { motion } from "framer-motion";
-import { CalendarDays, LogOut, Settings, Users } from "lucide-react";
+import { CalendarDays, Clapperboard, LogOut, Settings, Users } from "lucide-react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/crm/clients", label: "Clients", icon: Users },
   { href: "/crm/calendar", label: "Calendar", icon: CalendarDays },
+  { href: "/crm/content", label: "Content", icon: Clapperboard },
   { href: "/crm/settings", label: "Settings", icon: Settings },
 ];
 
-/** The CRM's top bar for agency members: their agency's name, the three places, and Sign out. */
+/** The CRM's top bar for agency members: their agency's name, its places, and Sign out. */
 export function CrmTopBar({ agencyName }: { agencyName: string }) {
   const pathname = usePathname();
   const router = useRouter();

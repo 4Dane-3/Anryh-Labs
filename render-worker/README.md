@@ -10,6 +10,8 @@ Turns an edit plan from the app into a finished ad. The steps:
 5. Encode at H.264 18 Mbps with AAC 320k.
 6. Check the file: loudness, peaks, black and frozen frames, and that the last frame matches frame 0.
 
+The CRM Content tab (`docs/crm-content.md`) uses it too, with its own page and a colour look per video (`job.look`).
+
 The rules are in [docs/migz-video-edit.md](../docs/migz-video-edit.md). The plan and the HTML are built in the app
 (`src/lib/edit/`). This service only executes them, so it holds no API keys and no database access.
 

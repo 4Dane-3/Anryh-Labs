@@ -66,6 +66,8 @@ export async function googleFontFiles(family: string): Promise<{ weight: number;
     }).catch(() => null);
   let res = await get("300;400;700;800");
   if (!res?.ok) res = await get("400;700;800");
+  if (!res?.ok) res = await get("400;700");
+  if (!res?.ok) res = await get("400"); // display fonts with one weight (Anton, Bebas Neue)
   if (!res?.ok) return [];
   const css = await res.text();
   // Only the latin subset of each weight (each block is preceded by a "/* latin */" style comment)

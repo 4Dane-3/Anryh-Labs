@@ -1,0 +1,85 @@
+import "server-only";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { callingForAgency, type CallingConfig } from "@/lib/crm/calling";
+import { createMessageFor } from "@/lib/crm/call-notes";
+import { openSecret } from "@/lib/crm/secrets";
+import { editWorkerReady } from "@/lib/edit/dispatch";
+import type { CreateMessage } from "@/lib/migz/router";
+import { recipeTags, type Recipe } from "@/lib/content/recipe";
+import type { ContentStatus, ContentStyle, ContentVideo, ContentRule } from "@/lib/content/types";
+
+// Reads for the Content tab, always for one agency, and whose keys its work runs on.
+
+export const BUCKET = "creatives";
+export const CONTENT_MIGRATION = "20270108000000_crm_content.sql";
+export const contentFolder = (agencyId: string) => `crm-content/${agencyId}`;
+export const contentMissing = (e: { code?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205");
+
+/** Work that never came back (a function that was cut off, a renderer that restarted) is marked failed on the next look. */
+const STUCK_MS = { learning: 10 * 60_000, planning: 10 * 60_000, rendering: 90 * 60_000 } as const;
+
+export type ContentKeys = { eleven: string; createMessage: CreateMessage };
+
+/**
+ * Whose ElevenLabs (transcript) and Anthropic (decisions) keys an agency's videos use: Anryh Labs' own for Anryh
+ * Labs, else the agency's, from its Calling settings or the Content tab. Null while one is missing.
+ */
+export async function contentKeys(agencyId: string, isHome: boolean): Promise<ContentKeys | null> {
+  if (isHome) {
+    const eleven = process.env.ELEVENLABS_API_KEY?.trim();
+    return eleven && process.env.ANTHROPIC_API_KEY ? { eleven, createMessage: createMessageFor({ writeUp: "env" } as CallingConfig) } : null;
+  }
+  const [calling, { data }] = await Promise.all([callingForAgency(agencyId).catch(() => null), supabaseAdmin.from("crm_agency_content").select("elevenlabs_key_enc, anthropic_key_enc").eq("agency_id", agencyId).maybeSingle()]);
+  const eleven = openSecret(data?.elevenlabs_key_enc) ?? calling?.eleven ?? null;
+  const own = openSecret(data?.anthropic_key_enc);
+  const writeUp = own ? { apiKey: own } : (calling?.writeUp ?? null);
+  // Never fall through to our key for another agency
+  if (!eleven || !writeUp || writeUp === "env") return null;
+  return { eleven, createMessage: createMessageFor({ writeUp } as CallingConfig) };
+}
+
+async function signed(paths: string[]): Promise<Map<string, string>> {
+  if (!paths.length) return new Map();
+  const { data } = await supabaseAdmin.storage.from(BUCKET).createSignedUrls(paths, 12 * 3600);
+  return new Map((data ?? []).filter((d) => d.path && d.signedUrl).map((d) => [d.path!, d.signedUrl!]));
+}
+
+export async function signOne(path: string, seconds = 6 * 3600) {
+  const { data } = await supabaseAdmin.storage.from(BUCKET).createSignedUrl(path, seconds);
+  if (!data) throw new Error("Couldn't open that file.");
+  return data.signedUrl;
+}
+
+export type ContentPageData = { ready: boolean; status: ContentStatus; styles: ContentStyle[]; videos: ContentVideo[]; rules: ContentRule[] };
+
+export async function getContentPage(agencyId: string, isHome: boolean): Promise<ContentPageData> {
+  const status: ContentStatus = { keys: false, renderer: editWorkerReady() };
+  const s = supabaseAdmin;
+  const [styles, videos, rules] = await Promise.all([
+    s.from("crm_content_styles").select("id, name, source_url, status, recipe, summary, not_copied, thumb_path, error, updated_at").eq("agency_id", agencyId).order("created_at", { ascending: false }).limit(60),
+    s.from("crm_content_videos").select("id, style_id, parent_id, title, how, outcome, change, status, summary, couldnt, output_path, error, created_by, created_at, updated_at").eq("agency_id", agencyId).order("created_at", { ascending: false }).limit(60),
+    s.from("crm_content_rules").select("id, rule").eq("agency_id", agencyId).order("created_at").limit(50),
+  ]);
+  if ([styles, videos, rules].some((r) => contentMissing(r.error))) return { ready: false, status, styles: [], videos: [], rules: [] };
+  for (const r of [styles, videos, rules]) if (r.error) throw new Error(r.error.message);
+  status.keys = !!(await contentKeys(agencyId, isHome));
+
+  const stuck = (r: { status: string; updated_at: string }) => r.status in STUCK_MS && Date.now() - Date.parse(r.updated_at) > STUCK_MS[r.status as keyof typeof STUCK_MS];
+  const gaveUp = "This took too long and stopped. Try again.";
+  for (const [table, rows] of [["crm_content_styles", styles.data], ["crm_content_videos", videos.data]] as const) {
+    for (const row of (rows ?? []) as { id: string; status: string; updated_at: string; error: string | null }[]) {
+      if (!stuck(row)) continue;
+      await s.from(table).update({ status: "failed", error: gaveUp, updated_at: new Date().toISOString() }).eq("id", row.id).eq("status", row.status);
+      Object.assign(row, { status: "failed", error: gaveUp });
+    }
+  }
+
+  const urls = await signed([...(styles.data ?? []).map((x) => x.thumb_path), ...(videos.data ?? []).filter((v) => v.status === "done").map((v) => v.output_path)].filter((p): p is string => !!p));
+  return {
+    ready: true,
+    status,
+    styles: (styles.data ?? []).map((x) => ({ id: x.id, name: x.name, sourceUrl: x.source_url, status: x.status, summary: x.summary, tags: x.recipe ? recipeTags(x.recipe as Recipe) : [], notCopied: x.not_copied ?? [], thumb: urls.get(x.thumb_path ?? "") ?? null, error: x.error })),
+    videos: (videos.data ?? []).map((v) => ({ id: v.id, styleId: v.style_id, parentId: v.parent_id, title: v.title, how: v.how, outcome: v.outcome, change: v.change, status: v.status, summary: v.summary, couldnt: v.couldnt ?? [], url: urls.get(v.output_path ?? "") ?? null, error: v.error, by: v.created_by, at: v.created_at })),
+    rules: (rules.data ?? []) as ContentRule[],
+  };
+}
