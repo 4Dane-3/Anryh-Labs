@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { ArrowUp, Eye, Mail, Pause, Play, Plus, Send, Settings2, Square, X } from "lucide-react";
 import { changeFollowUp, previewFollowUp, saveFollowUpCopy, sendFollowUpNow, setFollowUpState, startFollowUps } from "@/app/admin/crm/followup-actions";
+import { ask } from "@/components/crm/Dialogs";
 import { blockedReason, builtInEmails, CADENCES, EMAIL_PLACEHOLDERS, isOngoing, MAX_CUSTOM_EMAILS, type Cadence, type CrmFollowUp, type CrmFollowUpEmail, type FollowUpCopy, type FollowUpEmailDraft } from "@/lib/crm/followups";
 import type { CrmClient } from "@/lib/crm/types";
 import { Badge, Button, inputClass, Label, Panel, PanelHeader } from "@/components/dashboard/ui";
@@ -146,7 +147,7 @@ export function FollowUpPanel({ client, followUp, emails, hasUpcomingMeeting, co
                   <Send /> Send the next one now
                 </Button>
               )}
-              <Button size="sm" variant="ghost" disabled={pending} onClick={() => confirm("Stop follow-up emails for this client?") && act(() => setFollowUpState(client.id, "stop"))}>
+              <Button size="sm" variant="ghost" disabled={pending} onClick={async () => (await ask({ title: "Stop follow-up emails for this client?", confirm: "Stop follow-ups", danger: true })) && act(() => setFollowUpState(client.id, "stop"))}>
                 <Square /> Stop
               </Button>
             </div>

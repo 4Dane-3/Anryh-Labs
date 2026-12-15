@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, ExternalLink, Mail } from "lucide-react";
 import { connectEmail, disconnectEmail } from "@/app/crm/settings/actions";
+import { ask } from "@/components/crm/Dialogs";
 import type { EmailStatus } from "@/lib/crm/email-sending";
 import { EmailFromChoice } from "@/components/crm/EmailFromChoice";
 import { readModes } from "@/lib/crm/email-from";
@@ -81,7 +82,7 @@ export function EmailSetup({ status, canManage, ownerEmail }: { status: EmailSta
         {note}
         {canManage && (
           <div className="flex justify-end gap-2">
-            <Button variant="danger" disabled={pending} onClick={() => confirm("Disconnect email? Info emails, follow-ups and meeting invites stop sending until you connect again.") && run(() => disconnectEmail())}>
+            <Button variant="danger" disabled={pending} onClick={async () => (await ask({ title: "Disconnect email?", body: "Info emails, follow-ups and meeting invites stop sending until you connect again.", confirm: "Disconnect", danger: true })) && run(() => disconnectEmail())}>
               Disconnect
             </Button>
             <Button onClick={() => setEditing(true)}>Change</Button>

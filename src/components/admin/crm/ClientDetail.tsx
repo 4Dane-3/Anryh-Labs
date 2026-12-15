@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { ArrowLeft, AudioLines, CalendarPlus, Link2, Mail, Pencil, Phone, Send, Trash2, Video } from "lucide-react";
 import { addNote, deleteClient, deleteNote, setClientField } from "@/app/admin/crm/actions";
+import { ask, tell } from "@/components/crm/Dialogs";
 import { CLIENT_STATUSES, clientLabel, meetingPhase, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings, type CrmTask } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { CustomCell } from "@/components/admin/crm/CustomCell";
@@ -118,7 +119,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                 size="sm"
                 variant="ghost"
                 title="Copy their booking page link"
-                onClick={() => navigator.clipboard?.writeText(`${appUrl}/book/${client.email_token}`).then(() => alert("Booking link copied."))}
+                onClick={() => navigator.clipboard?.writeText(`${appUrl}/book/${client.email_token}`).then(() => tell("Booking link copied", "Paste it anywhere to let them pick a time."), () => tell("Couldn't copy the link", "Your browser blocked the clipboard."))}
               >
                 <Link2 /> Booking link
               </Button>
@@ -132,11 +133,11 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
               variant="danger"
               title={`Delete ${label}`}
               disabled={pending}
-              onClick={() => {
-                if (!confirm(`Delete ${label}, with their notes and meetings? You can undo it for 10 minutes.`)) return;
+              onClick={async () => {
+                if (!(await ask({ title: `Delete ${label}?`, body: "Their notes and meetings go too. You can undo it for 10 minutes.", confirm: "Delete client", danger: true }))) return;
                 start(async () => {
                   const r = await deleteClient(client.id);
-                  if (!r.ok) return alert(r.error);
+                  if (!r.ok) return tell("Couldn't delete the client", r.error);
                   router.push(r.trashId ? `/crm/clients?undo=${r.trashId}&n=1` : "/crm/clients");
                 });
               }}
@@ -317,8 +318,8 @@ function Notes({ clientId, notes, timezone }: { clientId: string; notes: CrmNote
                   <button
                     aria-label="Delete note"
                     className="ml-auto rounded p-1 opacity-0 hover:bg-white/[0.06] hover:text-bad group-hover:opacity-100"
-                    onClick={() => {
-                      if (!confirm("Delete this note?")) return;
+                    onClick={async () => {
+                      if (!(await ask({ title: "Delete this note?", confirm: "Delete note", danger: true }))) return;
                       start(async () => {
                         await deleteNote(n.id, clientId);
                         router.refresh();

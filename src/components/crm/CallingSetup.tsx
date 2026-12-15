@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, CircleAlert, ExternalLink, Loader2, Phone, ShieldCheck } from "lucide-react";
 import { connectCalling, disconnectCalling, lookupCalling, saveCallingGreeting, saveCallingKeys, testCalling } from "@/app/crm/settings/actions";
+import { ask } from "@/components/crm/Dialogs";
 import type { CallingStatus, TwilioNumber } from "@/lib/crm/calling";
 import { Badge, Button, inputClass, Label } from "@/components/dashboard/ui";
 import { cn } from "@/lib/utils";
@@ -177,7 +178,7 @@ function Connected({ status, canManage, onChange }: { status: CallingStatus; can
         {canManage && (
           <>
             <Button onClick={onChange}>Change number</Button>
-            <Button variant="danger" disabled={pending} onClick={() => confirm("Disconnect Twilio? Calling stops, callbacks stop going to voicemail, and we remove the API key and calling app from your Twilio account. Past recordings stay in Twilio.") && run(() => disconnectCalling())}>
+            <Button variant="danger" disabled={pending} onClick={async () => (await ask({ title: "Disconnect Twilio?", body: "Calling stops, callbacks stop going to voicemail, and we remove the API key and calling app from your Twilio account. Past recordings stay in Twilio.", confirm: "Disconnect", danger: true })) && run(() => disconnectCalling())}>
               Disconnect
             </Button>
           </>
@@ -323,7 +324,7 @@ function KeysStep({ status, hasVoiceKey }: { status: CallingStatus; hasVoiceKey:
       {note}
       <div className="flex flex-wrap justify-end gap-2">
         {(status.transcripts || status.writeUps) && (
-          <Button variant="ghost" disabled={pending} onClick={() => confirm("Remove both keys? Calls stop being transcribed.") && run(() => saveCallingKeys({ elevenlabs: status.transcripts ? "-" : "", anthropic: status.writeUps ? "-" : "" }))}>
+          <Button variant="ghost" disabled={pending} onClick={async () => (await ask({ title: "Remove your transcription keys?", body: "Calls stop being transcribed.", confirm: "Remove keys", danger: true })) && run(() => saveCallingKeys({ elevenlabs: status.transcripts ? "-" : "", anthropic: status.writeUps ? "-" : "" }))}>
             Remove keys
           </Button>
         )}

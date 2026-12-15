@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { Ban, Copy, Send, Trash2 } from "lucide-react";
 import { cancelMeeting, deleteMeeting, saveMeeting } from "@/app/admin/crm/actions";
+import { ask } from "@/components/crm/Dialogs";
 import { clientLabel, type ClientRef, type CrmMeeting, type CrmSettings } from "@/lib/crm/types";
 import { Button, inputClass, Label } from "@/components/dashboard/ui";
 import { MeetingBadge, Modal, TIMEZONES } from "@/components/admin/crm/shared";
@@ -190,8 +191,18 @@ function Form({ onClose, settings, zoom, clients, client, meeting, defaultStart,
               size="sm"
               variant="danger"
               disabled={pending}
-              onClick={() => {
-                const notify = !!meeting.invited_at && confirm("Email the client that it's cancelled? (Cancel = cancel without emailing)");
+              onClick={async () => {
+                const invited = !!meeting.invited_at;
+                const a = await ask({
+                  title: "Cancel this meeting?",
+                  body: invited ? "The client was invited. Do you want to email them that it's cancelled?" : "The client was never invited, so nobody gets an email.",
+                  confirm: invited ? "Cancel and email them" : "Cancel meeting",
+                  alt: invited ? "Cancel without emailing" : undefined,
+                  dismiss: "Keep the meeting",
+                  danger: true,
+                });
+                if (!a) return;
+                const notify = invited && a === "confirm";
                 start_(async () => {
                   const r = await cancelMeeting(meeting.id, notify);
                   if (!r.ok) return setError(r.error);
@@ -210,8 +221,8 @@ function Form({ onClose, settings, zoom, clients, client, meeting, defaultStart,
               size="sm"
               variant="ghost"
               disabled={pending}
-              onClick={() => {
-                if (!confirm("Delete this meeting from the calendar? It won't email the client.")) return;
+              onClick={async () => {
+                if (!(await ask({ title: "Delete this meeting from the calendar?", body: "It won't email the client.", confirm: "Delete meeting", danger: true }))) return;
                 start_(async () => {
                   await deleteMeeting(meeting.id);
                   router.refresh();

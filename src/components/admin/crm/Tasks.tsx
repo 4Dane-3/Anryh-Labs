@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { Phone, Trash2 } from "lucide-react";
 import { addTask, deleteTask, setTaskDone } from "@/app/admin/crm/actions";
+import { ask } from "@/components/crm/Dialogs";
 import { clientLabel, dayIn, meetingPhase, type CalendarMeeting, type ClientRef, type CrmTask, type DueTask } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { dueLabel, MeetingBadge } from "@/components/admin/crm/shared";
@@ -51,8 +52,8 @@ function TaskRow({ task, today, client, timezone }: { task: CrmTask; today: stri
       <button
         aria-label={`Delete task: ${task.title}`}
         className="rounded p-1 text-fg-faint opacity-0 hover:bg-white/[0.06] hover:text-bad group-hover:opacity-100"
-        onClick={() => {
-          if (!confirm("Delete this task?")) return;
+        onClick={async () => {
+          if (!(await ask({ title: "Delete this task?", body: task.title, confirm: "Delete task", danger: true }))) return;
           start(async () => {
             await deleteTask(task.id);
             router.refresh();
