@@ -236,7 +236,7 @@ export function PreviewModal({ open, onClose, clientId, total, startStep = 1, co
   );
 }
 
-/** What every follow-up says: the offer, the process steps, the button, and the postal address. */
+/** What every follow-up says: the offer, the process steps, the booking link, and the postal address. */
 export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClose: () => void; copy: FollowUpCopyView }) {
   const router = useRouter();
   const [f, setF] = useState({ offer: copy.offer, process: copy.process, ctaUrl: copy.ctaUrl ?? "", ctaLabel: copy.ctaLabel, postalAddress: copy.postalAddress ?? "" });
@@ -276,11 +276,11 @@ export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClo
         <OwnEmails emails={emails} setEmails={setEmails} home={!!copy.home} />
         <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
           <div>
-            <Label htmlFor="fc-url">Button link (optional)</Label>
+            <Label htmlFor="fc-url">Booking link (optional)</Label>
             <input id="fc-url" className={inputClass} value={f.ctaUrl} onChange={set("ctaUrl")} placeholder="Empty: each client's own booking page, like the info email" />
           </div>
           <div>
-            <Label htmlFor="fc-label">Button text</Label>
+            <Label htmlFor="fc-label">Link text</Label>
             <input id="fc-label" className={inputClass} value={f.ctaLabel} onChange={set("ctaLabel")} />
           </div>
         </div>
@@ -312,7 +312,7 @@ export function FollowUpCopyForm({ open, onClose, copy }: { open: boolean; onClo
 /** The agency's own emails, in order. Empty = the built-in ones. The last "keep in touch?" note stays built in. */
 function OwnEmails({ emails, setEmails, home }: { emails: FollowUpEmailDraft[]; setEmails: (e: FollowUpEmailDraft[]) => void; home: boolean }) {
   const change = (i: number, patch: Partial<FollowUpEmailDraft>) => setEmails(emails.map((e, j) => (j === i ? { ...e, ...patch } : e)));
-  const add = () => setEmails([...emails, { subject: "", heading: "", opening: "", process: true }]);
+  const add = () => setEmails([...emails, { subject: "", opening: "", process: true }]);
   return (
     <div className="rounded-xl border border-line p-3">
       <div className="flex items-baseline justify-between gap-2">
@@ -320,7 +320,7 @@ function OwnEmails({ emails, setEmails, home }: { emails: FollowUpEmailDraft[]; 
         <span className="text-[12px] text-fg-faint">Optional</span>
       </div>
       <p className="mt-1 text-[12px] text-fg-muted">
-        Write each email in your sequence, in order. Each one opens with your words, then your offer, your process (if you tick it) and the button. They go out in this order and start over if the sequence is longer; the last one is always a short &ldquo;Should I keep in touch?&rdquo; note. Leave this empty to use the built-in emails. Use {EMAIL_PLACEHOLDERS.join(", ")}.
+        Write each email in your sequence, in order. Each one opens with your words, then your offer, your process (if you tick it) and the booking link. They go out in this order and start over if the sequence is longer; the last one is always a short &ldquo;Should I keep in touch?&rdquo; note. Leave this empty to use the built-in emails. Use {EMAIL_PLACEHOLDERS.join(", ")}.
       </p>
       {emails.length === 0 ? (
         <div className="mt-3 flex flex-wrap gap-2">
@@ -348,15 +348,9 @@ function OwnEmails({ emails, setEmails, home }: { emails: FollowUpEmailDraft[]; 
                   </button>
                 </div>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor={`fe-subject-${i}`}>Subject</Label>
-                  <input id={`fe-subject-${i}`} className={inputClass} value={e.subject} onChange={(ev) => change(i, { subject: ev.target.value })} placeholder="A quick intro from {agency}" />
-                </div>
-                <div>
-                  <Label htmlFor={`fe-heading-${i}`}>Heading (optional)</Label>
-                  <input id={`fe-heading-${i}`} className={inputClass} value={e.heading} onChange={(ev) => change(i, { heading: ev.target.value })} placeholder="Big title at the top; empty = the subject" />
-                </div>
+              <div>
+                <Label htmlFor={`fe-subject-${i}`}>Subject</Label>
+                <input id={`fe-subject-${i}`} className={inputClass} value={e.subject} onChange={(ev) => change(i, { subject: ev.target.value })} placeholder="A quick intro from {agency}" />
               </div>
               <div className="mt-2">
                 <Label htmlFor={`fe-opening-${i}`}>Opening</Label>

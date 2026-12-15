@@ -54,25 +54,25 @@ assert.ok(!agencySubjects.some((s) => /transplant|consultation/i.test(s)), "no h
 assert.ok(!mk(2, 6, false).html.includes("Andromeda") && !mk(1, 6, false).html.includes("We work only with"), "no hair clinic openers for other agencies");
 // The first one, right after the info email, just says who we are: the offer, no process
 const intro = mk(1);
-assert.ok(intro.html.includes("Who we are") && intro.html.includes("hair transplant clinics") && !intro.html.includes("How it works") && !intro.text.includes("HOW IT WORKS"));
+assert.ok(intro.html.includes("hair transplant clinics") && !intro.html.includes("how it works:") && !intro.text.includes("how it works:"));
 for (const s of [1, 2, 6]) {
   const e = mk(s);
   for (const needle of ["Hi Dr. Rivera", "hair transplant clinics", "Meta's health ad rules", "https://cal.com/anryh/intro", "Unsubscribe", "123 Main St"]) {
     assert.ok(e.html.includes(needle) && e.text.includes(needle.replace("Unsubscribe", "Unsubscribe:")), `#${s} has ${needle}`);
   }
 }
-for (const s of [2, 3, 4, 5, 6]) assert.ok(mk(s).html.includes("Book the consultation") && mk(s).text.includes("HOW IT WORKS"), `#${s} has the process`);
+for (const s of [2, 3, 4, 5, 6]) assert.ok(mk(s).html.includes("Book the consultation") && mk(s).text.includes("how it works:"), `#${s} has the process`);
 assert.ok(!/roof|inspection|guarantee/i.test(DEFAULT_OFFER + DEFAULT_PROCESS), "the built-in pitch is hair clinics only");
 // An agency's own emails: in order, placeholders filled, process only where ticked, then the built-in last note
 const own = [
-  { subject: "Hello from {agency}", heading: "", opening: "Hi {first_name}, we're {agency}. We help {company} grow.", process: false },
-  { subject: "How {company} could grow", heading: "Our way", opening: "Hi {first_name}, here's how we work.", process: true },
+  { subject: "Hello from {agency}", opening: "Hi {first_name}, we're {agency}. We help {company} grow.", process: false },
+  { subject: "How {company} could grow", opening: "Hi {first_name}, here's how we work.", process: true },
 ];
 const om = (step: number, total = 4) => followUpEmail({ step, total, home: false, from: "Bright Dental Marketing", client: { name: "Sam Lee", company: "Lee Dental" }, copy: { ...copy, emails: own }, unsubscribeUrl: "u" });
 assert.deepEqual([1, 2, 3, 4].map((s) => om(s).subject), ["Hello from Bright Dental Marketing", "How Lee Dental could grow", "Hello from Bright Dental Marketing", "Should I keep in touch?"]);
-assert.ok(om(1).html.includes("Hi Sam, we&#39;re Bright Dental Marketing") || om(1).html.includes("Hi Sam, we're Bright Dental Marketing"), "opening filled in");
-assert.ok(om(1).html.includes(">Hello from Bright Dental Marketing</h1>"), "no heading = the subject");
-assert.ok(!om(1).text.includes("HOW IT WORKS") && om(2).text.includes("HOW IT WORKS") && om(2).html.includes(">Our way</h1>"));
+assert.ok(om(1).text.startsWith("Hi Sam,\n\nWe're Bright Dental Marketing. We help Lee Dental grow."), "the greeting gets its own line, then the opening");
+assert.ok(!om(1).text.includes("how it works:") && om(2).text.includes("how it works:"));
+assert.ok(!/<h1|<table|border-radius|background/.test(om(2).html), "plain: no heading, card or button");
 assert.ok(!om(1).html.includes("{"), "no placeholders left");
 assert.equal(cleanEmails([{ subject: " x ", opening: "" }, { subject: "a", opening: "b" }, null, "junk"]).length, 1, "drops half-written emails and junk");
 assert.equal(cleanEmails(Array.from({ length: 20 }, () => ({ subject: "a", opening: "b" }))).length, 8);

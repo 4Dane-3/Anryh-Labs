@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Eye, Pencil, Undo2, WandSparkles } from "lucide-react";
 import { lastCallNotes, previewInfoEmail, rewriteInfoEmail, saveInfoEmailSettings, sendInfoEmailToClient } from "@/app/admin/crm/info-actions";
-import { clientLabel } from "@/lib/crm/types";
+import { clientFirstName, clientLabel } from "@/lib/crm/types";
 import { INFO_PLACEHOLDERS, usesReference, type InfoVersion } from "@/lib/crm/info-email";
 import type { BookingSettings } from "@/lib/crm/booking";
 import { Button, inputClass, Label } from "@/components/dashboard/ui";
@@ -66,7 +66,7 @@ const DAYS: [number, string][] = [
 function Placeholders() {
   return (
     <p className="mt-1 text-[12px] text-fg-faint">
-      Fills in: {INFO_PLACEHOLDERS.map((p) => <code key={p} className="mr-1.5 rounded bg-white/[0.06] px-1">{p}</code>)}. A line with just {"{booking_button}"} is the &ldquo;Book a 15-minute call&rdquo; button (it goes at the end if left out). Lines starting with &ldquo;- &rdquo; become bullet points.
+      Fills in: {INFO_PLACEHOLDERS.map((p) => <code key={p} className="mr-1.5 rounded bg-white/[0.06] px-1">{p}</code>)}. A line with just {"{booking_button}"} is the &ldquo;Book a 15-minute call&rdquo; link (it goes at the end if left out). Lines starting with &ldquo;- &rdquo; become bullet points.
     </p>
   );
 }
@@ -249,7 +249,8 @@ function SendForm({ client, copy, onClose, onSent }: { client: SendClient; copy:
   const [f, setF] = useState({ to: client.email ?? "", reference: client.reference ?? "", subject: template(version).subject, body: template(version).body });
   const needsReference = usesReference(f.subject, f.body);
   // Both versions send the reference (saved on the client): the referral version names them, and the direct
-  // version greets them, since they're the person you spoke with
+  // version greets them only when the client has no contact name
+  const contact = clientFirstName(client);
   const sendRef = f.reference;
   const pick = (v: InfoVersion) => {
     setVersion(v);
@@ -272,7 +273,7 @@ function SendForm({ client, copy, onClose, onSent }: { client: SendClient; copy:
     startRewrite(async () => {
       setError(null);
       const base = before ?? { subject: f.subject, body: f.body };
-      const r = await rewriteInfoEmail({ context, subject: base.subject, body: base.body });
+      const r = await rewriteInfoEmail({ clientId: client.id, version, reference: f.reference, context, subject: base.subject, body: base.body });
       if (!r.ok) return setError(r.error);
       setBefore(base);
       setF((cur) => ({ ...cur, subject: r.subject, body: r.body }));
@@ -312,7 +313,11 @@ function SendForm({ client, copy, onClose, onSent }: { client: SendClient; copy:
         <div>
           <Label htmlFor="se-ref">Who you spoke with (optional)</Label>
           <input id="se-ref" className={inputClass} value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} placeholder="Sarah at the front desk" />
-          <p className="mt-1 text-[12px] text-fg-faint">The email greets them by first name (&ldquo;Hi {f.reference.trim().split(/\s+/)[0] || "Sarah"}&rdquo;). Leave it empty to greet the contact. Saved on the client as Referred by.</p>
+          <p className="mt-1 text-[12px] text-fg-faint">{contact ? (
+              <>The email greets {contact}. If you spoke with someone else, pick &ldquo;Someone referred me&rdquo; so it doesn&apos;t thank {contact} for the call.</>
+            ) : (
+              <>There&apos;s no contact name on this client, so the email greets this person (&ldquo;Hi {clientFirstName({ name: f.reference }) ?? "Sarah"}&rdquo;).</>
+            )} Saved on the client as Referred by.</p>
         </div>
       )}
       <div className="rounded-xl border border-line p-3">
@@ -368,7 +373,7 @@ function SendForm({ client, copy, onClose, onSent }: { client: SendClient; copy:
         <Placeholders />
       </div>
       <p className="text-[12px] text-fg-faint">
-        {copy.home ? `Sent from ${copy.contact ?? "dane@anryhlabs.com"}, so replies come straight to you` : "Sent from your agency's email"}; the footer points questions to {copy.contact ?? "dane@anryhlabs.com"}. Its button opens their own booking page; a booked call lands on your calendar and Migz pings your team in Slack. Follow-ups then start on their own (every 48 hours, up to 6) unless they&apos;re already running.
+        {copy.home ? `Sent from ${copy.contact ?? "dane@anryhlabs.com"}, so replies come straight to you` : "Sent from your agency's email"}; it ends with {copy.contact ?? "dane@anryhlabs.com"} and an unsubscribe link. The booking link opens their own booking page; a booked call lands on your calendar and Migz pings your team in Slack. Follow-ups then start on their own (every 48 hours, up to 6) unless they&apos;re already running.
       </p>
       {error && <p className="text-[13px] text-bad">{error}</p>}
       <div className="flex items-center justify-between gap-2">

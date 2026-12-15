@@ -138,17 +138,20 @@ export async function lastCallNotes(clientId: string): Promise<Result<{ notes: s
  * The subject and message reworded for what happened on the call (Claude, with the agency's own Anthropic key;
  * Anryh Labs uses ours). Nothing is saved or sent: the send form shows the result to check and edit.
  */
-export async function rewriteInfoEmail(input: { context: string; subject: string; body: string }): Promise<Result<{ subject: string; body: string }>> {
+export async function rewriteInfoEmail(input: { clientId: string; version: InfoVersion; reference: string; context: string; subject: string; body: string }): Promise<Result<{ subject: string; body: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const context = input.context.trim().slice(0, 2000);
   if (!context) return { ok: false, error: "Write what happened on the call first." };
   if (!input.subject.trim() || !input.body.trim()) return { ok: false, error: "The email is empty." };
   if (!(await allowWithin(`crm-info-rewrite:${ctx.member.id}`, 60, 10))) return { ok: false, error: "That's a lot of rewrites. Try again in a minute." };
-  const [cfg, settings] = await Promise.all([callingForAgency(ctx.agency.id), getSettings(ctx.agency.id)]);
+  const [cfg, settings, client] = await Promise.all([callingForAgency(ctx.agency.id), getSettings(ctx.agency.id), clientFor(ctx.agency.id, input.clientId)]);
+  if (!client) return { ok: false, error: "That client is gone." };
   if (!cfg?.writeUp) return { ok: false, error: ctx.agency.is_home ? "Claude isn't set up here (ANTHROPIC_API_KEY)." : "Add your Anthropic key in Settings → Calling to rewrite emails with Claude." };
+  const reference = cleanReference(input.reference);
+  const greets = infoVars({ ...client, reference }, "", "", input.version).firstName;
   try {
-    const out = await rewriteForContext({ subject: input.subject, body: input.body.slice(0, 8000), context, agency: settings.from_name, createMessage: createMessageFor(cfg) });
+    const out = await rewriteForContext({ greets: greets === "there" ? null : greets, reference, subject: input.subject, body: input.body.slice(0, 8000), context, agency: settings.from_name, createMessage: createMessageFor(cfg) });
     return { ok: true, ...out };
   } catch (e) {
     console.error("crm info rewrite failed", e);
