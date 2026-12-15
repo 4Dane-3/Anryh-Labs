@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, ExternalLink, Mail } from "lucide-react";
 import { connectEmail, disconnectEmail } from "@/app/crm/settings/actions";
 import type { EmailStatus } from "@/lib/crm/email-sending";
+import { EmailFromChoice } from "@/components/crm/EmailFromChoice";
+import { readModes } from "@/lib/crm/email-from";
 import { Badge, Button, inputClass, Label } from "@/components/dashboard/ui";
 import { cn } from "@/lib/utils";
 
@@ -48,8 +50,19 @@ export function EmailSetup({ status, canManage, ownerEmail }: { status: EmailSta
   const note = msg && <p className={msg.ok ? "text-[13px] text-good" : "text-[13px] text-bad"}>{msg.text}</p>;
 
   if (!status.ready) return <p className="text-sm text-fg-muted">Ask Anryh Labs to run migration 20270104000000_crm_agency_setup.sql first.</p>;
+  const choice = (professional: string, replyTo: string | null) => (
+    <div className="border-t border-white/10 pt-5">
+      <EmailFromChoice professional={professional} replyTo={replyTo} noreply={status.noreply ?? null} modes={status.modes ?? readModes(null)} canManage={canManage} ready={status.choiceReady !== false} />
+    </div>
+  );
+
   if (status.home)
-    return <p className="text-sm text-fg-muted">Anryh Labs sends through its own Resend account, set up in Vercel{status.homeFrom ? <> (from {status.homeFrom})</> : null}.</p>;
+    return (
+      <div className="space-y-5">
+        <p className="text-sm text-fg-muted">Anryh Labs sends through its own Resend account, set up in Vercel{status.homeFrom ? <> (from {status.homeFrom})</> : null}.</p>
+        {status.homeFrom && choice(status.homeFrom, status.homeFrom)}
+      </div>
+    );
 
   if (status.connected && !editing)
     return (
@@ -74,6 +87,7 @@ export function EmailSetup({ status, canManage, ownerEmail }: { status: EmailSta
             <Button onClick={() => setEditing(true)}>Change</Button>
           </div>
         )}
+        {status.fromEmail && choice(status.fromEmail, status.replyTo ?? null)}
       </div>
     );
 

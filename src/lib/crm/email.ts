@@ -3,10 +3,12 @@ import type { CrmMeeting, CrmSettings } from "@/lib/crm/types";
 import { inviteEmail, type InviteKind } from "@/lib/crm/invite-email";
 import { meetingIcs } from "@/lib/crm/ics";
 import { senderFor } from "@/lib/crm/email-sending";
+import { addressFor } from "@/lib/crm/email-from";
 
 // Sends the CRM's emails with Resend: Anryh Labs through ours (RESEND_API_KEY, BOOKING_EMAIL_FROM), every
-// other agency through its own Resend account and domain (email-sending.ts). Replies go to the agency's
-// reply-to address.
+// other agency through its own Resend account and domain (email-sending.ts). Each kind of email comes from the
+// agency's professional address (replies come back) or its no-reply address (email-from.ts), and every real
+// send BCCs the agency's own inbox.
 //
 // Outside production nothing reaches a real client: the email is logged to the server console instead,
 // or, when CRM_EMAIL_TEST_TO is set, sent to that address. Set CRM_EMAIL_LIVE=1 to send for real in dev.
@@ -37,7 +39,7 @@ export async function sendMeetingEmail(input: {
     return { logged: true, reason: "Dev: the email was logged to the server console, not sent. Set CRM_EMAIL_TEST_TO to send it to yourself." };
   }
   const to = live ? client.email : testTo!;
-  const replyTo = via.sender.replyTo || settings.reply_to;
+  const addr = addressFor(via.sender, "meetings", settings.reply_to);
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -48,9 +50,10 @@ export async function sendMeetingEmail(input: {
       "Idempotency-Key": `crm-${kind}/${meeting.id}/${meeting.sequence}/${Date.parse(meeting.starts_at)}`,
     },
     body: JSON.stringify({
-      from: `${settings.from_name.replace(/[<>"]/g, "")} <${via.sender.from}>`,
+      from: `${settings.from_name.replace(/[<>"]/g, "")} <${addr.from}>`,
       to: [to],
-      ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(addr.replyTo ? { reply_to: addr.replyTo } : {}),
+      ...copyFor(addr.copyTo, to, live),
       subject: live ? email.subject : `[test → ${client.email}] ${email.subject}`,
       html: email.html,
       text: email.text,
@@ -72,9 +75,9 @@ export const fromDisplay = (agencyName: string, sender?: string | null) => {
 };
 
 /**
- * A hidden copy of an info email or follow-up for the sender: it goes out through Resend, not Gmail, so it never
- * shows in their Sent folder. Sent to the inbox replies go to (Anryh Labs: dane@anryhlabs.com), only on real sends,
- * and never to the client themselves. A Gmail filter (from and delivered to that address) can label these.
+ * A hidden copy of every CRM email (info email, follow-ups, meeting invites and reminders) for the agency: it goes
+ * out through Resend, not Gmail, so it lands in the inbox, not the Sent folder. Sent to the inbox replies go to
+ * (Anryh Labs: dane@anryhlabs.com), only on real sends, and never to the client themselves. A Gmail filter (from and delivered to that address) can label these.
  */
 export const copyFor = (replyTo: string | null | undefined, to: string, live: boolean) => {
   const r = replyTo?.trim().toLowerCase();
@@ -107,7 +110,7 @@ export async function sendFollowUpEmail(input: {
   }
   const to = live ? input.to : testTo!;
   const unsub = `${appUrl()}/api/crm/unsubscribe?t=${input.token}`;
-  const replyTo = via.sender.replyTo || settings.reply_to;
+  const addr = addressFor(via.sender, "followups", settings.reply_to);
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -116,10 +119,10 @@ export async function sendFollowUpEmail(input: {
       "Idempotency-Key": `crm-followup/${input.clientId}/${input.step}`,
     },
     body: JSON.stringify({
-      from: `${fromDisplay(settings.from_name, input.sender)} <${via.sender.from}>`,
+      from: `${fromDisplay(settings.from_name, input.sender)} <${addr.from}>`,
       to: [to],
-      ...copyFor(replyTo, to, live),
-      ...(replyTo ? { reply_to: replyTo } : {}),
+      ...copyFor(addr.copyTo, to, live),
+      ...(addr.replyTo ? { reply_to: addr.replyTo } : {}),
       subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
       html: email.html,
       text: email.text,
@@ -142,11 +145,11 @@ export async function sendInfoEmail(input: { agencyId: string; clientId: string;
   const live = process.env.NODE_ENV === "production" || process.env.CRM_EMAIL_LIVE === "1";
   const testTo = process.env.CRM_EMAIL_TEST_TO?.trim();
   if (!live && !testTo) {
-    console.info(`[crm info email: logged, not sent] → ${input.to}\n  From: ${fromDisplay(settings.from_name, input.sender)} <${via.sender.infoFrom}>\n  Subject: ${email.subject}\n${email.text.replace(/^/gm, "  | ")}`);
+    console.info(`[crm info email: logged, not sent] → ${input.to}\n  From: ${fromDisplay(settings.from_name, input.sender)} <${addressFor(via.sender, "info", settings.reply_to).from}>\n  Subject: ${email.subject}\n${email.text.replace(/^/gm, "  | ")}`);
     return { logged: true, reason: "Dev: the email was logged to the server console, not sent. Set CRM_EMAIL_TEST_TO to send it to yourself." };
   }
   const to = live ? input.to : testTo!;
-  const replyTo = via.sender.replyTo || settings.reply_to;
+  const addr = addressFor(via.sender, "info", settings.reply_to);
   const unsub = `${appUrl()}/api/crm/unsubscribe?t=${input.token}`;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -157,10 +160,10 @@ export async function sendInfoEmail(input: { agencyId: string; clientId: string;
       "Idempotency-Key": `crm-info/${input.clientId}/${Math.floor(Date.now() / 60_000)}`,
     },
     body: JSON.stringify({
-      from: `${fromDisplay(settings.from_name, input.sender)} <${via.sender.infoFrom}>`,
+      from: `${fromDisplay(settings.from_name, input.sender)} <${addr.from}>`,
       to: [to],
-      ...copyFor(replyTo, to, live),
-      ...(replyTo ? { reply_to: replyTo } : {}),
+      ...copyFor(addr.copyTo, to, live),
+      ...(addr.replyTo ? { reply_to: addr.replyTo } : {}),
       subject: live ? email.subject : `[test → ${input.to}] ${email.subject}`,
       html: email.html,
       text: email.text,
