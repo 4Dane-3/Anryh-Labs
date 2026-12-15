@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { openSecret, sealSecret } from "@/lib/crm/secrets";
 import { homeAgencyId } from "@/lib/crm/calling";
+import { domainOf, noreplyProblem, readModes, type FromModes } from "@/lib/crm/email-from";
 
 // Who sends an agency's CRM emails (info email, follow-ups, meeting invites). Anryh Labs: our Resend account
 // (RESEND_API_KEY), from a person clients can reply to (CRM_FROM_EMAIL, default HOME_CRM_FROM). Every other agency connects its own Resend account
@@ -18,6 +19,8 @@ const EMAIL = /^[^@\s<>"]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
  */
 export const HOME_CRM_FROM = "dane@anryhlabs.com";
 export const homeCrmFrom = () => process.env.CRM_FROM_EMAIL?.trim() || HOME_CRM_FROM;
+/** Suggested no-reply address: noreply@ the professional address's domain */
+export const suggestNoreply = (professional: string) => `noreply@${domainOf(professional)}`;
 
 export type EmailSender = {
   apiKey: string;
@@ -27,41 +30,91 @@ export type EmailSender = {
   infoFrom: string;
   /** Where replies go (else the CRM settings' reply-to). Anryh Labs: the From address itself. */
   replyTo: string | null;
+  /** The agency's no-reply address, when it added one */
+  noreply: string | null;
+  /** Which address each kind of email comes from */
+  modes: FromModes;
   home: boolean;
 };
 
+/** The agency's choice of address per kind of email. Before migration 20270107000000: all professional, no no-reply. */
+async function fromChoice(agencyId: string | null | undefined): Promise<{ noreply: string | null; modes: FromModes }> {
+  const q = supabaseAdmin.from("crm_agencies").select("email_noreply, email_from_modes");
+  const { data, error } = await (agencyId ? q.eq("id", agencyId) : q.eq("is_home", true)).maybeSingle();
+  if (error || !data) return { noreply: null, modes: readModes(null) };
+  return { noreply: (data.email_noreply as string | null) ?? null, modes: readModes(data.email_from_modes) };
+}
+
 type Row = { agency_id: string; api_key_enc: string; from_email: string; reply_to: string | null; verified_at: string | null; connected_by: string | null; updated_at: string };
 
-function homeSender(): EmailSender | null {
+function homeSender(choice: { noreply: string | null; modes: FromModes } = { noreply: null, modes: readModes(null) }): EmailSender | null {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) return null;
   const from = homeCrmFrom();
-  return { apiKey, from, infoFrom: from, replyTo: from, home: true };
+  return { apiKey, from, infoFrom: from, replyTo: from, home: true, ...choice };
 }
 
 /** How this agency sends email, or why it can't yet. A missing agency id is Anryh Labs (older rows). */
 export async function senderFor(agencyId: string | null | undefined): Promise<{ ok: true; sender: EmailSender } | { ok: false; reason: string }> {
   const home = await homeAgencyId();
   if (!agencyId || agencyId === home) {
-    const s = homeSender();
+    const s = homeSender(await fromChoice(home ?? agencyId));
     return s ? { ok: true, sender: s } : { ok: false, reason: "Email isn't set up: add RESEND_API_KEY." };
   }
   const { data } = await supabaseAdmin.from("crm_agency_email").select("api_key_enc, from_email, reply_to, verified_at").eq("agency_id", agencyId).maybeSingle();
   const apiKey = openSecret(data?.api_key_enc as string | undefined);
   if (!data || !apiKey || !data.verified_at) return { ok: false, reason: "Your agency's email isn't connected yet. An owner can connect Resend in Settings → Email." };
-  return { ok: true, sender: { apiKey, from: data.from_email, infoFrom: data.from_email, replyTo: data.reply_to, home: false } };
+  return { ok: true, sender: { apiKey, from: data.from_email, infoFrom: data.from_email, replyTo: data.reply_to, home: false, ...(await fromChoice(agencyId)) } };
 }
 
-export type EmailStatus = { ready: boolean; home: boolean; connected: boolean; fromEmail?: string; replyTo?: string | null; connectedBy?: string | null; updatedAt?: string; broken?: boolean; homeFrom?: string };
+export type EmailStatus = {
+  ready: boolean;
+  home: boolean;
+  connected: boolean;
+  fromEmail?: string;
+  replyTo?: string | null;
+  connectedBy?: string | null;
+  updatedAt?: string;
+  broken?: boolean;
+  homeFrom?: string;
+  /** The no-reply address and which address each kind of email uses */
+  noreply?: string | null;
+  modes?: FromModes;
+  /** False until migration 20270107000000 has run */
+  choiceReady?: boolean;
+};
+
+async function choiceStatus(agencyId: string) {
+  const { error } = await supabaseAdmin.from("crm_agencies").select("email_noreply").eq("id", agencyId).maybeSingle();
+  return { ...(await fromChoice(agencyId)), choiceReady: !error };
+}
 
 export async function getEmailStatus(agencyId: string, isHome: boolean): Promise<EmailStatus> {
-  if (isHome) return { ready: true, home: true, connected: !!homeSender(), homeFrom: homeCrmFrom() };
+  if (isHome) return { ready: true, home: true, connected: !!homeSender(), homeFrom: homeCrmFrom(), ...(await choiceStatus(agencyId)) };
   const { data, error } = await supabaseAdmin.from("crm_agency_email").select("*").eq("agency_id", agencyId).maybeSingle();
   if (error) return { ready: false, home: false, connected: false };
   if (!data) return { ready: true, home: false, connected: false };
   const r = data as Row;
   const broken = !openSecret(r.api_key_enc);
-  return { ready: true, home: false, connected: !broken && !!r.verified_at, broken, fromEmail: r.from_email, replyTo: r.reply_to, connectedBy: r.connected_by, updatedAt: r.updated_at };
+  return { ready: true, home: false, connected: !broken && !!r.verified_at, broken, fromEmail: r.from_email, replyTo: r.reply_to, connectedBy: r.connected_by, updatedAt: r.updated_at, ...(await choiceStatus(agencyId)) };
+}
+
+/** Saves the no-reply address and which address each kind of email comes from. */
+export async function saveFromChoice(input: { agencyId: string; isHome: boolean; noreply: string; modes: unknown }): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const modes = readModes(input.modes);
+  const status = await getEmailStatus(input.agencyId, input.isHome);
+  const professional = status.home ? status.homeFrom : status.connected ? status.fromEmail : undefined;
+  if (!professional) return { ok: false, error: "Connect your email first, then choose which address sends what." };
+  const noreply = input.noreply.trim().toLowerCase() || null;
+  if (noreply) {
+    const problem = noreplyProblem(noreply, professional);
+    if (problem) return { ok: false, error: problem };
+  }
+  const usesNoreply = Object.values(modes).includes("noreply");
+  if (usesNoreply && !noreply) return { ok: false, error: `Add a no-reply address (like ${suggestNoreply(professional)}) to send from it.` };
+  const { error } = await supabaseAdmin.from("crm_agencies").update({ email_noreply: noreply, email_from_modes: modes }).eq("id", input.agencyId);
+  if (error) return { ok: false, error: /email_noreply|email_from_modes/.test(error.message) ? "Ask Anryh Labs to run migration 20270107000000_crm_email_from.sql." : "Couldn't save." };
+  return { ok: true, message: usesNoreply ? `Saved. Some emails now come from ${noreply}. Replies to those aren't collected, and your copy still goes to your inbox.` : `Saved. Every CRM email comes from ${professional}.` };
 }
 
 async function resend(key: string, method: "GET" | "POST", path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {

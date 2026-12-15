@@ -8,7 +8,7 @@ import { cleanSlackId, crmSlackReady, slackHello } from "@/lib/crm/slack";
 import { connectAgencyVoice, disconnectAgencyVoice } from "@/lib/crm/voice";
 import { checkCalling, connectTwilio, disconnectTwilio, lookupTwilio, saveCallNotesKeys, saveGreeting, type TwilioNumber } from "@/lib/crm/calling";
 import { allowWithin } from "@/lib/rate-limit";
-import { connectResend, disconnectResend } from "@/lib/crm/email-sending";
+import { connectResend, disconnectResend, saveFromChoice } from "@/lib/crm/email-sending";
 
 // CRM Settings: your own name (it signs the emails you send), and for owners, the agency's name and team.
 
@@ -205,6 +205,17 @@ export async function connectEmail(input: { apiKey: string; fromEmail: string; r
   if (ctx.agency.is_home) return { ok: false, error: "Anryh Labs sends through its own Resend account, set up in Vercel." };
   if (!(await allowWithin(`crm-email:${ctx.member.id}`, 60, 10))) return { ok: false, error: "Too many tries. Wait a minute." };
   const r = await connectResend({ agencyId: ctx.agency.id, apiKey: input.apiKey ?? "", fromEmail: input.fromEmail ?? "", replyTo: input.replyTo ?? "", testTo: ctx.member.email, agencyName: ctx.agency.name, by: ctx.member.email });
+  if (!r.ok) return r;
+  refresh();
+  return { ok: true, message: r.message };
+}
+
+/** The no-reply address, and which address each kind of CRM email comes from. Owners (and staff for Anryh Labs). */
+export async function saveEmailFrom(input: { noreply: string; modes: Record<string, string> }): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can change which address sends emails." };
+  const r = await saveFromChoice({ agencyId: ctx.agency.id, isHome: ctx.agency.is_home, noreply: input.noreply ?? "", modes: input.modes });
   if (!r.ok) return r;
   refresh();
   return { ok: true, message: r.message };
