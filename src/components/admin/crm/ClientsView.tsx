@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { DateTime } from "luxon";
 import { ChevronLeft, ChevronRight, Download, RotateCcw, FileUp, Mail, Pencil, Plus, Search, Send, Trash2, UserPlus } from "lucide-react";
 import { deleteClients, moveColumn, undoDelete, setAvailability, setClientField } from "@/app/admin/crm/actions";
+import { ask } from "@/components/crm/Dialogs";
 import { AVAILABILITIES, AVAILABILITY_LABEL, availableOn, CLIENT_STATUSES, clientLabel, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmSettings } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel } from "@/components/dashboard/ui";
 import { CustomCell } from "@/components/admin/crm/CustomCell";
@@ -351,8 +352,9 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
               size="sm"
               variant="danger"
               disabled={pending}
-              onClick={() => {
-                if (!confirm(`Delete ${selected.size.toLocaleString()} client${selected.size === 1 ? "" : "s"}, with their notes and meetings? You can undo it for 10 minutes.`)) return;
+              onClick={async () => {
+                const n = `${selected.size.toLocaleString()} client${selected.size === 1 ? "" : "s"}`;
+                if (!(await ask({ title: `Delete ${n}?`, body: "Their notes and meetings go too. You can undo it for 10 minutes.", confirm: `Delete ${n}`, danger: true }))) return;
                 start(async () => {
                   const r = await deleteClients([...selected]);
                   setSelected(new Set());

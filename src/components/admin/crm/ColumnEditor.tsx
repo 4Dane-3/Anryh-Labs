@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { deleteColumn, saveColumn } from "@/app/admin/crm/actions";
+import { ask } from "@/components/crm/Dialogs";
 import { COLUMN_TYPES, OPTION_COLORS, type ColumnType, type CrmColumn, type OptionColor } from "@/lib/crm/types";
 import { Button, inputClass, Label } from "@/components/dashboard/ui";
 import { Modal, TONE_DOT } from "@/components/admin/crm/shared";
@@ -93,8 +94,8 @@ function Form({ column, onClose, onSaved }: { column: CrmColumn | null; onClose:
             variant="danger"
             size="sm"
             disabled={pending}
-            onClick={() => {
-              if (!confirm(`Delete the “${column.label}” column? Its values disappear from every client.`)) return;
+            onClick={async () => {
+              if (!(await ask({ title: `Delete the “${column.label}” column?`, body: "Its values disappear from every client.", confirm: "Delete column", danger: true }))) return;
               start(async () => {
                 const r = await deleteColumn(column.id);
                 if (r.ok) onClose();

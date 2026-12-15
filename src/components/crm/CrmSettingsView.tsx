@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Phone, Trash2, UserPlus } from "lucide-react";
 import { connectVoice, disconnectVoice, inviteMember, removeMember, saveAgencyName, saveMyName, saveMySlack, setMemberRole } from "@/app/crm/settings/actions";
+import { ask } from "@/components/crm/Dialogs";
 import type { AgencyVoice } from "@/lib/crm/voice";
 import type { CallingStatus } from "@/lib/crm/calling";
 import { CallingSetup } from "@/components/crm/CallingSetup";
@@ -184,7 +185,7 @@ function VoiceForm({ voice, canManage }: { voice: AgencyVoice; canManage: boolea
         {note}
         {canManage && (
           <div className="flex justify-end gap-2">
-            <Button variant="danger" disabled={pending} onClick={() => confirm("Disconnect ElevenLabs? Your API key is deleted and demo calls stop until you reconnect.") && run(() => disconnectVoice(), () => setEditing(true))}>
+            <Button variant="danger" disabled={pending} onClick={async () => (await ask({ title: "Disconnect ElevenLabs?", body: "Your API key is deleted and demo calls stop until you reconnect.", confirm: "Disconnect", danger: true })) && run(() => disconnectVoice(), () => setEditing(true))}>
               Disconnect
             </Button>
             <Button onClick={() => setEditing(true)}>Change</Button>
@@ -287,8 +288,8 @@ function MemberRow({ m, me, canManage }: { m: Member; me: boolean; canManage: bo
             variant="danger"
             disabled={pending}
             aria-label={`Remove ${m.email}`}
-            onClick={() => {
-              if (confirm(`Remove ${m.name || m.email} from this CRM? They won't be able to sign in to it anymore.`)) run(() => removeMember(m.id));
+            onClick={async () => {
+              if (await ask({ title: `Remove ${m.name || m.email} from this CRM?`, body: "They won't be able to sign in to it anymore.", confirm: "Remove", danger: true })) run(() => removeMember(m.id));
             }}
           >
             <Trash2 />
