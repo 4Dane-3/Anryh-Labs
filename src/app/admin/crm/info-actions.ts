@@ -162,7 +162,7 @@ export async function rewriteInfoEmail(input: { context: string; subject: string
  * Sends the info email to a client from the agency's address (replies come back to it). `to` can fix or add their email (it's saved
  * on the client). Logs a note, moves a lead to Contacted, and pings staff in Slack.
  */
-export async function sendInfoEmailToClient(input: { clientId: string; to: string; version?: InfoVersion; reference?: string; subject: string; body: string; /** What it was rewritten for, kept in the note */ context?: string }): Promise<Result> {
+export async function sendInfoEmailToClient(input: { clientId: string; to: string; version?: InfoVersion; reference?: string; subject: string; body: string; /** What it was rewritten for, kept in the note */ context?: string }): Promise<Result<{ sent: { to: string | null; detail: string; followUps: string } }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const ag = ctx.agency.id;
@@ -213,5 +213,5 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
   const followUps = await startFollowUpsAfterInfo({ agencyId: ag, home: ctx.agency.is_home, client: { ...client, email: to, status: client.status === "lead" ? "contacted" : client.status }, by: who, zone: settings.timezone });
   revalidatePath("/crm/clients");
   revalidatePath(`/crm/clients/${client.id}`);
-  return { ok: true, message: `${describeOutcome(outcome, "Info email")} ${followUps}` };
+  return { ok: true, sent: { to: "sent" in outcome ? outcome.to : null, detail: describeOutcome(outcome, "Info email"), followUps } };
 }

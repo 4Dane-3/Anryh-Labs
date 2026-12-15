@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, Pencil, Undo2, WandSparkles } from "lucide-react";
+import { CheckCircle2, Eye, Pencil, Undo2, WandSparkles } from "lucide-react";
 import { lastCallNotes, previewInfoEmail, rewriteInfoEmail, saveInfoEmailSettings, sendInfoEmailToClient } from "@/app/admin/crm/info-actions";
 import { clientLabel } from "@/lib/crm/types";
 import { INFO_PLACEHOLDERS, usesReference, type InfoVersion } from "@/lib/crm/info-email";
@@ -205,18 +205,43 @@ function SettingsForm({ copy, onClose }: { copy: InfoEmailCopy; onClose: () => v
   );
 }
 
+/** What happened with a send: who it went to (null in dev, where it's only logged) and what the follow-ups do next */
+type InfoSent = { to: string | null; detail: string; followUps: string };
+
 type SendClient = { id: string; name: string | null; company: string | null; email: string | null; reference?: string | null; unsubscribed_at?: string | null; info_email_sent_at?: string | null };
 
 /** Send the info email to one client, from their page. Subject and message start from the template and can be changed for this send. */
 export function SendInfoEmailForm({ open, onClose, client, copy }: { open: boolean; onClose: () => void; client: SendClient; copy: InfoEmailCopy }) {
+  // The form closes once the email is out, so what happened shows here, in its place
+  const [done, setDone] = useState<InfoSent | null>(null);
   return (
-    <Modal open={open} onClose={onClose} title={`Info email to ${clientLabel(client)}`} wide>
-      {open && <SendForm client={client} copy={copy} onClose={onClose} />}
-    </Modal>
+    <>
+      <Modal open={open} onClose={onClose} title={`Info email to ${clientLabel(client)}`} wide>
+        {open && <SendForm client={client} copy={copy} onClose={onClose} onSent={setDone} />}
+      </Modal>
+      <Modal open={!!done && !open} onClose={() => setDone(null)} title={done?.to ? "Info email sent" : "Info email not sent (test mode)"}>
+        {done && (
+          <div className="space-y-4">
+            <div className="flex gap-3">
+              {done.to && <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-good" aria-hidden />}
+              <div className="min-w-0 space-y-1 text-[13px] leading-relaxed">
+                <p className="break-words text-fg">{done.to ? <>Sent to <b className="font-medium">{done.to}</b>.</> : done.detail}</p>
+                <p className="text-fg-muted">{done.followUps}</p>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button variant="primary" autoFocus onClick={() => setDone(null)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }
 
-function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEmailCopy; onClose: () => void }) {
+function SendForm({ client, copy, onClose, onSent }: { client: SendClient; copy: InfoEmailCopy; onClose: () => void; onSent: (r: InfoSent) => void }) {
   const router = useRouter();
   // A client with a reference was referred to us, so start on that version
   const [version, setVersion] = useState<InfoVersion>(client.reference?.trim() ? "referral" : "direct");
@@ -269,7 +294,7 @@ function SendForm({ client, copy, onClose }: { client: SendClient; copy: InfoEma
           if (!r.ok) return setError(r.error);
           router.refresh();
           onClose();
-          if (r.message) alert(r.message);
+          onSent(r.sent);
         })
       }}
     >
