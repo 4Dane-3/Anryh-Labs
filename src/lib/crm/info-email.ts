@@ -1,3 +1,4 @@
+import { plainEmail, type PlainBlock } from "@/lib/crm/plain-email";
 import { clientFirstName } from "@/lib/crm/types";
 
 // The info email: what staff send a prospect who asks "just send me an email". Short, no prices or
@@ -73,26 +74,19 @@ export const INFO_CTA_LABEL = "Book a 15-minute call";
 /** Where people can write to Anryh Labs (Dane's inbox, the same address the email comes from). Other agencies use their reply-to. */
 export const INFO_CONTACT_EMAIL = "dane@anryhlabs.com";
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const INK = "#0f172a";
-const BODY = "#334155";
-const MUTED = "#64748b";
-const LINE = "#e2e8f0";
-const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-
 export type InfoVars = { firstName: string; company: string; reference: string; sender: string; bookingUrl: string };
 
 /**
- * The placeholder values. In the "direct" version the email goes to the person we spoke with, which is the
- * client's `reference` when there is one ("Sarah at the front desk" → "Hi Sarah"); otherwise the contact.
+ * The placeholder values. The greeting is the client's contact, the person the email is for. Only with no
+ * contact name does the "direct" version greet who we spoke with (the client's `reference`).
  */
 export function infoVars(client: { name: string | null; company: string | null; reference?: string | null }, sender: string, bookingUrl: string, version: InfoVersion = "referral"): InfoVars {
   const reference = client.reference?.trim() || null;
-  const greet = version === "direct" && reference ? clientFirstName({ name: reference }) : clientFirstName(client);
+  const greet = clientFirstName(client) ?? (version === "direct" ? clientFirstName({ name: reference }) : null);
   return { firstName: greet ?? "there", company: client.company?.trim() || "your business", reference: reference || "Your team", sender, bookingUrl };
 }
 
-/** Fills the placeholders; {booking_button} is left for the renderer to turn into the button. */
+/** Fills the placeholders; {booking_button} is left for the renderer to turn into the booking link. */
 export function fill(text: string, v: InfoVars) {
   return text
     .replace(/\{first_name\}/g, v.firstName)
@@ -104,7 +98,7 @@ export function fill(text: string, v: InfoVars) {
 
 /**
  * The email from a subject and body (placeholders filled here). A paragraph that's just {booking_button}
- * becomes the booking button; with none, the button goes at the end.
+ * becomes the booking link; with none, the link goes at the end.
  */
 export function infoEmail(input: { subject: string; body: string; vars: InfoVars; from: string; unsubscribeUrl: string; /** Where else questions can go; Anryh Labs' inbox if left out */ contact?: string }) {
   const contact = input.contact?.trim() || INFO_CONTACT_EMAIL;
@@ -114,64 +108,11 @@ export function infoEmail(input: { subject: string; body: string; vars: InfoVars
     .map((p) => p.trim())
     .filter(Boolean);
   if (!paras.some((p) => p === "{booking_button}")) paras.push("{booking_button}");
-  const url = input.vars.bookingUrl;
-  const button = `<a href="${esc(url)}" style="display:inline-block;padding:14px 26px;border-radius:999px;font:600 15px/1 ${FONT};text-decoration:none;background:${INK};color:#ffffff;">${esc(INFO_CTA_LABEL)}</a>`;
-  const linkify = (s: string) => esc(s).replace(/(https?:\/\/[^\s<]+)/g, (u) => `<a href="${u}" style="color:${INK};">${u}</a>`).replace(/\r?\n/g, "<br />");
-  // A paragraph whose lines all start with "- " or "• " is a bulleted list
-  const items = (p: string) => {
+  const blocks = paras.map((p): PlainBlock => {
+    if (p === "{booking_button}") return { link: INFO_CTA_LABEL, url: input.vars.bookingUrl };
+    // A paragraph whose lines all start with "- " or "• " is a bulleted list
     const lines = p.split(/\r?\n/).map((l) => l.trim());
-    return lines.every((l) => /^[-•*]\s+/.test(l)) ? lines.map((l) => l.replace(/^[-•*]\s+/, "")) : null;
-  };
-  const block = (p: string) => {
-    if (p === "{booking_button}") return `<div style="margin:20px 0;">${button}</div>`;
-    const list = items(p);
-    if (list) return `<ul style="margin:0 0 14px;padding-left:20px;font:400 15px/1.6 ${FONT};color:${BODY};">${list.map((i) => `<li style="margin:0 0 6px;">${linkify(i)}</li>`).join("")}</ul>`;
-    return `<p style="margin:0 0 14px;font:400 15px/1.6 ${FONT};color:${BODY};">${linkify(p)}</p>`;
-  };
-  const bodyHtml = paras.map(block).join("\n");
-  const preview = paras.find((p) => p !== "{booking_button}" && !/^hi\b/i.test(p) && !items(p)) ?? subject;
-
-  const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="color-scheme" content="light only" />
-<title>${esc(subject)}</title>
-</head>
-<body style="margin:0;padding:0;background:#f8fafc;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(preview.slice(0, 140))}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;">
-  <tr>
-    <td align="center" style="padding:32px 16px;">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${LINE};border-radius:16px;">
-        <tr>
-          <td style="padding:28px 28px 8px;">
-            <div style="font:600 14px/1 ${FONT};color:${MUTED};margin-bottom:18px;">${esc(input.from)}</div>
-            ${bodyHtml}
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:0 28px 28px;">
-            <div style="border-top:1px solid ${LINE};padding-top:16px;font:400 12px/1.6 ${FONT};color:#94a3b8;">
-              Questions? Just reply to this email, write to <a href="mailto:${esc(contact)}" style="color:#64748b;">${esc(contact)}</a>, or <a href="${esc(url)}" style="color:#94a3b8;">book a time</a>.<br />
-              <a href="${esc(input.unsubscribeUrl)}" style="color:#94a3b8;">Unsubscribe</a>
-            </div>
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>
-</table>
-</body>
-</html>`;
-
-  const text = [
-    ...paras.map((p) => (p === "{booking_button}" ? `${INFO_CTA_LABEL}: ${url}` : items(p) ? items(p)!.map((i) => `• ${i}`).join("\n") : p)).flatMap((p) => [p, ""]),
-    "--",
-    `Questions? Just reply to this email, write to ${contact}, or book a time: ${url}`,
-    `Unsubscribe: ${input.unsubscribeUrl}`,
-  ].join("\n");
-
-  return { subject, html, text };
+    return lines.every((l) => /^[-•*]\s+/.test(l)) ? { list: lines.map((l) => l.replace(/^[-•*]\s+/, "")) } : { p };
+  });
+  return plainEmail({ subject, blocks, footer: [`${input.from} · `, { link: contact, url: `mailto:${contact}` }, " · ", { link: "Unsubscribe", url: input.unsubscribeUrl }] });
 }
