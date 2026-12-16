@@ -1,7 +1,7 @@
 const STEPS = [
-  { title: "an ad", body: "migz ai runs it on facebook and instagram, only in the states you’re licensed in." },
-  { title: "your page", body: "the ad opens your own booking page, with your calendar on it." },
-  { title: "a booked call", body: "someone picks a time. a lamp lights, and you get a message in slack." },
+  { title: "an ad", body: "migz ai runs it on facebook and instagram, to adults near your clinic." },
+  { title: "your page", body: "the ad opens your booking page, on your own web address and in your colours." },
+  { title: "a booked consultation", body: "they pick a time, or emma calls within about a minute and books it with them." },
   { title: "meta learns", body: "migz ai tells meta who booked, so it shows the next ad to more people like them." },
 ];
 

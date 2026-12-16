@@ -29,16 +29,10 @@ export function SiteFooter() {
           anryh labs
         </p>
         <div className="sb-foot__row">
-          <p>© {new Date().getFullYear()} anryh labs. ai ad manager for meta and google ads.</p>
+          <p>© {new Date().getFullYear()} anryh labs. meta ads for hair transplant clinics.</p>
           <nav aria-label="footer">
-            <Link href="/pricing" className="sb-link">
-              pricing
-            </Link>
-            <Link href="/life-insurance-ads" className="sb-link">
-              coverage types
-            </Link>
-            <Link href="/blog" className="sb-link">
-              blog
+            <Link href="/agencies" className="sb-link">
+              for agencies
             </Link>
             <Link href="/contact" className="sb-link">
               help

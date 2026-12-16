@@ -3,7 +3,7 @@ const LIMITS = [
   ["learning", "no edits to an ad while meta is still learning it."],
   ["data", "no judging an ad before it has enough impressions to mean something."],
   ["last ad", "it can’t pause your last live ad."],
-  ["claims", "ad copy can’t promise rates, approval or savings. financial-products rules are on by default."],
+  ["claims", "no before-and-after photos, no promised results and no financing offers. meta’s health ad rules are on by default."],
 ];
 
 export function Limits() {

@@ -24,20 +24,20 @@ export type Slip = {
 
 export type DecisionId = "pause" | "move" | "hooks" | "hold";
 
-export const DAILY_BUDGET = 20;
+export const DAILY_BUDGET = 70;
 export const LAMPS = 10;
 
 export const INITIAL_ADS: Ad[] = [
-  { id: "a", name: "mortgage protection", kind: "video", spend: 5, live: true },
-  { id: "c", name: "protect their peace", kind: "image", spend: 6, live: true },
-  { id: "x", name: "final expenses", kind: "video", spend: 5, live: true },
-  { id: "y", name: "stay-at-home parents", kind: "image", spend: 4, live: true },
+  { id: "a", name: "how a hairline is designed", kind: "video", spend: 18, live: true },
+  { id: "c", name: "inside the clinic", kind: "image", spend: 20, live: true },
+  { id: "x", name: "meet the surgeon", kind: "video", spend: 18, live: true },
+  { id: "y", name: "free consultation", kind: "image", spend: 14, live: true },
   { id: "e", name: "open slot", kind: "video", spend: 0, live: false },
 ];
 
 export const SETUP_SLIP: Omit<Slip, "id"> = {
-  title: "Set up your booked-calls campaign",
-  reason: "Targets adults in your licensed states at $50/day, optimized for booked calls.",
+  title: "Set up your consultations campaign",
+  reason: "Targets adults within 25 miles of your clinic at $70/day, optimized for booked consultations.",
   tag: "launch",
   state: "applied",
 };
@@ -55,24 +55,24 @@ const set = (ads: Ad[], id: string, patch: Partial<Ad>) => ads.map((a) => (a.id 
 export const DECISIONS: Record<DecisionId, Decision> = {
   pause: {
     tag: "creative",
-    title: "Paused the “protect their peace” image ad",
+    title: "Paused the “inside the clinic” image ad",
     reason: "Click-through rate was 0.41% after 2,100 impressions, a third of the other ads.",
     apply: (ads) => set(ads, "c", { live: false, spend: 0 }),
   },
   move: {
     tag: "budget",
-    title: "Moved $6/day to the mortgage-protection video",
-    reason: "It books calls at $21 each versus $38 for the rest of the campaign.",
-    apply: (ads) => set(ads, "a", { spend: 11 }),
+    title: "Moved $20/day to the hairline design video",
+    reason: "It books consultations at $58 each versus $94 for the rest of the campaign.",
+    apply: (ads) => set(ads, "a", { spend: 38 }),
   },
   hooks: {
     tag: "creative",
     title: "Launched two new hooks on the winning video",
-    reason: "Same body, new first three seconds: “Is your family covered if…” and “Your work policy ends when…”.",
+    reason: "Same body, new first three seconds: “What happens in a consultation…” and “How long does a transplant take…”.",
     apply: (ads) => {
-      let next = set(ads, "a", { spend: 7 });
-      next = set(next, "c", { name: "is your family covered if…", kind: "video", live: true, spend: 2, fresh: true });
-      next = set(next, "e", { name: "your work policy ends when…", kind: "video", live: true, spend: 2, fresh: true });
+      let next = set(ads, "a", { spend: 24 });
+      next = set(next, "c", { name: "what happens in a consultation", kind: "video", live: true, spend: 7, fresh: true });
+      next = set(next, "e", { name: "how long does it take", kind: "video", live: true, spend: 7, fresh: true });
       return next;
     },
   },

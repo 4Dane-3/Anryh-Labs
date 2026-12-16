@@ -2,11 +2,11 @@
 const ROWS = [
   {
     lever: "budget",
-    saw: "The mortgage-protection video books calls at $21. The rest of the campaign averages $38.",
-    did: "Moved $6 a day to the video that books, within your daily cap.",
-    metric: "cost per booked call",
-    from: 38,
-    to: 29,
+    saw: "The hairline design video books consultations at $58. The rest of the campaign averages $94.",
+    did: "Moved $20 a day to the video that books, within your daily cap.",
+    metric: "cost per booked consultation",
+    from: 94,
+    to: 72,
   },
   {
     lever: "placement",

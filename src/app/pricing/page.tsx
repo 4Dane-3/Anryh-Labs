@@ -8,12 +8,16 @@ import { PRICING_SUMMARY, ROOFING_MONTHLY, ROOFING_PRICING_SUMMARY, SETUP_FEE, T
 import { PRICING_FAQS } from "@/lib/seo/faqs";
 import { absoluteUrl, pageMeta } from "@/lib/site";
 
-export const metadata: Metadata = pageMeta({
+// For existing insurance and roofing clients: the terms point here for their fees. Not linked from the menu, and kept out of search.
+export const metadata: Metadata = {
+  robots: { index: false, follow: true },
+  ...pageMeta({
   title: "pricing · anryh labs · ai ad manager for meta and google ads",
   description:
     "anryh labs pricing: roofing companies pay $1,500 a month for migz ai (meta ads, google search ads and emma, the ai assistant who books their homeowners) after a one-time $1,000 setup fee, plus at least $2,000 in meta ad spend the first month. life insurance agents pay a one-time $1,000 setup fee, no monthly fee, then 20% down to 12% of the ad funds they add.",
   path: "/pricing",
-});
+  }),
+};
 
 export default function PricingPage() {
   return (
