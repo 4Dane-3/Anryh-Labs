@@ -974,12 +974,132 @@
   box-shadow: inset 0 0 0 1px var(--sb-s3);
   margin-bottom: 20px;
 }
-.ph__screen img {
+/* the drawn booking page, call and confirmation */
+.ph__app-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14cqw 7cqw 0;
+  background: #f7f8f5;
+  color: #14213d;
+  font-size: 4.6cqw;
+  line-height: 1.3;
+}
+.sb-sec .ph__app-page p {
+  max-width: none;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.ph__who {
+  display: flex;
+  align-items: center;
+  gap: 4cqw;
+}
+.ph__who b,
+.ph__who span,
+.ph__card b,
+.ph__card span {
   display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: inherit;
+}
+.ph__who div span,
+.ph__card span {
+  color: #5c6780;
+}
+.ph__face {
+  flex: none;
+  width: 18cqw;
+  height: 18cqw;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #f3d9c4 0 24%, transparent 25%), radial-gradient(circle at 50% 100%, #fff 0 42%, transparent 43%), #86938b;
+}
+.sb-sec .ph__app-page .ph__big {
+  margin: 8cqw 0 2cqw;
+  font-size: 9.5cqw;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+.sb-sec .ph__app-page .ph__k {
+  margin: 6cqw 0 2.5cqw;
+  color: #5c6780;
+}
+.ph__chips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2.4cqw;
+}
+.ph__chips--two {
+  grid-template-columns: repeat(2, 1fr);
+}
+.ph__chips i {
+  padding: 3.4cqw 0;
+  border-radius: 3.4cqw;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #d8ddd6;
+  font-style: normal;
+  text-align: center;
+}
+.ph__chips i.is-on {
+  background: #14213d;
+  color: #fff;
+}
+.sb-sec .ph__app-page .ph__go {
+  margin-top: 9cqw;
+  padding: 4.6cqw 0;
+  border-radius: 4cqw;
+  background: #4c6256;
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+}
+.ph__app-page--call {
+  background: linear-gradient(180deg, #1b2a4a, #0f1830);
+  color: #fff;
+}
+.sb-sec .ph__app-page--call .ph__k {
+  margin: 0;
+  color: rgb(255 255 255 / 0.7);
+  text-align: center;
+}
+.sb-sec .ph__app-page--call .ph__big {
+  margin: 1cqw 0 9cqw;
+  font-size: 14cqw;
+  text-align: center;
+}
+.sb-sec .ph__app-page .ph__say {
+  align-self: flex-start;
+  max-width: 88%;
+  margin-bottom: 3.4cqw;
+  padding: 3.4cqw 4.2cqw;
+  border-radius: 5cqw 5cqw 5cqw 1.4cqw;
+  background: rgb(255 255 255 / 0.16);
+}
+.sb-sec .ph__app-page .ph__say--them {
+  align-self: flex-end;
+  border-radius: 5cqw 5cqw 1.4cqw 5cqw;
+  background: #fff;
+  color: #14213d;
+}
+.ph__tick {
+  display: grid;
+  place-items: center;
+  width: 18cqw;
+  height: 18cqw;
+  margin-top: 8cqw;
+  border-radius: 50%;
+  background: #4c6256;
+  color: #fff;
+  font-size: 9cqw;
+}
+.sb-sec .ph__app-page .ph__card {
+  margin-top: 4cqw;
+  padding: 4.6cqw;
+  border-radius: 4.6cqw;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #d8ddd6;
 }
 /* the slack ping: sizes follow the screen's width, so it reads the same at any column size */
 .ph__ping {

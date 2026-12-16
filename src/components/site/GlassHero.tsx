@@ -6,8 +6,8 @@ import { Activity, ArrowUpRight, Clapperboard, MapPin, MessageSquare, PauseCircl
 import { DEMO_MAILTO } from "@/lib/contact";
 
 const FEATURES = [
-  { icon: Activity, text: "reads your meta and google numbers all day" },
-  { icon: Shuffle, text: "moves budget to what gets booked" },
+  { icon: Activity, text: "reads your meta numbers all day" },
+  { icon: Shuffle, text: "moves budget to the ads that book" },
   { icon: PauseCircle, text: "pauses ads that aren’t working" },
   { icon: Clapperboard, text: "makes new images and videos" },
   { icon: MessageSquare, text: "sends you a slack summary at 8am" },
@@ -46,35 +46,35 @@ export function GlassHero() {
         </p>
         <div className="gh-card">
           <div className="gh-card__top">
-            <b>final expense video</b>
+            <b>hairline design video</b>
             <span>
               <i className="gh-dot gh-dot--good" /> winning
             </span>
           </div>
           <div className="gh-card__row">
             <div>
-              <small>cost per call</small>
-              <strong>$11</strong>
+              <small>cost per consultation</small>
+              <strong>$58</strong>
             </div>
-            <span className="gh-chip">+$12/day</span>
+            <span className="gh-chip">+$15/day</span>
             <div className="gh-card__end">
               <small>budget</small>
-              <strong>$32/day</strong>
+              <strong>$60/day</strong>
             </div>
           </div>
           <Ticks seed={1.7} />
         </div>
         <div className="gh-card">
           <div className="gh-card__top">
-            <b>“storm season roof check” video</b>
+            <b>free consultation image</b>
             <span>
               <i className="gh-dot gh-dot--good" /> winning
             </span>
           </div>
           <div className="gh-card__row">
             <div>
-              <small>cost per inspection</small>
-              <strong>$41</strong>
+              <small>cost per consultation</small>
+              <strong>$71</strong>
             </div>
             <span className="gh-chip">+$15/day</span>
             <div className="gh-card__end">
@@ -90,12 +90,12 @@ export function GlassHero() {
       <div className="gh-main">
         <div className="gh-copy">
           <h1 className="gh-h1" id="gh-title">
-            <span>ai ad manager</span>
-            <span>for meta and google ads</span>
+            <span>meta ads for hair</span>
+            <span>transplant clinics</span>
           </h1>
           <p className="gh-lead">
-            migz ai runs your whole meta campaign automatically, and for roofers a google search campaign too. it reads the analytics
-            all day, works out what is holding results back, and fixes it: budget, placements, creative and copy.
+            we fill your consultation calendar from facebook and instagram. migz ai makes your ads and runs them every day, and emma,
+            our ai assistant, calls every inquiry within about a minute to book the consultation.
           </p>
         </div>
         <div className="gh-actions">
@@ -116,7 +116,7 @@ export function GlassHero() {
           </li>
         ))}
       </ul>
-      <p className="gh-invite">invite only, while we onboard roofers and agents one at a time.</p>
+      <p className="gh-invite">one clinic per city. once we work with you, we don’t take on another clinic in your city.</p>
     </section>
   );
 }

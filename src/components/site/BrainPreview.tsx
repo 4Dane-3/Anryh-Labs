@@ -17,13 +17,13 @@ const STAGES = ["sense", "audit", "research", "decide", "watch", "advise", "crea
 const RUN: { stage: number; title: string; kind: keyof typeof KIND; detail: string }[] = [
   { stage: 0, title: "reading meta", kind: "rules", detail: "pulled 14 days of results for 6 ads" },
   { stage: 1, title: "checking setup", kind: "quick", detail: "placements, budgets and tracking look right" },
-  { stage: 2, title: "researching", kind: "quick", detail: "what final expense ads are winning this week" },
-  { stage: 3, title: "deciding", kind: "analysis", detail: "the video books calls at $21, two images haven't booked" },
+  { stage: 2, title: "researching", kind: "quick", detail: "which clinic ads are winning this week" },
+  { stage: 3, title: "deciding", kind: "analysis", detail: "the video books consultations at $58, two images haven't booked" },
   { stage: 4, title: "watching", kind: "rules", detail: "41% of page visitors pick a time" },
-  { stage: 5, title: "advising", kind: "deep", detail: "move $12/day to the video, pause the weakest image" },
+  { stage: 5, title: "advising", kind: "deep", detail: "move $15/day to the video, pause the weakest image" },
   { stage: 6, title: "making a new hook", kind: "creative", detail: "a new opening for the winning video" },
   { stage: 7, title: "changing ads", kind: "rules", detail: "budget moved and image paused, inside your limits" },
-  { stage: 8, title: "taking notes", kind: "quick", detail: "video hooks beat images for this agent" },
+  { stage: 8, title: "taking notes", kind: "quick", detail: "video hooks beat images for this clinic" },
 ];
 
 const STEP_MS = 1900;

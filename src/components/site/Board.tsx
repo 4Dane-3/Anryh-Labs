@@ -98,7 +98,7 @@ function Cord({ start, end, slack, plugged, spend, pulse }: { start: Pt; end: Pt
   const ex = useMotionValue(target.x);
   const ey = useMotionValue(target.y);
   const sag = useMotionValue(plugged ? 16 : 30);
-  const width = useMotionValue(plugged ? 3 + spend * 0.55 : 2.5);
+  const width = useMotionValue(plugged ? 3 + spend * 0.16 : 2.5);
   const progress = useMotionValue(0);
   const lastPulse = useRef(pulse);
 
@@ -113,7 +113,7 @@ function Cord({ start, end, slack, plugged, spend, pulse }: { start: Pt; end: Pt
       animate(ex, target.x, opts),
       animate(ey, target.y, opts),
       animate(sag, plugged ? 16 : 30, opts),
-      animate(width, plugged ? 3 + spend * 0.55 : 2.5, { duration: 0.6, ease: EASE }),
+      animate(width, plugged ? 3 + spend * 0.16 : 2.5, { duration: 0.6, ease: EASE }),
     ];
     return () => controls.forEach((c) => c.stop());
   }, [target.x, target.y, plugged, spend, ex, ey, sag, width]);
@@ -294,13 +294,13 @@ export function Board() {
   return (
     <section ref={rootRef} className="bd" aria-label="Migz AI demo with sample activity">
       <p className="sr-only">
-        Sample activity: Migz AI paused an image ad with a 0.41% click-through rate, moved $6 a day to the video that books
-        calls at $21 each, launched two new hooks on the winning video, and held the budget steady while Meta learns.
+        Sample activity: Migz AI paused an image ad with a 0.41% click-through rate, moved $20 a day to the video that books
+        consultations at $58 each, launched two new hooks on the winning video, and held the budget steady while Meta learns.
       </p>
 
       <header className="bd-top" aria-hidden="true">
         <div className="bd-calls">
-          <p className="bd-label">booked calls today · sample activity</p>
+          <p className="bd-label">consultations booked today · sample activity</p>
           <ol className="bd-lamps">
             {Array.from({ length: LAMPS }, (_, i) => (
               <li key={i} className="bd-lamp" data-lit={i < s.calls} />

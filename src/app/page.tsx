@@ -11,41 +11,38 @@ import { Limits } from "@/components/site/Limits";
 import Link from "next/link";
 import { FaqList } from "@/components/site/FaqList";
 import { JsonLd, faqLd } from "@/components/site/JsonLd";
-import { PricingCovers, PricingExample, PricingTiers } from "@/components/site/PricingBlock";
+import { ClinicPricing } from "@/components/site/PricingBlock";
 import { HOME_FAQS } from "@/lib/seo/faqs";
-import { INSURANCE_TYPES } from "@/lib/seo/insurance-types";
-import { PRICING_SUMMARY } from "@/lib/pricing";
+import { CLINIC_PRICING_SUMMARY } from "@/lib/pricing";
 import { absoluteUrl } from "@/lib/site";
 import "@/components/site/content.css";
 
-const VERTICALS = [
+const PARTS = [
   {
-    name: "roofing companies",
-    goal: "booked free roof inspections",
-    lead: "meta ads and google search ads reach homeowners around your service area and book them straight into your crews’ calendar.",
+    name: "migz ai runs your meta ads",
+    goal: "our ai media buyer",
+    lead: "facebook and instagram only, in your clinic’s own ad account, run every day.",
     points: [
-      "radius targeting: homeowners within 15 to 50 miles of you",
-      "google search ads in your own google ads account, for homeowners searching for a roofer right now",
-      "booking page asks the address, homeowner, roof issue and roof age",
-      "books two inspections at once if you run two crews",
-      "an email per inspection with a postcard and door hanger for that street",
-      "a reminder the morning of, and each booking sent to your crm",
-      "ads never promise a free roof or to cover a deductible",
+      "adults near your clinic, within the radius you pick",
+      "video and image ads around your surgeon, your credentials and your offer",
+      "budget moves to the ads that book, and the rest get paused",
+      "fresh ads every two weeks",
+      "you approve every video before it runs",
+      "meta’s health ad rules followed: no before-and-afters, no promised results",
     ],
-    start: ["a one-time $1,000 setup fee, then $1,500/month for migz ai: meta ads, google search ads and emma, the ai assistant who calls and books your homeowners", "at least $2,000 in meta ad spend for the first month, all of it to your ads", "google search ads are optional, with their own budget (at least $1,000 a month) that you pay to google"],
   },
   {
-    name: "life insurance agents",
-    goal: "booked calls and leads",
-    lead: "ads reach people shopping for coverage in the states you’re licensed in and put them on a call with you.",
+    name: "emma books the consultation",
+    goal: "our ai assistant",
+    lead: "she calls every inquiry within about a minute, while they’re still thinking about it.",
     points: [
-      "final expense, whole life, mortgage protection, term and more",
-      "an instant form or your booking page, your choice",
-      "a slack ping the moment a lead comes in",
-      "follow-up emails when you tap tried to call",
-      "runs inside meta’s rules for financial products ads",
+      "says she’s an ai assistant, and checks they’re 18 or older",
+      "books the free consultation on your calendar",
+      "calls back the ones who don’t pick up",
+      "calls between 8am and 8pm their time; overnight inquiries come first the next morning",
+      "never comments on anyone’s hair, quotes a price or promises a result",
+      "passes anyone who wants a person to your team",
     ],
-    start: null,
   },
 ];
 
@@ -62,7 +59,7 @@ export default function Home() {
             logo: absoluteUrl("/anryh-labs-logo.png"),
             email: "anryhlabs@gmail.com",
             description:
-              "anryh labs makes migz ai, an ai ad manager that runs meta (facebook and instagram) ads for roofing companies and independent life insurance agents, plus google search ads for roofers.",
+              "anryh labs fills consultation calendars for hair transplant clinics with meta (facebook and instagram) ads: migz ai makes and runs the ads, and emma, an ai assistant, calls every inquiry and books the consultation.",
           },
           { "@context": "https://schema.org", "@type": "WebSite", name: "anryh labs", url: absoluteUrl() },
           faqLd(HOME_FAQS),
@@ -75,22 +72,21 @@ export default function Home() {
         <div className="sb-deep">
           <section className="sb-sec" aria-labelledby="what-h">
             <h2 className="sb-h2" id="what-h" data-reveal>
-              what is migz ai?
+              built only for hair transplant clinics.
             </h2>
             <p className="cx-answer">
-              migz ai is an ai media buyer for <b>roofing companies</b> and <b>independent life insurance agents</b>, made by
-              anryh labs. it runs your whole meta (facebook and instagram) ad campaign, and for roofing companies a google search campaign too: it makes
-              the ads, sends people to your booking page, tells you the moment someone books, and reads the numbers every day to fix what
-              holds results back.
+              anryh labs brings <b>hair transplant clinics</b> more booked consultations from facebook and instagram. we make your ads
+              and run them every day, then call every inquiry within about a minute and book the consultation on your calendar. we
+              partner with <b>one clinic per city</b>, so you never compete with another client of ours.
             </p>
           </section>
 
           <section className="sb-sec" id="who" aria-labelledby="who-h">
             <h2 className="sb-h2" id="who-h" data-reveal>
-              who we run ads for.
+              two parts, one calendar.
             </h2>
             <ul className="cx-verts">
-              {VERTICALS.map((v) => (
+              {PARTS.map((v) => (
                 <li key={v.name}>
                   <small>{v.goal}</small>
                   <b>{v.name}</b>
@@ -100,14 +96,6 @@ export default function Home() {
                       <li key={p}>{p}</li>
                     ))}
                   </ul>
-                  {v.start && (
-                    <div className="cx-verts__start">
-                      <small>to start</small>
-                      {v.start.map((s) => (
-                        <strong key={s}>{s}</strong>
-                      ))}
-                    </div>
-                  )}
                 </li>
               ))}
             </ul>
@@ -133,7 +121,7 @@ export default function Home() {
 
           <section className="sb-sec" aria-labelledby="calls">
             <h2 className="sb-h2" id="calls" data-reveal>
-              bookings, not clicks.
+              consultations, not clicks.
             </h2>
             <div className="calls">
               <SignalChain />
@@ -157,17 +145,17 @@ export default function Home() {
             </h2>
             <CreativeCycle />
             <p className="sb-note" style={{ marginTop: 16 }}>
-              illustration. how many ads launch depends on your daily budget and lead style.
+              illustration. how many ads launch depends on your daily budget.
             </p>
           </section>
 
           <section className="sb-sec" id="how" aria-labelledby="how-h">
             <h2 className="sb-h2" id="how-h" data-reveal>
-              from ad to your morning slack.
+              from ad to booked consultation.
             </h2>
             <PhoneStory />
             <p className="sb-note" style={{ marginTop: 16 }}>
-              the first three screens are a live booking page. the slack notification is a sample.
+              illustrations with sample names. your page uses your clinic’s own name, fonts and colours.
             </p>
           </section>
 
@@ -178,39 +166,16 @@ export default function Home() {
             <Limits />
           </section>
 
-          <section className="sb-sec" id="coverage" aria-labelledby="coverage-h">
-            <h2 className="sb-h2" id="coverage-h" data-reveal>
-              every kind of life insurance you sell.
-            </h2>
-            <ul className="cx-types">
-              {INSURANCE_TYPES.map((t) => (
-                <li key={t.slug}>
-                  <Link href={`/life-insurance-ads/${t.slug}`}>
-                    <b>{t.name}</b>
-                    <span>{t.buyers}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-
           <section className="sb-sec" id="pricing" aria-labelledby="pricing-h">
             <h2 className="sb-h2" id="pricing-h" data-reveal>
               simple pricing.
             </h2>
-            <p className="sb-note" style={{ marginBottom: 12 }}>
-              <b>roofing companies:</b> a one-time $1,000 setup fee, then $1,500 a month for migz ai, covering meta ads, google search ads and emma, the ai
-              assistant who calls and books your homeowners. ad spend is separate: at least $2,000 in meta ad spend for the first month, and
-              google search ads, if you want them, run in your own google ads account with their own budget, paid to google.
-            </p>
             <p className="sb-note" style={{ marginBottom: 24 }}>
-              <b>life insurance agents:</b> {PRICING_SUMMARY}
+              {CLINIC_PRICING_SUMMARY}
             </p>
-            <PricingTiers />
-            <PricingExample />
-            <PricingCovers />
+            <ClinicPricing />
             <p className="cx-links">
-              <Link href="/pricing">see the full pricing and a calculator</Link>
+              <Link href="/pricing">see the full pricing</Link>
             </p>
           </section>
 
@@ -219,20 +184,29 @@ export default function Home() {
               questions, answered.
             </h2>
             <FaqList faqs={HOME_FAQS} />
+          </section>
+
+          <section className="sb-sec" id="agencies" aria-labelledby="agencies-h">
+            <h2 className="sb-h2" id="agencies-h" data-reveal>
+              run an agency?
+            </h2>
+            <p className="cx-answer">
+              we’re opening a community for agency owners, with the tools we use ourselves: our crm, our prompts, a step-by-step setup
+              guide and pointers from running it.
+            </p>
             <p className="cx-links">
-              <Link href="/blog">read the blog</Link>
-              <Link href="/life-insurance-ads">life insurance ads by coverage type</Link>
+              <Link href="/agencies">join the waitlist</Link>
             </p>
           </section>
 
           <section className="sb-close" aria-labelledby="close-h">
             <h2 className="sb-h2" id="close-h">
-              ask for an invite.
+              is your city still open?
             </h2>
             <a href={DEMO_MAILTO} className="sb-cta">
               reach out
             </a>
-            <p className="sb-invite">invite only. tell us your trade, your area and your monthly ad budget and we’ll reply.</p>
+            <p className="sb-invite">one clinic per city. tell us your clinic, your city and your monthly ad budget and we’ll reply.</p>
           </section>
         </div>
       </main>

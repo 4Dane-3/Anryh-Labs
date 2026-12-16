@@ -14,13 +14,13 @@ const SLIPS = [
   },
   {
     title: "Launched two new hooks on the winning video",
-    reason: "Same body, new first three seconds: “Is your family covered if…” and “Your work policy ends when…”.",
+    reason: "Same body, new first three seconds: “What happens in a consultation…” and “How long does a transplant take…”.",
     tag: "creative",
     when: "6 days ago",
   },
   {
-    title: "Moved $6/day to the mortgage-protection video",
-    reason: "It books calls at $21 each versus $38 for the rest of the campaign.",
+    title: "Moved $20/day to the hairline design video",
+    reason: "It books consultations at $58 each versus $94 for the rest of the campaign.",
     tag: "budget",
     when: "11 days ago",
   },
@@ -31,8 +31,8 @@ const SLIPS = [
     when: "18 days ago",
   },
   {
-    title: "Launched “Protect your family” campaign",
-    reason: "Three video ads and two images, optimized for booked calls.",
+    title: "Launched the “free consultation” campaign",
+    reason: "Three video ads and two images, optimized for booked consultations.",
     tag: "launch",
     when: "29 days ago",
   },
