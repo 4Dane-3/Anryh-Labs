@@ -12,6 +12,14 @@ Anryh Labs calls from its own Twilio account, set up in Vercel (below). Every ot
 4. Twilio reports how the call ended to `/api/crm/call/status` and the finished recording to `/api/crm/call/recording`.
 5. The recording stays in Twilio. The CRM plays it through `/api/crm/calls/[id]/audio`, only for signed-in members of the same agency.
 
+## What fills in by itself
+
+- **Called.** A call that rang (answered, no answer or busy) moves a Lead to **Called**, and sets the agency's own "Called" column if it has one. Needs migration `20270109000000_crm_called_status.sql`.
+- **Client details.** The call notes also fill in the client: the contact, email, who referred us, and any blank column the call answered. Nothing typed by a person is replaced. Their answer (the "Response" column) follows the newest call. A clear no marks them **Lost** and stops their follow-ups; a callback with a time marks them **Callback**. The call's note lists every change. Needs the write-up key (Anthropic), like the summary.
+- **Email tasks.** Sending the info email or a follow-up ticks off open tasks such as "Send a follow-up email". Calls, proposals and contracts stay open, and automatic follow-ups don't tick off a task that asks for something specific ("Email the before/after photos").
+
+The rules are in `src/lib/crm/auto-core.ts`, tested by `scripts/crm/auto.test.mts`.
+
 ## Agencies: CRM Settings → Calling
 
 An agency owner follows the steps on the page; nothing is needed from Anryh Labs once migration `20270103000000_crm_agency_calling.sql` has run and `APP_URL` is the public https address.

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
 import { DEMO_MAILTO } from "@/lib/contact";
+import { AnryhMark } from "@/components/brand/AnryhMark";
 
 const LINKS = [
   { href: "/", label: "home" },
@@ -20,7 +21,7 @@ export function GlassHeader() {
   return (
     <header className="gh-head">
       <Link href="/" className="gh-mark">
-        <span className="gh-mark__glyph" aria-hidden="true" />
+        <AnryhMark className="gh-mark__glyph" />
         anryh labs
       </Link>
       <nav className="gh-pill" aria-label="main">

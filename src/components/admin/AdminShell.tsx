@@ -28,6 +28,7 @@ import {
   Megaphone,
 } from "lucide-react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
+import { AnryhMark } from "@/components/brand/AnryhMark";
 import { cn } from "@/lib/utils";
 
 // The admin's places, in three groups. The pill shows one entry per group's main page; the menu shows everything.
@@ -222,7 +223,7 @@ export function AdminTopBar() {
       />
       <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto] items-center gap-3 px-4 py-3 sm:px-8 lg:grid-cols-[1fr_auto_1fr]">
         <Link href="/admin" className="flex items-center gap-2.5 justify-self-start text-[17px] font-semibold tracking-tight text-fg">
-          <span className="size-5 -rotate-45 rounded-md border-[2.5px] border-brand border-r-transparent" aria-hidden="true" />
+          <AnryhMark className="size-6 shrink-0 text-brand" />
           anryh labs
           <span className="rounded-full bg-brand px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-fg">admin</span>
         </Link>

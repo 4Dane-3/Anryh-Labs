@@ -1,9 +1,10 @@
 // The admin CRM's shapes, shared by server code and the /admin client components.
 
-export const CLIENT_STATUSES = ["lead", "contacted", "callback", "meeting", "client", "lost"] as const;
+export const CLIENT_STATUSES = ["lead", "called", "contacted", "callback", "meeting", "client", "lost"] as const;
 export type ClientStatus = (typeof CLIENT_STATUSES)[number];
 export const STATUS_LABEL: Record<ClientStatus, string> = {
   lead: "Lead",
+  called: "Called",
   contacted: "Contacted",
   callback: "Callback",
   meeting: "Meeting set",

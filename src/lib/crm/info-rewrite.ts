@@ -12,7 +12,8 @@ const SYSTEM = `You adjust a sales email template so it fits what just happened 
 You get the template (subject and body, with placeholders in curly braces) and the staff member's note on the call. Rewrite only what the note calls for, and keep everything else as it is: the voice, the length (it may get shorter, rarely longer), the facts, the formatting (blank lines between paragraphs, "- " bullet lists).
 
 Rules:
-- Keep placeholders exactly as written, e.g. {first_name}, {company}, {sender}, {booking_button}. Never fill them in and never invent new ones. Keep {booking_button} on its own line unless the note says they don't want to book; then you may leave it out.
+- Keep placeholders exactly as written, e.g. {first_name}, {company}, {city}, {sender}, {booking_button}. Never fill them in and never invent new ones. Keep {booking_button} on its own line unless the note says they don't want to book; then you may leave it out.
+- Keep the promise to partner with only one clinic per city, when the template has it, unless the note says to drop it.
 - Follow the note: if they aren't ready to talk now and we said we'd call again later, say so plainly ("I'll give you a call next week") and turn the booking ask into an easy option, not a push. If they asked for something specific (pricing, examples, a time), address it with what the template already says; never invent prices, results, guarantees or facts that aren't in the template or the note.
 - "greets" is who {first_name} fills in: the person who will read the email. "spoke_with_or_referred_by" is someone else at the business, when there is one. Check the note for who was actually on the call. If it wasn't the reader, never thank them for the call or write as if they were on it; say who you spoke with instead ("I spoke with Abby at your front desk today").
 - Name that other person at most once in the body (the subject may name them too). After that write "they" or leave them out ("I'll call next Tuesday, which I hear is a good day to reach you").
@@ -53,5 +54,5 @@ export async function rewriteForContext(input: { subject: string; body: string; 
   // Placeholders it made up would go out as literal {text}: take them out
   let clean = body;
   for (const p of unknownPlaceholders(body)) clean = clean.split(p).join("");
-  return { subject: subject.replace(/\{(?!first_name|company|reference|sender)[a-z_]+\}/g, "").trim(), body: clean };
+  return { subject: subject.replace(/\{(?!first_name|company|city|reference|sender)[a-z_]+\}/g, "").trim(), body: clean };
 }

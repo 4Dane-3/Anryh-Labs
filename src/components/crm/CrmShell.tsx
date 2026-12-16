@@ -6,6 +6,7 @@ import { useTransition } from "react";
 import { motion } from "framer-motion";
 import { CalendarDays, Clapperboard, LogOut, Settings, Users } from "lucide-react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
+import { AnryhMark } from "@/components/brand/AnryhMark";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -28,7 +29,7 @@ export function CrmTopBar({ agencyName }: { agencyName: string }) {
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[rgb(14_24_30/0.6)] backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
         <Link href="/crm/clients" className="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold tracking-tight text-fg">
-          <span className="size-5 shrink-0 -rotate-45 rounded-md border-[2.5px] border-brand border-r-transparent" aria-hidden="true" />
+          <AnryhMark className="size-6 shrink-0 text-brand" />
           <span className="truncate">{agencyName}</span>
           <span className="rounded-full bg-brand px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-fg">crm</span>
         </Link>

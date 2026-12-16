@@ -7,7 +7,7 @@ import { clientFirstName } from "@/lib/crm/types";
 // Two versions: "direct" for the person we spoke with, and "referral" for someone they sent us to (it opens
 // with who referred us, the client's `reference`).
 
-export const INFO_PLACEHOLDERS = ["{first_name}", "{company}", "{reference}", "{sender}", "{booking_link}", "{booking_button}"] as const;
+export const INFO_PLACEHOLDERS = ["{first_name}", "{company}", "{city}", "{reference}", "{sender}", "{booking_link}", "{booking_button}"] as const;
 
 export type InfoVersion = "direct" | "referral";
 
@@ -31,6 +31,8 @@ Whether that would make sense for you depends on your numbers, so instead of a g
 - If it's a fit, what getting started looks like.
 
 You'll leave with a clear picture of where your next consultations could come from, whether or not we work together.
+
+We only partner with one hair transplant clinic per city. If we work together, we won't take on another clinic in {city}, so you'll never compete with another client of ours.
 
 Pick a time that works for you:
 
@@ -60,6 +62,8 @@ Whether that would make sense for you depends on your numbers, so instead of a g
 
 You'll leave with a clear picture of where your next consultations could come from, whether or not we work together.
 
+We only partner with one hair transplant clinic per city. If we work together, we won't take on another clinic in {city}, so you'll never compete with another client of ours.
+
 Pick a time that works for you:
 
 {booking_button}
@@ -74,16 +78,16 @@ export const INFO_CTA_LABEL = "Book a 15-minute call";
 /** Where people can write to Anryh Labs (Dane's inbox, the same address the email comes from). Other agencies use their reply-to. */
 export const INFO_CONTACT_EMAIL = "dane@anryhlabs.com";
 
-export type InfoVars = { firstName: string; company: string; reference: string; sender: string; bookingUrl: string };
+export type InfoVars = { firstName: string; company: string; city: string; reference: string; sender: string; bookingUrl: string };
 
 /**
  * The placeholder values. The greeting is the client's contact, the person the email is for. Only with no
  * contact name does the "direct" version greet who we spoke with (the client's `reference`).
  */
-export function infoVars(client: { name: string | null; company: string | null; reference?: string | null }, sender: string, bookingUrl: string, version: InfoVersion = "referral"): InfoVars {
+export function infoVars(client: { name: string | null; company: string | null; /** From their City column */ city?: string | null; reference?: string | null }, sender: string, bookingUrl: string, version: InfoVersion = "referral"): InfoVars {
   const reference = client.reference?.trim() || null;
   const greet = clientFirstName(client) ?? (version === "direct" ? clientFirstName({ name: reference }) : null);
-  return { firstName: greet ?? "there", company: client.company?.trim() || "your business", reference: reference || "Your team", sender, bookingUrl };
+  return { firstName: greet ?? "there", company: client.company?.trim() || "your business", city: client.city?.trim() || "your city", reference: reference || "Your team", sender, bookingUrl };
 }
 
 /** Fills the placeholders; {booking_button} is left for the renderer to turn into the booking link. */
@@ -91,6 +95,7 @@ export function fill(text: string, v: InfoVars) {
   return text
     .replace(/\{first_name\}/g, v.firstName)
     .replace(/\{company\}/g, v.company)
+    .replace(/\{city\}/g, v.city)
     .replace(/\{reference\}/g, v.reference)
     .replace(/\{sender\}/g, v.sender)
     .replace(/\{booking_link\}/g, v.bookingUrl);

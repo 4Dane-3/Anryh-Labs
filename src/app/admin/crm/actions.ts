@@ -547,7 +547,7 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
   if (res.error) return { ok: false, error: "Couldn't save that meeting." };
   let meeting = res.data as CrmMeeting;
 
-  if (client.status === "lead" || client.status === "contacted") await supabaseAdmin.from("crm_clients").update({ status: "meeting" }).eq("agency_id", ag).eq("id", client.id);
+  if (client.status === "lead" || client.status === "called" || client.status === "contacted") await supabaseAdmin.from("crm_clients").update({ status: "meeting" }).eq("agency_id", ag).eq("id", client.id);
   await stopFollowUps(ag, client.id, "They have a meeting coming up");
 
   let message = previous ? "Meeting saved." : "Meeting saved as a draft.";
