@@ -10,7 +10,6 @@ const LINKS = [
   { href: "/", label: "home" },
   { href: "/#how", label: "how it works" },
   { href: "/#creatives", label: "the ads" },
-  { href: "/pricing", label: "pricing" },
   { href: "/agencies", label: "for agencies" },
   { href: "/contact", label: "help" },
 ];

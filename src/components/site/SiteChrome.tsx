@@ -31,9 +31,6 @@ export function SiteFooter() {
         <div className="sb-foot__row">
           <p>© {new Date().getFullYear()} anryh labs. meta ads for hair transplant clinics.</p>
           <nav aria-label="footer">
-            <Link href="/pricing" className="sb-link">
-              pricing
-            </Link>
             <Link href="/agencies" className="sb-link">
               for agencies
             </Link>

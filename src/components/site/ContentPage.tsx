@@ -50,8 +50,7 @@ export const Bullets = ({ items }: { items: string[] }) => (
 export function InviteLine() {
   return (
     <p className="pt-6">
-      we work with hair transplant clinics, one per city. <a href={DEMO_MAILTO}>ask about yours</a>: tell us your clinic, your city and your budget and we&apos;ll reply, or see the{" "}
-      <Link href="/pricing">pricing</Link>.
+      we work with hair transplant clinics, one per city. <a href={DEMO_MAILTO}>ask about yours</a>: tell us your clinic, your city and your budget and we&apos;ll reply.
     </p>
   );
 }

@@ -1,11 +1,11 @@
 // What Anryh Labs charges. Shown on the site, in the structured data and in llms.txt, so change it here only.
 //
-// Life insurance agents (not sold any more, but their pages and accounts still use this): no monthly fee.
-// An agent adds ad funds to their account; we keep 20% of what they add, and the rest is their ad budget. Once the total they've added passes $20,000, the fee on everything after that is 12%
+// There is no monthly fee. An agent adds ad funds to their account; we keep 20% of what they add, and the rest
+// is their ad budget. Once the total they've added passes $20,000, the fee on everything after that is 12%
 // (the first $20,000 always stays at 20%). The dashboard charges the same way (src/lib/campaign.ts); keep the
 // two in step. A one-time setup fee comes first.
 
-import { MIN_DEPOSIT_CENTS, SETUP_FEE_CENTS } from "@/lib/campaign";
+import { MIGZ_MONTHLY_CENTS, MIN_DEPOSIT_CENTS, SETUP_FEE_CENTS } from "@/lib/campaign";
 
 export const SETUP_FEE = SETUP_FEE_CENTS / 100;
 export const MIN_FUNDS = MIN_DEPOSIT_CENTS / 100;
@@ -40,6 +40,25 @@ export function feeFor(funds: number) {
   return { slices, fee, adBudget: funds - fee, effectiveRate: fee / funds };
 }
 
+/** What the fee covers (so the site never has to say "plus creative costs" or "plus tools"). */
+export const COVERED = [
+  { title: "operations", text: "setting up your campaign, watching it every day, keeping the ad account healthy, and answering you when something looks off." },
+  { title: "creative generation", text: "the image and video ads migz ai makes for you, and what it costs to generate them, including new ones as ads wear out." },
+  { title: "automation", text: "migz ai running the campaign: reading results through the day, moving budget, pausing what isn't working, within the limits you set." },
+] as const;
+
+export const ALSO_INCLUDED = [
+  "an instant lead form and a booking page with your calendar",
+  "a slack message the moment a lead comes in",
+  "optional follow-up emails that start when you tap tried to call",
+  "a dashboard with every lead, client and ad result",
+];
+
+export const NOT_COVERED = [
+  "your licensing, carrier appointments and state filing rules, which stay yours",
+  "any promise of leads, appointments or sales: results depend on your market, your offer and how fast you follow up",
+];
+
 /** The amount used in worked examples */
 export const EXAMPLE_FUNDS = 25000;
 
@@ -61,23 +80,9 @@ export const PRICING_SUMMARY =
   `no monthly fee. there is a one-time ${usd(SETUP_FEE)} setup fee, then we keep a percentage of the ad funds you add: ${RATES_IN_WORDS}. ` +
   `${HOW_IT_ADDS_UP} the minimum is ${usd(MIN_FUNDS)}. the percentage covers operations, creative generation and automation, so there are no extra charges for the ads migz ai makes or the work of running them. the rest of what you add is your ad budget.`;
 
-// Hair transplant clinics (what we sell now): the one-time setup fee, then a revenue share instead of a monthly fee. The
-// percentage is agreed with each clinic, so the site doesn't quote one. Ad spend is separate (Meta bills their card).
-// Client Setup doesn't match yet: its checkout still charges MIGZ_MONTHLY_CENTS a month (src/lib/stripe.ts).
-export const CLINIC_MIN_AD_SPEND = 2000; // a month
-export const CLINIC_INBOUND_MONTHLY = 250;
-export const CLINIC_PRICING_SUMMARY = `a one-time ${usd(SETUP_FEE)} setup fee, then a revenue share instead of a monthly fee. we agree the share with you before anything starts. that covers your meta ads, the videos and images, and emma, the ai assistant who calls every inquiry and books the consultation. your ad spend is separate: at least ${usd(CLINIC_MIN_AD_SPEND)} a month, billed by meta straight to your clinic's own card.`;
-
-export const CLINIC_COVERED = [
-  { title: "your ads, run every day", text: "migz ai reads the results several times a day, moves budget to the ads that book, pauses the ones that don't and launches fresh ads every two weeks." },
-  { title: "videos and images, made for you", text: "built around your surgeon, your credentials and your offer. you approve every video before it runs." },
-  { title: "emma", text: "calls every inquiry within about a minute between 8am and 8pm their time, books the consultation and calls back the ones who miss her." },
-  { title: "your booking page", text: "on your own web address, in your clinic's fonts and colours, with confirmations and reminders." },
-  { title: "a live dashboard", text: "spend, bookings and cost per booked consultation, and every change migz ai made and why." },
-] as const;
-
-export const CLINIC_NOT_COVERED = [
-  "the ad spend itself, which meta bills to your card. we never touch it or take a cut",
-  "the consultation, the procedure and any medical advice, which stay with your team",
-  "any promised number of consultations or patients. nobody can honestly promise one",
-];
+// Roofing companies: the one-time setup fee, then Migz AI by the month; ad spend is separate (Meta bills their card) and
+// carries no fee. The dashboard bills the same (SETUP_FEE_CENTS and MIGZ_MONTHLY_CENTS in src/lib/campaign.ts).
+export const ROOFING_MONTHLY = MIGZ_MONTHLY_CENTS / 100;
+export const ROOFING_SETUP_FEE = SETUP_FEE;
+export const ROOFING_MIN_FIRST_MONTH_AD_SPEND = 2000;
+export const ROOFING_PRICING_SUMMARY = `a one-time ${usd(ROOFING_SETUP_FEE)} setup fee, then ${usd(ROOFING_MONTHLY)} a month for migz ai, with no contract. it covers meta ads, google search ads and emma, the ai assistant who calls every homeowner within a minute and books the ones who fit. your meta ad spend is separate (we recommend at least ${usd(ROOFING_MIN_FIRST_MONTH_AD_SPEND)} for the first month), billed by meta to your own card.`;

@@ -1,6 +1,6 @@
 import { POSTS, type Block } from "@/lib/blog/posts";
-import { CLINIC_COVERED, CLINIC_NOT_COVERED, CLINIC_PRICING_SUMMARY, SETUP_FEE, usd } from "@/lib/pricing";
-import { HOME_FAQS, PRICING_FAQS } from "@/lib/seo/faqs";
+import { CLINIC_COVERED, CLINIC_NOT_COVERED } from "@/lib/clinic-offer";
+import { HOME_FAQS } from "@/lib/seo/faqs";
 import { absoluteUrl } from "@/lib/site";
 
 // /llms.txt (an index) and /llms-full.txt (the same, with the answers inline): plain markdown for AI assistants
@@ -19,7 +19,6 @@ export function llmsIndex() {
     "",
     "## Key pages",
     `- [Home](${absoluteUrl()}): what Migz AI does`,
-    `- [Pricing](${absoluteUrl("/pricing")}): ${usd(SETUP_FEE)} setup, then a revenue share instead of a monthly fee; ad spend is separate`,
     `- [For agencies](${absoluteUrl("/agencies")}): the waitlist for our community of agency owners (the CRM, prompts, a setup guide and pointers)`,
     `- [Blog](${absoluteUrl("/blog")})`,
     "",
@@ -40,16 +39,13 @@ export function llmsFull() {
     "",
     `> ${ABOUT}`,
     "",
-    "## Pricing",
-    CLINIC_PRICING_SUMMARY,
-    "",
-    "Included:",
+    "## What a clinic gets",
     ...CLINIC_COVERED.map((c) => `- ${c.title}: ${c.text}`),
     "Not included:",
     ...CLINIC_NOT_COVERED.map((x) => `- ${x}`),
     "",
     "## Frequently asked questions",
-    ...[...HOME_FAQS, ...PRICING_FAQS.slice(1)].flatMap((f) => [`### ${f.q}`, f.a, ""]),
+    ...HOME_FAQS.flatMap((f) => [`### ${f.q}`, f.a, ""]),
     "## Blog",
     ...POSTS.flatMap((p) => [`## ${p.title} (${absoluteUrl(`/blog/${p.slug}`)})`, p.answer, ...p.body.map(bodyText), ""]),
   ].join("\n");

@@ -11,9 +11,8 @@ import { Limits } from "@/components/site/Limits";
 import Link from "next/link";
 import { FaqList } from "@/components/site/FaqList";
 import { JsonLd, faqLd } from "@/components/site/JsonLd";
-import { ClinicPricing } from "@/components/site/PricingBlock";
+import { ClinicIncluded } from "@/components/site/ClinicIncluded";
 import { HOME_FAQS } from "@/lib/seo/faqs";
-import { CLINIC_PRICING_SUMMARY } from "@/lib/pricing";
 import { absoluteUrl } from "@/lib/site";
 import "@/components/site/content.css";
 
@@ -166,17 +165,11 @@ export default function Home() {
             <Limits />
           </section>
 
-          <section className="sb-sec" id="pricing" aria-labelledby="pricing-h">
-            <h2 className="sb-h2" id="pricing-h" data-reveal>
-              simple pricing.
+          <section className="sb-sec" id="included" aria-labelledby="included-h">
+            <h2 className="sb-h2" id="included-h" data-reveal>
+              what you get.
             </h2>
-            <p className="sb-note" style={{ marginBottom: 24 }}>
-              {CLINIC_PRICING_SUMMARY}
-            </p>
-            <ClinicPricing />
-            <p className="cx-links">
-              <Link href="/pricing">see the full pricing</Link>
-            </p>
+            <ClinicIncluded />
           </section>
 
           <section className="sb-sec" id="faq" aria-labelledby="faq-h">
