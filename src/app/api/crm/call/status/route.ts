@@ -2,6 +2,8 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { validTwilioSignature } from "@/lib/migz/sms";
 import { twilioForm, twimlResponse } from "@/lib/crm/calls";
 import { callingForAccount } from "@/lib/crm/calling";
+import { rang } from "@/lib/crm/auto-core";
+import { markCalled } from "@/lib/crm/auto-update";
 import { EMPTY_TWIML } from "@/lib/crm/calls-core";
 
 // Twilio reports how the client's leg of a CRM call ended (answered, busy, no answer, …) and how long it ran.
@@ -14,11 +16,14 @@ export async function POST(req: Request) {
   const sid = form.ParentCallSid || form.CallSid;
   if (sid) {
     const duration = Number.parseInt(form.CallDuration ?? "", 10);
-    await supabaseAdmin
+    const { data: call } = await supabaseAdmin
       .from("crm_calls")
       .update({ status: (form.CallStatus || "completed").slice(0, 20), duration_seconds: Number.isFinite(duration) ? duration : null, ended_at: new Date().toISOString() })
       .eq("call_sid", sid)
-      .eq("agency_id", cfg.agencyId);
+      .eq("agency_id", cfg.agencyId)
+      .select("client_id")
+      .maybeSingle();
+    if (call && rang(form.CallStatus || "completed")) await markCalled(cfg.agencyId, call.client_id).catch((e) => console.error("crm mark called failed", call.client_id, e));
   }
   return twimlResponse(EMPTY_TWIML);
 }

@@ -10,6 +10,8 @@ import { infoSentText, tellAgency } from "@/lib/crm/slack";
 import { startFollowUpsAfterInfo } from "@/lib/crm/followup-start";
 import { callingForAgency } from "@/lib/crm/calling";
 import { createMessageFor } from "@/lib/crm/call-notes";
+import { clientCity, settleEmailTasks } from "@/lib/crm/auto-update";
+import type { CustomValue } from "@/lib/crm/types";
 import { rewriteForContext } from "@/lib/crm/info-rewrite";
 import { allowWithin } from "@/lib/rate-limit";
 
@@ -89,7 +91,7 @@ export async function saveInfoEmailSettings(input: {
 async function clientFor(ag: string, id: string | null | undefined) {
   if (!id || !isUuid(id)) return null;
   const { data } = await supabaseAdmin.from("crm_clients").select("*").eq("agency_id", ag).eq("id", id).maybeSingle();
-  return data as { id: string; name: string | null; company: string | null; email: string | null; phone: string | null; status: string; email_token: string; unsubscribed_at: string | null; reference?: string | null } | null;
+  return data as { id: string; name: string | null; company: string | null; email: string | null; phone: string | null; status: string; email_token: string; unsubscribed_at: string | null; reference?: string | null; custom?: Record<string, CustomValue> | null } | null;
 }
 
 /** The saved subject and body for a version. */
@@ -109,7 +111,7 @@ export async function previewInfoEmail(input: { clientId?: string | null; versio
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const ag = ctx.agency.id;
   const [settings, saved, client] = await Promise.all([getSettings(ag), getInfoEmailSettings(ag), clientFor(ag, input.clientId)]);
-  const base = client ?? { name: "Dr. Jane Smith", company: "Example Hair Clinic", email_token: "preview", reference: "Sarah at the front desk" };
+  const base = client ? { ...client, city: await clientCity(ag, client) } : { name: "Dr. Jane Smith", company: "Example Hair Clinic", city: "Austin", email_token: "preview", reference: "Sarah at the front desk" };
   const who = input.reference === undefined ? base : { ...base, reference: cleanReference(input.reference) };
   const copy = savedCopy(saved, input.version);
   const e = infoEmail({
@@ -194,7 +196,7 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
     if (error) return { ok: false, error: error.code === "23505" ? "Another client already has that email." : "Couldn't save their details." };
   }
   const sender = senderName(ctx.member, settings.from_name);
-  const email = infoEmail({ subject, body, vars: infoVars({ ...client, reference }, sender, await bookingUrl(client.email_token), input.version ?? "direct"), from: settings.from_name, unsubscribeUrl: unsubscribeUrl(client.email_token), contact: contactEmail(ctx, settings.reply_to) });
+  const email = infoEmail({ subject, body, vars: infoVars({ ...client, city: await clientCity(ag, client), reference }, sender, await bookingUrl(client.email_token), input.version ?? "direct"), from: settings.from_name, unsubscribeUrl: unsubscribeUrl(client.email_token), contact: contactEmail(ctx, settings.reply_to) });
   let outcome;
   try {
     outcome = await sendInfoEmail({ agencyId: ag, clientId: client.id, to, token: client.email_token, email, settings, sender: firstNameOf(ctx.member.name) });
@@ -204,17 +206,21 @@ export async function sendInfoEmailToClient(input: { clientId: string; to: strin
   }
   if ("skipped" in outcome) return { ok: false, error: outcome.reason };
   const now = new Date().toISOString();
+  const fresh = client.status === "lead" || client.status === "called";
   await Promise.all([
     supabaseAdmin
       .from("crm_clients")
-      .update({ info_email_sent_at: now, ...(client.status === "lead" ? { status: "contacted" } : {}), updated_at: now }).eq("agency_id", ag)
+      .update({ info_email_sent_at: now, ...(fresh ? { status: "contacted" } : {}), updated_at: now }).eq("agency_id", ag)
       .eq("id", client.id),
     supabaseAdmin.from("crm_notes").insert({ agency_id: ag, client_id: client.id, body: `Info email${usesReference(subject, body) && reference ? ` (referred by ${reference})` : ""} ${"sent" in outcome ? "sent" : "logged (dev, not sent)"} to ${to}: “${email.subject}”. It links to the booking page.${input.context?.trim() ? ` Written for: ${input.context.trim().replace(/\s+/g, " ").slice(0, 300)}` : ""}`, author: who }),
   ]);
   await tellAgency(ag, infoSentText(client, to, "sent" in outcome ? "sent" : "logged")).catch((e) => console.error("crm info slack failed", e));
   // Then the follow-ups start on their own (the client's email may have just been added or fixed)
-  const followUps = await startFollowUpsAfterInfo({ agencyId: ag, home: ctx.agency.is_home, client: { ...client, email: to, status: client.status === "lead" ? "contacted" : client.status }, by: who, zone: settings.timezone });
+  const followUps = await startFollowUpsAfterInfo({ agencyId: ag, home: ctx.agency.is_home, client: { ...client, email: to, status: fresh ? "contacted" : client.status }, by: who, zone: settings.timezone });
+  // "Send a follow-up email" is done now
+  const settled = await settleEmailTasks(ag, client.id);
+  const tasks = settled.length ? ` Marked done: ${settled.map((t) => `“${t}”`).join(", ")}.` : "";
   revalidatePath("/crm/clients");
   revalidatePath(`/crm/clients/${client.id}`);
-  return { ok: true, sent: { to: "sent" in outcome ? outcome.to : null, detail: describeOutcome(outcome, "Info email"), followUps } };
+  return { ok: true, sent: { to: "sent" in outcome ? outcome.to : null, detail: describeOutcome(outcome, "Info email"), followUps: followUps + tasks } };
 }

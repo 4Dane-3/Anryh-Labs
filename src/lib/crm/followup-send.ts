@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { memberNameByEmail } from "@/lib/crm/agency";
 import { getFollowUpCopy, getSettings, isHomeAgency } from "@/lib/crm/data";
 import { appUrl, sendFollowUpEmail, unsubscribeUrl, type SendOutcome } from "@/lib/crm/email";
+import { settleEmailTasks } from "@/lib/crm/auto-update";
 import { blockedReason, followUpEmail, isOngoing, nextSendAt, type CrmFollowUp } from "@/lib/crm/followups";
 import type { CrmClient } from "@/lib/crm/types";
 
@@ -87,7 +88,9 @@ export async function sendNextFollowUp(clientId: string, opts: { due?: boolean; 
     .eq("agency_id", ag)
     .eq("client_id", clientId);
   // A first email moves a fresh lead to "Contacted"
-  if (c.status === "lead") await supabaseAdmin.from("crm_clients").update({ status: "contacted", updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", clientId);
+  if (c.status === "lead" || c.status === "called") await supabaseAdmin.from("crm_clients").update({ status: "contacted", updated_at: new Date().toISOString() }).eq("agency_id", ag).eq("id", clientId);
+  // "Send a follow-up email" is done now
+  await settleEmailTasks(ag, clientId, { automatic: !!opts.due });
   return { ok: true, outcome, step };
 }
 

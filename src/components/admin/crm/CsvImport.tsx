@@ -19,7 +19,7 @@ const BUILT_IN = [
   ["phone", "Phone"],
   ["industry", "Industry"],
   ["availability", "Availability (any day, weekdays, weekends, Saturday, Sunday)"],
-  ["status", "Status (lead, contacted, callback, meeting, client, lost)"],
+  ["status", "Status (lead, called, contacted, callback, meeting, client, lost)"],
   ["note", "Note (added to the notes thread)"],
 ] as const;
 

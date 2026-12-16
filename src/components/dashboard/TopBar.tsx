@@ -27,6 +27,7 @@ import {
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { initials } from "@/lib/dashboard/format";
 import { FetchedBrainCard } from "@/components/dashboard/brain/BrainCard";
+import { AnryhMark } from "@/components/brand/AnryhMark";
 import { cn } from "@/lib/utils";
 
 // The everyday places sit in the pill; the rest live in the menu
@@ -265,7 +266,7 @@ export function TopBar({
       />
       <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto] items-center gap-3 px-4 py-3 sm:px-8 lg:grid-cols-[1fr_auto_1fr]">
         <Link href={setupDone ? "/dashboard" : "/dashboard/start"} className="flex items-center gap-2.5 justify-self-start text-[17px] font-semibold tracking-tight text-fg">
-          <span className="size-5 -rotate-45 rounded-md border-[2.5px] border-white border-r-transparent" aria-hidden="true" />
+          <AnryhMark className="size-6 shrink-0 text-white" />
           anryh labs
         </Link>
 

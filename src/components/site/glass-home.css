@@ -58,12 +58,9 @@
   text-decoration: none;
 }
 .gh-mark__glyph {
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-  border: 2.5px solid #fff;
-  border-right-color: transparent;
-  transform: rotate(-45deg);
+  width: 27px;
+  height: 27px;
+  flex: none;
 }
 .gh-pill {
   display: flex;
