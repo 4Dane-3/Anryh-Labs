@@ -1,4 +1,4 @@
-import { CLINIC_COVERED, CLINIC_INBOUND_MONTHLY, CLINIC_MIN_AD_SPEND, CLINIC_MONTHLY, CLINIC_NOT_COVERED, SETUP_FEE, usd } from "@/lib/pricing";
+import { CLINIC_COVERED, CLINIC_INBOUND_MONTHLY, CLINIC_MIN_AD_SPEND, CLINIC_NOT_COVERED, SETUP_FEE, usd } from "@/lib/pricing";
 import "@/components/site/content.css";
 
 /** What a clinic pays, what that covers, and what it doesn't. */
@@ -7,9 +7,9 @@ export function ClinicPricing() {
     <div className="cx-covers">
       <div className="cx-setups">
         <div className="cx-setup">
-          <p className="cx-setup__who">every month</p>
-          <p className="cx-setup__fee">{usd(CLINIC_MONTHLY)}</p>
-          <p>flat, with no contract. plus a one-time {usd(SETUP_FEE)} setup fee, paid with your first month.</p>
+          <p className="cx-setup__who">one-time setup</p>
+          <p className="cx-setup__fee">{usd(SETUP_FEE)}</p>
+          <p>then a revenue share instead of a monthly fee. we agree the share with you before anything starts.</p>
         </div>
         <div className="cx-setup">
           <p className="cx-setup__who">your ad spend, separate</p>

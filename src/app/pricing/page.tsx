@@ -3,7 +3,7 @@ import { Bullets, ContentPage, Crumbs, H1, H2, InviteLine } from "@/components/s
 import { FaqList } from "@/components/site/FaqList";
 import { JsonLd, breadcrumbLd, faqLd } from "@/components/site/JsonLd";
 import { ClinicPricing } from "@/components/site/PricingBlock";
-import { CLINIC_MONTHLY, CLINIC_PRICING_SUMMARY, SETUP_FEE } from "@/lib/pricing";
+import { CLINIC_PRICING_SUMMARY, SETUP_FEE } from "@/lib/pricing";
 import { PRICING_FAQS } from "@/lib/seo/faqs";
 import { absoluteUrl, pageMeta } from "@/lib/site";
 
@@ -28,8 +28,7 @@ export default function PricingPage() {
             url: absoluteUrl("/pricing"),
             description: CLINIC_PRICING_SUMMARY,
             offers: [
-              { "@type": "Offer", name: "one-time setup", price: String(SETUP_FEE), priceCurrency: "USD" },
-              { "@type": "Offer", name: "monthly", price: String(CLINIC_MONTHLY), priceCurrency: "USD", description: CLINIC_PRICING_SUMMARY },
+              { "@type": "Offer", name: "one-time setup, then a revenue share", price: String(SETUP_FEE), priceCurrency: "USD", description: CLINIC_PRICING_SUMMARY },
             ],
           },
           faqLd(PRICING_FAQS),

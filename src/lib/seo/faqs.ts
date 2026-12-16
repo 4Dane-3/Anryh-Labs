@@ -1,4 +1,4 @@
-import { CLINIC_INBOUND_MONTHLY, CLINIC_MIN_AD_SPEND, CLINIC_MONTHLY, CLINIC_PRICING_SUMMARY, SETUP_FEE, usd } from "@/lib/pricing";
+import { CLINIC_INBOUND_MONTHLY, CLINIC_MIN_AD_SPEND, CLINIC_PRICING_SUMMARY, SETUP_FEE, usd } from "@/lib/pricing";
 import type { Faq } from "@/lib/seo/insurance-types";
 
 // Questions answered on the home page and the pricing page (and in the structured data beside them).
@@ -44,13 +44,16 @@ export const PRICING_FAQS: Faq[] = [
   { q: "how much does anryh labs cost?", a: CLINIC_PRICING_SUMMARY },
   {
     q: "what is the setup fee for?",
-    a: `${usd(SETUP_FEE)} once, paid with your first month: connecting your facebook page and meta ad account, building your booking page on your own web address, setting up emma with your clinic's details and hours, and making your first campaign and ads.`,
+    a: `${usd(SETUP_FEE)} once, at the start: connecting your facebook page and meta ad account, building your booking page on your own web address, setting up emma with your clinic's details and hours, and making your first campaign and ads.`,
   },
   {
     q: "do you take a percentage of our ad spend?",
-    a: `no. it's a flat ${usd(CLINIC_MONTHLY)} a month. your ad budget, at least ${usd(CLINIC_MIN_AD_SPEND)} a month, goes straight to meta on your own card.`,
+    a: `no. your ad budget, at least ${usd(CLINIC_MIN_AD_SPEND)} a month, goes straight to meta on your own card.`,
   },
-  { q: "is there a contract?", a: "no. you can cancel any month." },
+  {
+    q: "how does the revenue share work?",
+    a: "it replaces a monthly fee. we agree the percentage, and what it's based on, with you before anything starts, so you know exactly what you'd pay.",
+  },
   {
     q: "can emma answer our phones too?",
     a: `yes, as an add-on for ${usd(CLINIC_INBOUND_MONTHLY)} a month. she can take only the calls your front desk misses, or all of them. she books new patients, takes messages for existing ones and emails you a summary of every call.`,

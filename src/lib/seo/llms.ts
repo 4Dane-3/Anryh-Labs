@@ -1,5 +1,5 @@
 import { POSTS, type Block } from "@/lib/blog/posts";
-import { CLINIC_COVERED, CLINIC_MONTHLY, CLINIC_NOT_COVERED, CLINIC_PRICING_SUMMARY, SETUP_FEE, usd } from "@/lib/pricing";
+import { CLINIC_COVERED, CLINIC_NOT_COVERED, CLINIC_PRICING_SUMMARY, SETUP_FEE, usd } from "@/lib/pricing";
 import { HOME_FAQS, PRICING_FAQS } from "@/lib/seo/faqs";
 import { absoluteUrl } from "@/lib/site";
 
@@ -19,7 +19,7 @@ export function llmsIndex() {
     "",
     "## Key pages",
     `- [Home](${absoluteUrl()}): what Migz AI does`,
-    `- [Pricing](${absoluteUrl("/pricing")}): ${usd(SETUP_FEE)} setup, then ${usd(CLINIC_MONTHLY)} a month; ad spend is separate`,
+    `- [Pricing](${absoluteUrl("/pricing")}): ${usd(SETUP_FEE)} setup, then a revenue share instead of a monthly fee; ad spend is separate`,
     `- [For agencies](${absoluteUrl("/agencies")}): the waitlist for our community of agency owners (the CRM, prompts, a setup guide and pointers)`,
     `- [Blog](${absoluteUrl("/blog")})`,
     "",
