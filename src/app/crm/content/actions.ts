@@ -3,7 +3,7 @@
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { getCrm, type CrmContext } from "@/lib/crm/agency";
+import { getCrm, need, type CrmContext } from "@/lib/crm/agency";
 import { checkAnthropic, checkElevenLabs } from "@/lib/crm/calling";
 import { sealSecret } from "@/lib/crm/secrets";
 import { allowWithin } from "@/lib/rate-limit";
@@ -37,6 +37,8 @@ const noRenderer = () => (editWorkerReady() ? null : "The video renderer isn't c
 export async function startUpload(file: { type: string; size: number }): Promise<Result<{ path: string; signedUrl: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   const problem = videoProblem(file);
   if (problem) return { ok: false, error: problem };
   if (!(await allowWithin(`content-upload:${ctx.agency.id}`, DAY, 300))) return { ok: false, error: "That's a lot of uploads for one day. Try again tomorrow." };
@@ -51,6 +53,8 @@ export async function startUpload(file: { type: string; size: number }): Promise
 export async function addStyle(input: { url?: string; path?: string }): Promise<Result<{ id: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   const link = input.path ? null : styleLink(input.url ?? "");
   if (link && !link.ok) return link;
   if (input.path && !ownFile(ctx, input.path)) return { ok: false, error: "Upload that example again." };
@@ -71,6 +75,8 @@ export async function addStyle(input: { url?: string; path?: string }): Promise<
 export async function retryStyle(id: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that style." };
   const problem = await notReady(ctx);
   if (problem) return { ok: false, error: problem };
@@ -85,6 +91,8 @@ export async function retryStyle(id: string): Promise<Result> {
 export async function renameStyle(id: string, name: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   const clean = note(name, 80);
   if (!clean || !isUuid(id)) return { ok: false, error: "Give the style a name." };
   const { error } = await supabaseAdmin.from("crm_content_styles").update({ name: clean }).eq("id", id).eq("agency_id", ctx.agency.id);
@@ -96,6 +104,8 @@ export async function renameStyle(id: string, name: string): Promise<Result> {
 export async function removeStyle(id: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that style." };
   const { data } = await supabaseAdmin.from("crm_content_styles").delete().eq("id", id).eq("agency_id", ctx.agency.id).select("thumb_path, source_path").maybeSingle();
   if (!data) return { ok: false, error: "Couldn't find that style." };
@@ -116,6 +126,8 @@ async function ownStyle(ctx: CrmContext, id: string | null) {
 export async function makeVideo(input: { path: string; clips: string[]; styleId: string | null; how: string; outcome: string; name: string }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   const clips = Array.isArray(input.clips) ? input.clips : [];
   if (!ownFile(ctx, input.path) || clips.length > MAX_CLIPS || !clips.every((c) => ownFile(ctx, c))) return { ok: false, error: "Upload the video again." };
   if (!(await ownStyle(ctx, input.styleId))) return { ok: false, error: "That style isn't ready. Pick another one." };
@@ -137,6 +149,8 @@ export async function makeVideo(input: { path: string; clips: string[]; styleId:
 export async function changeVideo(id: string, change: string, styleId?: string | null): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   const clean = note(change);
   if (!clean) return { ok: false, error: "Say what to change." };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that video." };
@@ -161,6 +175,8 @@ export async function changeVideo(id: string, change: string, styleId?: string |
 export async function retryVideo(id: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that video." };
   const problem = (await notReady(ctx)) ?? noRenderer();
   if (problem) return { ok: false, error: problem };
@@ -176,6 +192,8 @@ export async function retryVideo(id: string): Promise<Result> {
 export async function removeVideo(id: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that video." };
   const { data } = await supabaseAdmin.from("crm_content_videos").delete().eq("id", id).eq("agency_id", ctx.agency.id).select("source_path, clip_paths, output_path").maybeSingle();
   if (!data) return { ok: false, error: "Couldn't find that video." };
@@ -190,6 +208,8 @@ export async function removeVideo(id: string): Promise<Result> {
 export async function addRule(rule: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   const clean = note(rule, 500);
   if (!clean) return { ok: false, error: "Write the rule first." };
   const { count } = await supabaseAdmin.from("crm_content_rules").select("id", { count: "exact", head: true }).eq("agency_id", ctx.agency.id);
@@ -203,6 +223,8 @@ export async function addRule(rule: string): Promise<Result> {
 export async function removeRule(id: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that rule." };
   const { error } = await supabaseAdmin.from("crm_content_rules").delete().eq("id", id).eq("agency_id", ctx.agency.id);
   if (error) return { ok: false, error: "Couldn't remove the rule." };
@@ -214,6 +236,8 @@ export async function removeRule(id: string): Promise<Result> {
 export async function saveContentKeys(input: { elevenlabs: string; anthropic: string }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
   if (ctx.agency.is_home) return { ok: false, error: "Anryh Labs' keys are set on the server." };
   if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can add keys." };
   const eleven = note(input.elevenlabs, 200);

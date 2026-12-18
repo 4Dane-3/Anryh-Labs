@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { firstNameOf, getCrm, senderName } from "@/lib/crm/agency";
+import { firstNameOf, getCrm, need, senderName } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getInfoEmailSettings, getSettings } from "@/lib/crm/data";
 import { appUrl, describeOutcome, sendInfoEmail, unsubscribeUrl } from "@/lib/crm/email";
@@ -50,6 +50,8 @@ export async function saveInfoEmailSettings(input: {
 }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "emails");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const subject = input.subject.trim().slice(0, 200);
   const body = input.body.trim().slice(0, 8000);
@@ -109,6 +111,8 @@ function contactEmail(ctx: { agency: { is_home: boolean }; member: { email: stri
 export async function previewInfoEmail(input: { clientId?: string | null; version?: InfoVersion; reference?: string; subject?: string; body?: string }): Promise<Result<{ subject: string; html: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const [settings, saved, client] = await Promise.all([getSettings(ag), getInfoEmailSettings(ag), clientFor(ag, input.clientId)]);
   const base = client ? { ...client, city: await clientCity(ag, client) } : { name: "Dr. Jane Smith", company: "Example Hair Clinic", city: "Austin", email_token: "preview", reference: "Sarah at the front desk" };
@@ -130,6 +134,8 @@ export async function previewInfoEmail(input: { clientId?: string | null; versio
 export async function lastCallNotes(clientId: string): Promise<Result<{ notes: string | null }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   if (!isUuid(clientId)) return { ok: true, notes: null };
   const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
   const { data } = await supabaseAdmin.from("crm_calls").select("summary").eq("agency_id", ctx.agency.id).eq("client_id", clientId).not("summary", "is", null).gte("started_at", since).order("started_at", { ascending: false }).limit(1).maybeSingle();
@@ -143,6 +149,8 @@ export async function lastCallNotes(clientId: string): Promise<Result<{ notes: s
 export async function rewriteInfoEmail(input: { clientId: string; version: InfoVersion; reference: string; context: string; subject: string; body: string }): Promise<Result<{ subject: string; body: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "emails");
+  if (denied) return { ok: false, error: denied };
   const context = input.context.trim().slice(0, 2000);
   if (!context) return { ok: false, error: "Write what happened on the call first." };
   if (!input.subject.trim() || !input.body.trim()) return { ok: false, error: "The email is empty." };
@@ -170,6 +178,8 @@ export async function rewriteInfoEmail(input: { clientId: string; version: InfoV
 export async function sendInfoEmailToClient(input: { clientId: string; to: string; version?: InfoVersion; reference?: string; subject: string; body: string; /** What it was rewritten for, kept in the note */ context?: string }): Promise<Result<{ sent: { to: string | null; detail: string; followUps: string } }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "emails");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const who = ctx.member.email;
   const [client, settings, saved] = await Promise.all([clientFor(ag, input.clientId), getSettings(ag), getInfoEmailSettings(ag)]);

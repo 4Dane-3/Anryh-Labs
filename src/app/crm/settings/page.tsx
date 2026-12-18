@@ -1,8 +1,9 @@
 import { PageHead } from "@/components/admin/AdminShell";
 import { CrmSettingsView } from "@/components/crm/CrmSettingsView";
-import { requireCrm } from "@/lib/crm/agency";
+import { requireTab } from "@/lib/crm/agency";
 import { getSettings } from "@/lib/crm/data";
 import { listMembers } from "@/lib/crm/team";
+import { actorOf, memberViews } from "@/lib/crm/access-view";
 import { getAgencyVoice } from "@/lib/crm/voice";
 import { getCallingStatus } from "@/lib/crm/calling";
 import { getEmailStatus } from "@/lib/crm/email-sending";
@@ -12,13 +13,13 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings · CRM" };
 
 export default async function CrmSettingsPage() {
-  const ctx = await requireCrm();
+  const ctx = await requireTab("settings");
   const [members, settings, voice, calling, email] = await Promise.all([listMembers(ctx.agency.id), getSettings(ctx.agency.id), getAgencyVoice(ctx.agency.id), getCallingStatus(ctx.agency.id, ctx.agency.is_home), getEmailStatus(ctx.agency.id, ctx.agency.is_home)]);
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
       <PageHead eyebrow="CRM" title="Settings" description={<>Your name signs the emails you send, and Migz pings you in Slack. Owners manage the agency, its team, email, calling and its voice agent.</>} />
       <CrmSettingsView
-        me={{ id: ctx.member.id, email: ctx.member.email, name: ctx.member.name, slack: ctx.member.slack_user_id ?? "" }}
+        me={{ id: ctx.member.id, email: ctx.member.email, name: ctx.member.name, slack: ctx.member.slack_user_id ?? "", avatar: ctx.member.avatar_url ?? null }}
         agency={{ name: ctx.agency.name, fromName: settings.from_name }}
         canManage={ctx.canManage}
         home={ctx.agency.is_home}
@@ -27,7 +28,8 @@ export default async function CrmSettingsPage() {
         calling={calling}
         email={email}
         visiting={ctx.visiting}
-        members={members.map((m) => ({ id: m.id, email: m.email, name: m.name, role: m.role, joined: !!m.joined_at || !!m.user_id }))}
+        members={memberViews(actorOf(ctx), members)}
+        omni={ctx.omni}
       />
     </div>
   );

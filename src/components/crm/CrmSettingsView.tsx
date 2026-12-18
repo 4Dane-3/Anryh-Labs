@@ -13,15 +13,22 @@ import { EmailSetup } from "@/components/crm/EmailSetup";
 import type { EmailStatus } from "@/lib/crm/email-sending";
 import { Badge, Button, inputClass, Label, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { selectClass } from "@/components/admin/crm/shared";
+import { AccessEditor, AccessLine } from "@/components/crm/AccessEditor";
+import { AvatarForm } from "@/components/crm/AvatarForm";
+import { PersonAvatar } from "@/components/crm/PersonAvatar";
+import type { MemberAccessView } from "@/lib/crm/access-view";
 
-type Member = { id: string; email: string; name: string | null; role: string; joined: boolean };
+type Member = MemberAccessView;
 
-export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, calling, email, visiting, members }: { me: { id: string; email: string; name: string | null; slack: string }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; calling: CallingStatus; email: EmailStatus; visiting: boolean; members: Member[] }) {
+export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, calling, email, visiting, members, omni = false }: { me: { id: string; email: string; name: string | null; slack: string; avatar?: string | null }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; calling: CallingStatus; email: EmailStatus; visiting: boolean; members: Member[]; omni?: boolean }) {
   return (
     <div className="space-y-6">
-      <Panel>
+      <Panel id="you" className="scroll-mt-24">
         <PanelHeader title="You" description={visiting ? "Your own name, from your agency. It signs what you send while you're helping here." : "Your name signs the emails you send: the info email and your follow-ups."} />
         <div className="p-5">
+          <div className="mb-5 border-b border-white/10 pb-5">
+            <AvatarForm name={me.name} email={me.email} avatar={me.avatar ?? null} />
+          </div>
           <NameForm initial={me.name ?? ""} email={me.email} />
           <div className="mt-5 border-t border-white/10 pt-5">
             <SlackForm initial={me.slack} home={home || visiting} invite={slackInvite} />
@@ -63,9 +70,14 @@ export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voic
         </div>
       </Panel>
 
-      <Panel>
-        <PanelHeader title="Team" description="Everyone who can sign in to this CRM. They all see the same clients and calendar." />
+      <Panel id="team" className="scroll-mt-24">
+        <PanelHeader title="Team" description="Everyone who can sign in to this CRM. They all see the same clients and calendar. Access sets which tabs each person opens and what they can do." />
         <div className="space-y-4 p-5">
+          {omni && (
+            <Link href="/admin/access" className="block text-[13px] text-brand underline-offset-2 hover:underline">
+              Everyone&apos;s access, in every agency →
+            </Link>
+          )}
           <ul className="divide-y divide-white/10 rounded-xl border border-white/10">
             {members.map((m) => (
               <MemberRow key={m.id} m={m} me={m.id === me.id} canManage={canManage} />
@@ -269,16 +281,19 @@ function MemberRow({ m, me, canManage }: { m: Member; me: boolean; canManage: bo
   const { run, pending, note } = useSave();
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <PersonAvatar name={m.name} email={m.email} src={m.avatar} className="size-9" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm">
           {m.name || <span className="text-fg-muted">No name yet</span>}
           {me && <span className="ml-2 text-[12px] text-fg-faint">(you)</span>}
         </p>
         <p className="truncate text-[12px] text-fg-muted">{m.email}</p>
+        <AccessLine m={m} />
         {note}
       </div>
       {!m.joined && <Badge tone="neutral">Invited</Badge>}
-      {canManage && !me ? (
+      <AccessEditor m={m} />
+      {m.omni ? null : canManage && !me ? (
         <>
           <select aria-label={`Role for ${m.email}`} className={selectClass} value={m.role} disabled={pending} onChange={(e) => run(() => setMemberRole(m.id, e.target.value))}>
             <option value="member">Member</option>

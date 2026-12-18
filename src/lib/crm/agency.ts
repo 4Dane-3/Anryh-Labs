@@ -2,7 +2,8 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { isAnryhAdmin } from "@/lib/auth";
+import { isAnryhAdmin, isOmniLord } from "@/lib/auth";
+import { fullAccess, NO_ACCESS, resolveAccess, type Access, type Perm } from "@/lib/crm/access";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
 
@@ -34,6 +35,14 @@ export type CrmMember = {
   invited_by: string | null;
   created_at: string;
   joined_at: string | null;
+  /** Switches that differ from the role's defaults (lib/crm/access.ts), once migration 20270112000000 has run */
+  access?: Partial<Access> | null;
+  /** Owners: may set their members' access (the Omni-Lord can take it away). Default true. */
+  can_set_access?: boolean;
+  /** Their profile picture's public URL, once migration 20270113000000 has run */
+  avatar_url?: string | null;
+  /** Their dashboard layout (lib/crm/dashboard-core.ts) */
+  dashboard?: unknown;
 };
 export type CrmContext = {
   agency: CrmAgency;
@@ -42,8 +51,14 @@ export type CrmContext = {
   staff: boolean;
   /** Staff looking at an agency that isn't theirs */
   visiting: boolean;
-  /** Can manage the team and the agency's name: owners, and staff */
+  /** Can manage the team and the agency's settings (access.manage) */
   canManage: boolean;
+  /** The Uni-Dimensional Omni-Lord: everything, everywhere */
+  omni: boolean;
+  /** Which tabs they open and which risky things they do */
+  access: Access;
+  /** May set access in this agency: the Omni-Lord, or an owner who has the right (for their members) */
+  canSetAccess: boolean;
   /** Staff seeing the CRM as the agency's team does (the "View as agency" switch). Never set for anyone else. */
   agencyView: boolean;
 };
@@ -99,15 +114,18 @@ export const getCrm = cache(async (): Promise<CrmContext | null> => {
     if (!email) return null;
     const home = await getHomeAgency();
     const member = await staffMember(home, email, user?.id ?? null);
+    const omni = await isOmniLord();
+    const access = omni ? fullAccess() : resolveAccess(member.role, member.access);
+    const ownerRight = member.role === "owner" && member.can_set_access !== false;
     const jar = await cookies();
     const agencyView = jar.get(CRM_AGENCY_VIEW_COOKIE)?.value === "1";
     // Helping another agency?
     const visitId = jar.get(CRM_AGENCY_COOKIE)?.value;
     if (visitId && visitId !== home.id && /^[0-9a-f-]{36}$/i.test(visitId)) {
       const { data: other } = await supabaseAdmin.from("crm_agencies").select("*").eq("id", visitId).maybeSingle();
-      if (other) return { agency: other as CrmAgency, member, staff, visiting: true, canManage: true, agencyView };
+      if (other) return { agency: other as CrmAgency, member, staff, visiting: true, canManage: access.manage, agencyView, omni, access, canSetAccess: omni };
     }
-    return { agency: home, member, staff, visiting: false, canManage: true, agencyView };
+    return { agency: home, member, staff, visiting: false, canManage: access.manage, agencyView, omni, access, canSetAccess: omni || ownerRight };
   }
 
   if (!user || !user.email || !user.email_confirmed_at) return null;
@@ -129,8 +147,22 @@ export const getCrm = cache(async (): Promise<CrmContext | null> => {
   if (!member) return null;
   const { data: agency } = await supabaseAdmin.from("crm_agencies").select("*").eq("id", member.agency_id).maybeSingle();
   if (!agency) return null;
-  return { agency: agency as CrmAgency, member: member as CrmMember, staff: false, visiting: false, canManage: member.role === "owner", agencyView: false };
+  const m = member as CrmMember;
+  const access = resolveAccess(m.role, m.access);
+  return { agency: agency as CrmAgency, member: m, staff: false, visiting: false, canManage: access.manage, agencyView: false, omni: false, access, canSetAccess: m.role === "owner" && m.can_set_access !== false };
 });
+
+/** Why they can't do this (to show them), or null when they can. Any one of the perms is enough. */
+export function need(ctx: Pick<CrmContext, "access">, ...perms: Perm[]): string | null {
+  return perms.some((p) => ctx.access[p]) ? null : NO_ACCESS[perms[0]];
+}
+
+/** For a CRM page: on to the first tab they can open when they can't open this one. */
+export async function requireTab(perm: Perm): Promise<CrmContext> {
+  const ctx = await requireCrm();
+  if (!ctx.access[perm]) redirect("/crm");
+  return ctx;
+}
 
 /** The agency's owner hasn't finished /crm/setup yet (staff aren't held up by it). */
 export const agencySetupPending = (agency: CrmAgency) => !agency.is_home && agency.setup_completed_at === null;

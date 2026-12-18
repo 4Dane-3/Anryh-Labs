@@ -62,11 +62,16 @@ function csvEscape(v: unknown) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy }: { clients: CrmClient[]; columns: CrmColumn[]; settings: CrmSettings; followUpCopy: FollowUpCopyView; infoCopy: InfoEmailCopy }) {
+/** What this person may do here (lib/crm/access.ts); the actions check it again */
+export type ClientsCan = { delete: boolean; importExport: boolean; emails: boolean };
+
+export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy, can = { delete: true, importExport: true, emails: true } }: { clients: CrmClient[]; columns: CrmColumn[]; settings: CrmSettings; followUpCopy: FollowUpCopyView; infoCopy: InfoEmailCopy; can?: ClientsCan }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [now] = useState(() => Date.now());
-  const [status, setStatus] = useState<ClientStatus | "all">("all");
+  // ?status=lead opens the list on one stage (the dashboard's pipeline links here)
+  const linkedStatus = useSearchParams().get("status");
+  const [status, setStatus] = useState<ClientStatus | "all">(() => ((CLIENT_STATUSES as readonly string[]).includes(linkedStatus ?? "") ? (linkedStatus as ClientStatus) : "all"));
   const [filterCol, setFilterCol] = useState<{ id: string; value: string } | null>(null);
   const [industry, setIndustry] = useState<string>("all");
   const [callWhen, setCallWhen] = useState<CallWhen>("all");
@@ -269,19 +274,27 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button size="sm" variant="ghost" onClick={() => setModal("info")} title="Edit the info email">
-            <Send /> Info email
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setModal("copy")} title="Edit the follow-up emails">
-            <Mail /> Follow-ups
-          </Button>
-          <Button size="sm" variant="ghost" onClick={exportCsv} disabled={!shown.length} title="Download the clients shown as a CSV">
-            <Download /> Export
-          </Button>
-          <span aria-hidden className="mx-1 h-5 w-px bg-line" />
-          <Button size="sm" variant="secondary" onClick={() => setModal("import")}>
-            <FileUp /> Import CSV
-          </Button>
+          {can.emails && (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => setModal("info")} title="Edit the info email">
+                <Send /> Info email
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setModal("copy")} title="Edit the follow-up emails">
+                <Mail /> Follow-ups
+              </Button>
+            </>
+          )}
+          {can.importExport && (
+            <>
+              <Button size="sm" variant="ghost" onClick={exportCsv} disabled={!shown.length} title="Download the clients shown as a CSV">
+                <Download /> Export
+              </Button>
+              <span aria-hidden className="mx-1 h-5 w-px bg-line" />
+              <Button size="sm" variant="secondary" onClick={() => setModal("import")}>
+                <FileUp /> Import CSV
+              </Button>
+            </>
+          )}
           <Button size="sm" variant="primary" onClick={() => setModal("add")}>
             <UserPlus /> Add client
           </Button>
@@ -345,27 +358,31 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
               ))}
               <option value="clear">Not set</option>
             </select>
-            <Button size="sm" variant="secondary" onClick={() => setModal("followup")}>
-              <Mail /> Start follow-ups
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              disabled={pending}
-              onClick={async () => {
-                const n = `${selected.size.toLocaleString()} client${selected.size === 1 ? "" : "s"}`;
-                if (!(await ask({ title: `Delete ${n}?`, body: "Their notes and meetings go too. You can undo it for 10 minutes.", confirm: `Delete ${n}`, danger: true }))) return;
-                start(async () => {
-                  const r = await deleteClients([...selected]);
-                  setSelected(new Set());
-                  if (r.ok && r.trashId) setUndo({ trashId: r.trashId, n: r.deleted });
-                  else if (!r.ok) setNotice({ ok: false, text: r.error });
-                  router.refresh();
-                });
-              }}
-            >
-              <Trash2 /> {pending ? "Deleting…" : "Delete"}
-            </Button>
+            {can.emails && (
+              <Button size="sm" variant="secondary" onClick={() => setModal("followup")}>
+                <Mail /> Start follow-ups
+              </Button>
+            )}
+            {can.delete && (
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={pending}
+                onClick={async () => {
+                  const n = `${selected.size.toLocaleString()} client${selected.size === 1 ? "" : "s"}`;
+                  if (!(await ask({ title: `Delete ${n}?`, body: "Their notes and meetings go too. You can undo it for 10 minutes.", confirm: `Delete ${n}`, danger: true }))) return;
+                  start(async () => {
+                    const r = await deleteClients([...selected]);
+                    setSelected(new Set());
+                    if (r.ok && r.trashId) setUndo({ trashId: r.trashId, n: r.deleted });
+                    else if (!r.ok) setNotice({ ok: false, text: r.error });
+                    router.refresh();
+                  });
+                }}
+              >
+                <Trash2 /> {pending ? "Deleting…" : "Delete"}
+              </Button>
+            )}
           </span>
         </div>
       )}
@@ -418,9 +435,11 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
             title="No clients yet"
             action={
               <div className="flex gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setModal("import")}>
-                  <FileUp /> Import CSV
-                </Button>
+                {can.importExport && (
+                  <Button size="sm" variant="secondary" onClick={() => setModal("import")}>
+                    <FileUp /> Import CSV
+                  </Button>
+                )}
                 <Button size="sm" variant="primary" onClick={() => setModal("add")}>
                   <UserPlus /> Add client
                 </Button>

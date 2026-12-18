@@ -27,10 +27,14 @@ import {
   PhoneIncoming,
   Megaphone,
   Eye,
+  KeyRound,
 } from "lucide-react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { AnryhMark } from "@/components/brand/AnryhMark";
 import { cn } from "@/lib/utils";
+
+/** The Omni-Lord's Access page, in the Sales group of the menu (only for them) */
+const ACCESS_PLACE: Place = { href: "/admin/access", label: "Access", icon: KeyRound, hint: "Who opens and does what, everywhere" };
 
 // The admin's places, in three groups. The pill shows one entry per group's main page; the menu shows everything.
 type Place = { href: string; label: string; icon: typeof Gauge; hint?: string };
@@ -57,6 +61,7 @@ const GROUPS: Group[] = [
     id: "sales",
     label: "Sales",
     places: [
+      { href: "/crm/dashboard", label: "CRM dashboard", icon: LayoutDashboard, hint: "My Day and the numbers" },
       { href: "/crm/clients", label: "Clients", icon: Users, hint: "Your CRM" },
       { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, hint: "Meetings and invites" },
       { href: "/crm/content", label: "Content", icon: Clapperboard, hint: "Drop in a video, get it edited" },
@@ -84,7 +89,7 @@ const GROUPS: Group[] = [
 const PILL = [
   { href: "/admin", label: "Overview", icon: Gauge, match: (p: string) => p === "/admin" },
   { href: "/admin/accounts", label: "Accounts", icon: Megaphone, match: (p: string) => p.startsWith("/admin/accounts") },
-  { href: "/crm/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/crm/clients") || p.startsWith("/crm/settings") || p.startsWith("/admin/agencies") },
+  { href: "/crm/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/crm/dashboard") || p.startsWith("/crm/clients") || p.startsWith("/crm/settings") || p.startsWith("/admin/agencies") },
   { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, match: (p: string) => p.startsWith("/crm/calendar") },
   { href: "/crm/content", label: "Content", icon: Clapperboard, match: (p: string) => p.startsWith("/crm/content") },
   { href: "/admin/competitors", label: "Competitors", icon: Crosshair, match: (p: string) => p.startsWith("/admin/competitors") },
@@ -101,7 +106,7 @@ function useOutside(open: boolean, close: () => void) {
 }
 
 /** Everything, grouped, with a filter box. Opens from the menu button or ⌘K / Ctrl K. */
-function MenuSheet({ onClose }: { onClose: () => void }) {
+function MenuSheet({ onClose, omni }: { onClose: () => void; omni: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -110,7 +115,7 @@ function MenuSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => input.current?.focus(), []);
 
   const needle = q.trim().toLowerCase();
-  const groups = GROUPS.map((g) => ({ ...g, places: g.places.filter((p) => !needle || `${g.label} ${p.label} ${p.hint ?? ""}`.toLowerCase().includes(needle)) })).filter((g) => g.places.length);
+  const groups = (omni ? GROUPS.map((g) => (g.id === "sales" ? { ...g, places: [...g.places, ACCESS_PLACE] } : g)) : GROUPS).map((g) => ({ ...g, places: g.places.filter((p) => !needle || `${g.label} ${p.label} ${p.hint ?? ""}`.toLowerCase().includes(needle)) })).filter((g) => g.places.length);
   const first = groups[0]?.places[0];
 
   async function signOut() {
@@ -195,7 +200,7 @@ function MenuSheet({ onClose }: { onClose: () => void }) {
 }
 
 /** The admin's top bar: same glass as the agent dashboard, in orange. Name left, the four places in a pill, menu right. */
-export function AdminTopBar({ agencyView }: { agencyView?: (on: boolean, path: string) => Promise<void> } = {}) {
+export function AdminTopBar({ agencyView, omni = false }: { agencyView?: (on: boolean, path: string) => Promise<void>; omni?: boolean } = {}) {
   const pathname = usePathname();
   const [switching, startSwitch] = useTransition();
   const [menu, setMenu] = useState(false);
@@ -227,7 +232,9 @@ export function AdminTopBar({ agencyView }: { agencyView?: (on: boolean, path: s
         <Link href="/admin" className="flex items-center gap-2.5 justify-self-start text-[17px] font-semibold tracking-tight text-fg">
           <AnryhMark className="size-6 shrink-0 text-brand" />
           anryh labs
-          <span className="rounded-full bg-brand px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-fg">admin</span>
+          <span title={omni ? "Uni-Dimensional Omni-Lord" : undefined} className="rounded-full bg-brand px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-fg">
+            {omni ? "udol" : "admin"}
+          </span>
         </Link>
 
         <nav aria-label="Admin" className="hidden items-center gap-0.5 rounded-2xl border border-white/20 bg-white/10 p-1 backdrop-blur-xl lg:flex">
@@ -275,7 +282,7 @@ export function AdminTopBar({ agencyView }: { agencyView?: (on: boolean, path: s
           </button>
         </div>
       </div>
-      <AnimatePresence>{menu && <MenuSheet onClose={() => setMenu(false)} />}</AnimatePresence>
+      <AnimatePresence>{menu && <MenuSheet omni={omni} onClose={() => setMenu(false)} />}</AnimatePresence>
     </header>
   );
 }

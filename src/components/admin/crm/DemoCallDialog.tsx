@@ -17,12 +17,18 @@ export function DemoCallDialog({ open, onClose, client, voice }: { open: boolean
         <Form client={client} voice={voice} onClose={onClose} />
       ) : (
         <div className="space-y-3 text-sm text-fg-muted">
-          <p>Connect your ElevenLabs agent first. Then your agent can call a prospect while you&apos;re on the phone with them, so they hear it for themselves.</p>
+          {voice.home ? (
+            <p>Emma&apos;s clinic agent isn&apos;t set up on this server yet (ELEVENLABS_CLINIC_AGENT_ID and the voice keys). Once it is, she can call a prospect while you&apos;re on the phone with them.</p>
+          ) : (
+            <p>Connect your ElevenLabs agent first. Then your agent can call a prospect while you&apos;re on the phone with them, so they hear it for themselves.</p>
+          )}
           <div className="flex justify-end gap-2">
             <Button onClick={onClose}>Close</Button>
-            <Link href="/crm/settings" className="inline-flex h-9 items-center rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg">
-              Open CRM Settings
-            </Link>
+            {!voice.home && (
+              <Link href="/crm/settings" className="inline-flex h-9 items-center rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg">
+                Open CRM Settings
+              </Link>
+            )}
           </div>
         </div>
       )}
@@ -47,7 +53,9 @@ function Form({ client, voice, onClose }: { client: CrmClient; voice: DemoVoice;
         });
       }}
     >
-      <p className="text-[13px] text-fg-muted">Your agent calls this number right now{voice.phoneNumber ? ` from ${voice.phoneNumber}` : ""}. Usually their cell, while you&apos;re on the call together.</p>
+      <p className="text-[13px] text-fg-muted">
+        {voice.home ? "Emma calls this number right now as the clinic you name below, qualifies them and offers a consultation" : `Your agent calls this number right now${voice.phoneNumber ? ` from ${voice.phoneNumber}` : ""}`}. Usually their cell, while you&apos;re on the call together.
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="demo-phone">Number to call</Label>
@@ -58,8 +66,8 @@ function Form({ client, voice, onClose }: { client: CrmClient; voice: DemoVoice;
           <input id="demo-first" required className={inputClass} value={f.firstName} onChange={set("firstName")} />
         </div>
         <div>
-          <Label htmlFor="demo-company">Company the agent speaks for</Label>
-          <input id="demo-company" required className={inputClass} value={f.company} onChange={set("company")} placeholder="Their business name" />
+          <Label htmlFor="demo-company">{voice.home ? "Clinic Emma speaks for" : "Company the agent speaks for"}</Label>
+          <input id="demo-company" required className={inputClass} value={f.company} onChange={set("company")} placeholder={voice.home ? "Their clinic's name" : "Their business name"} />
         </div>
         <div>
           <Label htmlFor="demo-city">City (optional)</Label>
@@ -68,7 +76,7 @@ function Form({ client, voice, onClose }: { client: CrmClient; voice: DemoVoice;
       </div>
       <div>
         <Label htmlFor="demo-interest">What the &ldquo;lead&rdquo; asked about (optional)</Label>
-        <input id="demo-interest" className={inputClass} value={f.interest} onChange={set("interest")} placeholder="e.g. a free consultation" />
+        <input id="demo-interest" className={inputClass} value={f.interest} onChange={set("interest")} placeholder={voice.home ? "e.g. a hair transplant consultation" : "e.g. a free consultation"} />
       </div>
       <label className="flex items-start gap-2 text-[13px]">
         <input type="checkbox" className="mt-0.5" checked={f.consent} onChange={set("consent")} />

@@ -138,6 +138,34 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* shadcn/ui inside the CRM and admin (.admin-theme): the same frosted glass and lime as the rest of it,
+   so cards, menus, tabs and charts sit on the moving backdrop instead of white panels */
+.admin-theme {
+  --background: transparent;
+  --foreground: #f5f6f4;
+  --card: rgb(46 48 50 / 0.55);
+  --card-foreground: #f5f6f4;
+  --popover: #26282a;
+  --popover-foreground: #f5f6f4;
+  --primary: var(--t-brand);
+  --primary-foreground: var(--t-brand-fg);
+  --secondary: rgb(255 255 255 / 0.1);
+  --secondary-foreground: #f5f6f4;
+  --muted: rgb(255 255 255 / 0.06);
+  --muted-foreground: var(--t-fg-muted);
+  --accent: rgb(255 255 255 / 0.1);
+  --accent-foreground: #f5f6f4;
+  --destructive: #ff9c86;
+  --border: rgb(255 255 255 / 0.12);
+  --input: rgb(255 255 255 / 0.15);
+  --ring: var(--t-brand);
+  --chart-1: #c8f26a;
+  --chart-2: #7cc6ff;
+  --chart-3: #f5b971;
+  --chart-4: #c9a7ff;
+  --chart-5: #ff9c86;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

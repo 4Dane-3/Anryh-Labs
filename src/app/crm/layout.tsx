@@ -6,6 +6,7 @@ import { GlassBackdrop } from "@/components/glass/GlassBackdrop";
 import { Dialogs } from "@/components/crm/Dialogs";
 import { WorldClock } from "@/components/crm/WorldClock";
 import { CrmNotReady, requireCrm } from "@/lib/crm/agency";
+import { TABS } from "@/lib/crm/access";
 import { isAnryhAdmin } from "@/lib/auth";
 import { leaveAgency, setAgencyView } from "@/app/admin/agencies/actions";
 
@@ -36,7 +37,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     throw e;
   }
   return (
-    <Shell top={ctx.staff && !ctx.agencyView ? <AdminTopBar agencyView={setAgencyView} /> : <CrmTopBar agencyName={ctx.agency.name} />}>
+    <Shell top={ctx.staff && !ctx.agencyView ? <AdminTopBar agencyView={setAgencyView} omni={ctx.omni} /> : <CrmTopBar agencyName={ctx.agency.name} me={{ name: ctx.member.name, email: ctx.member.email, avatar: ctx.member.avatar_url ?? null }} tabs={[...(ctx.access.clients || ctx.access.calendar ? ["/crm/dashboard"] : []), ...TABS.filter((t) => ctx.access[t.perm]).map((t) => t.href)]} />}>
       {ctx.agencyView ? (
         <AgencyViewBanner agencyName={ctx.agency.name} visiting={ctx.visiting} back={setAgencyView} />
       ) : (

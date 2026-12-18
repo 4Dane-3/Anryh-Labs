@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { getCrm, type CrmMemberRole } from "@/lib/crm/agency";
+import { getCrm, need, type CrmMemberRole } from "@/lib/crm/agency";
 import { addMember } from "@/lib/crm/team";
+import { isOmniEmail } from "@/lib/crm/access";
 import { cleanSlackId, crmSlackReady, slackHello } from "@/lib/crm/slack";
 import { connectAgencyVoice, disconnectAgencyVoice } from "@/lib/crm/voice";
 import { checkCalling, connectTwilio, disconnectTwilio, lookupTwilio, saveCallNotesKeys, saveGreeting, type TwilioNumber } from "@/lib/crm/calling";
@@ -24,6 +25,8 @@ const refresh = () => {
 export async function saveMyName(name: string): Promise<Result> {
   const ctx = await getCrm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "settings");
+  if (denied) return { ok: false, error: denied };
   const clean = name?.trim().replace(/\s+/g, " ").slice(0, 120) || null;
   if (!clean) return { ok: false, error: "Add your name. It signs the emails you send." };
   const { error } = await supabaseAdmin.from("crm_members").update({ name: clean }).eq("id", ctx.member.id);
@@ -36,6 +39,8 @@ export async function saveMyName(name: string): Promise<Result> {
 export async function saveMySlack(raw: string): Promise<Result> {
   const ctx = await getCrm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "settings");
+  if (denied) return { ok: false, error: denied };
   const id = raw?.trim() ? cleanSlackId(raw) : null;
   if (raw?.trim() && !id) return { ok: false, error: "That isn't a Slack member ID. It looks like U04ABCD1234." };
   const changed = id && id !== ctx.member.slack_user_id;
@@ -77,6 +82,12 @@ export async function inviteMember(input: { email: string; name?: string; role: 
   return r;
 }
 
+/** The Omni-Lord's own row: no one demotes or removes it. */
+async function isOmniMember(memberId: string) {
+  const { data } = await supabaseAdmin.from("crm_members").select("email").eq("id", memberId).maybeSingle();
+  return isOmniEmail(data?.email as string | undefined);
+}
+
 /** Owners can't remove or demote the last owner, so an agency always has someone who can manage it. */
 async function ownersLeft(agencyId: string, without: string) {
   const { count } = await supabaseAdmin.from("crm_members").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("role", "owner").neq("id", without);
@@ -88,6 +99,7 @@ export async function setMemberRole(memberId: string, next: string): Promise<Res
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can change roles." };
   if (!isUuid(memberId)) return { ok: false, error: "That person is gone." };
+  if (await isOmniMember(memberId)) return { ok: false, error: "No one can change the Uni-Dimensional Omni-Lord." };
   if (role(next) === "member" && (await ownersLeft(ctx.agency.id, memberId)) === 0) return { ok: false, error: "The agency needs at least one owner." };
   const { error } = await supabaseAdmin.from("crm_members").update({ role: role(next) }).eq("agency_id", ctx.agency.id).eq("id", memberId);
   if (error) return { ok: false, error: "Couldn't change that." };
@@ -101,8 +113,9 @@ export async function removeMember(memberId: string): Promise<Result> {
   if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can remove people." };
   if (!isUuid(memberId)) return { ok: false, error: "That person is gone." };
   if (memberId === ctx.member.id) return { ok: false, error: "You can't remove yourself." };
-  const { data: m } = await supabaseAdmin.from("crm_members").select("role").eq("agency_id", ctx.agency.id).eq("id", memberId).maybeSingle();
+  const { data: m } = await supabaseAdmin.from("crm_members").select("role, email").eq("agency_id", ctx.agency.id).eq("id", memberId).maybeSingle();
   if (!m) return { ok: false, error: "That person is gone." };
+  if (isOmniEmail(m.email as string)) return { ok: false, error: "No one can remove the Uni-Dimensional Omni-Lord." };
   if (m.role === "owner" && (await ownersLeft(ctx.agency.id, memberId)) === 0) return { ok: false, error: "The agency needs at least one owner." };
   const { error } = await supabaseAdmin.from("crm_members").delete().eq("agency_id", ctx.agency.id).eq("id", memberId);
   if (error) return { ok: false, error: "Couldn't remove them." };

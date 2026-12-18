@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 
 const TONE_TEXT = { neutral: "text-fg", accent: "text-brand", good: "text-good", bad: "text-bad" } as const;
 
-export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice, calling }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopyView & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice; calling: CallingView }) {
+export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice, calling, can = { delete: true, emails: true, calls: true } }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopyView & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice; calling: CallingView; can?: { delete: boolean; emails: boolean; calls: boolean } }) {
   const router = useRouter();
   const phoneCall = useCrmCall(client.id);
   const canCall = calling.enabled && !!client.phone;
@@ -102,15 +102,13 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
             <Button size="sm" variant={canCall ? "secondary" : "primary"} onClick={() => setModal("meeting")}>
               <CalendarPlus /> Schedule meeting
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => setModal("info")}>
-              <Send /> Send info email
-            </Button>
-            {voice.home ? (
-              <Link href="/admin/demo-call" className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-ink-high px-3 text-[13px] font-medium hover:bg-white/[0.06] [&_svg]:size-4">
-                <AudioLines /> Demo call
-              </Link>
-            ) : (
-              <Button size="sm" variant="secondary" onClick={() => setModal("demo")}>
+            {can.emails && (
+              <Button size="sm" variant="secondary" onClick={() => setModal("info")}>
+                <Send /> Send info email
+              </Button>
+            )}
+            {can.calls && (
+              <Button size="sm" variant="secondary" onClick={() => setModal("demo")} title={voice.home ? "Emma calls them now, as a hair clinic" : "Your agent calls them now"}>
                 <AudioLines /> Demo call
               </Button>
             )}
@@ -127,23 +125,25 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
             <Button size="sm" variant="ghost" onClick={() => setModal("edit")}>
               <Pencil /> Edit
             </Button>
-            <span aria-hidden className="mx-1 h-5 w-px bg-line" />
-            <Button
-              size="sm"
-              variant="danger"
-              title={`Delete ${label}`}
-              disabled={pending}
-              onClick={async () => {
-                if (!(await ask({ title: `Delete ${label}?`, body: "Their notes and meetings go too. You can undo it for 10 minutes.", confirm: "Delete client", danger: true }))) return;
-                start(async () => {
-                  const r = await deleteClient(client.id);
-                  if (!r.ok) return tell("Couldn't delete the client", r.error);
-                  router.push(r.trashId ? `/crm/clients?undo=${r.trashId}&n=1` : "/crm/clients");
-                });
-              }}
-            >
-              <Trash2 /> Delete
-            </Button>
+            {can.delete && <span aria-hidden className="mx-1 h-5 w-px bg-line" />}
+            {can.delete && (
+              <Button
+                size="sm"
+                variant="danger"
+                title={`Delete ${label}`}
+                disabled={pending}
+                onClick={async () => {
+                  if (!(await ask({ title: `Delete ${label}?`, body: "Their notes and meetings go too. You can undo it for 10 minutes.", confirm: "Delete client", danger: true }))) return;
+                  start(async () => {
+                    const r = await deleteClient(client.id);
+                    if (!r.ok) return tell("Couldn't delete the client", r.error);
+                    router.push(r.trashId ? `/crm/clients?undo=${r.trashId}&n=1` : "/crm/clients");
+                  });
+                }}
+              >
+                <Trash2 /> Delete
+              </Button>
+            )}
           </div>
         </div>
       </div>

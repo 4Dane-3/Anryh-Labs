@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { getAgentBySlug, type Agent } from "@/lib/booking/data";
 import { actingAgent } from "@/lib/accounts/acting";
+import { isOmniEmail, omniEmails } from "@/lib/crm/access";
 
 /** Local development only: skip login and act as this agent. Ignored in production builds. */
 export function devAgentSlug() {
@@ -77,17 +78,34 @@ export async function requireSetUpAgent(): Promise<Agent> {
   return agent;
 }
 
-/** Anryh Labs staff (by verified email in ANRYH_ADMIN_EMAILS): the admin dashboard, AI budgets, Review now. */
-export const isAnryhAdmin = cache(async () => {
-  // Local development only, to try the admin dashboard without a staff login
-  if (process.env.NODE_ENV === "development" && process.env.DEV_ADMIN === "1") return true;
-  const admins = (process.env.ANRYH_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  if (!admins.length) return false;
+/** The signed-in person's verified email, lowercased (null when signed out or unverified). */
+const verifiedEmail = cache(async () => {
   const supabase = await createSupabaseServer();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  return !!user?.email && !!user.email_confirmed_at && admins.includes(user.email.toLowerCase());
+  return user?.email && user.email_confirmed_at ? user.email.toLowerCase() : null;
+});
+
+/**
+ * The Uni-Dimensional Omni-Lord (by verified email in ANRYH_OMNI_EMAILS): everything staff have, plus every
+ * agency's CRM and everyone's access in it (lib/crm/access.ts). Local dev: DEV_ADMIN=1 with DEV_OMNI=1.
+ */
+export const isOmniLord = cache(async () => {
+  if (process.env.NODE_ENV === "development" && process.env.DEV_ADMIN === "1") return process.env.DEV_OMNI === "1";
+  if (!omniEmails().length) return false;
+  return isOmniEmail(await verifiedEmail());
+});
+
+/** Anryh Labs staff (by verified email in ANRYH_ADMIN_EMAILS), and the Omni-Lord: the admin dashboard, AI budgets, Review now. */
+export const isAnryhAdmin = cache(async () => {
+  // Local development only, to try the admin dashboard without a staff login
+  if (process.env.NODE_ENV === "development" && process.env.DEV_ADMIN === "1") return true;
+  if (await isOmniLord()) return true;
+  const admins = (process.env.ANRYH_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  if (!admins.length) return false;
+  const email = await verifiedEmail();
+  return !!email && admins.includes(email);
 });
 
 /** The cookie set by /admin/view/<slug>; the proxy keeps the dashboard read-only while it's present. */
