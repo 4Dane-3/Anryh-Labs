@@ -18,7 +18,8 @@ import { runEmmaDemo } from "@/lib/voice/emma-demo";
 type Result = { ok: true; message: string; simulated: boolean } | { ok: false; error: string };
 
 export type CrmDemoCallInput = {
-  clientId: string;
+  /** The client it's for (the call is noted on them), or null from the sidebar's Demo call */
+  clientId: string | null;
   phone: string;
   firstName: string;
   company: string; // the business the agent speaks for
@@ -26,6 +27,13 @@ export type CrmDemoCallInput = {
   interest: string; // what the caller asked about, as the agent should hear it
   consent: boolean;
 };
+
+/** The client a demo is for: null when there isn't one, false when the id doesn't belong to this agency. */
+async function clientFor(agencyId: string, id: string | null | undefined): Promise<{ id: string } | null | false> {
+  if (!id) return null;
+  const { data } = await supabaseAdmin.from("crm_clients").select("id").eq("agency_id", agencyId).eq("id", id).maybeSingle();
+  return data ? { id: data.id as string } : false;
+}
 
 const clean = (s: unknown, max: number) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ").slice(0, max) : "");
 
@@ -47,8 +55,8 @@ export async function placeCrmDemoCall(input: CrmDemoCallInput): Promise<Result>
   const company = clean(input.company, 80);
   if (!company) return { ok: false, error: "Add the company name the agent speaks for." };
 
-  const { data: client } = await supabaseAdmin.from("crm_clients").select("id").eq("agency_id", ag).eq("id", input.clientId).maybeSingle();
-  if (!client) return { ok: false, error: "That client is gone." };
+  const client = await clientFor(ag, input.clientId);
+  if (client === false) return { ok: false, error: "That client is gone." };
   const settings = await getSettings(ag);
 
   const result = await placeOutboundCall(
@@ -60,20 +68,22 @@ export async function placeCrmDemoCall(input: CrmDemoCallInput): Promise<Result>
       interest: clean(input.interest, 200),
       caller_name: senderName(ctx.member, settings.from_name),
       agency_name: ctx.agency.name,
-      client_id: client.id,
+      client_id: client?.id ?? "",
       demo: "true",
     },
     { agentId: creds.agentId, apiKey: creds.apiKey, phoneNumberId: creds.phoneNumberId, provider: creds.provider },
   );
   if (!result.ok) return { ok: false, error: `The call didn't start: ${result.error}` };
 
-  await supabaseAdmin.from("crm_notes").insert({
-    agency_id: ag,
-    client_id: client.id,
-    body: `Demo call ${result.simulated ? "simulated (not dialed)" : "placed"} to ${displayPhone(phone)} as ${company}.`,
-    author: ctx.member.email,
-  });
-  revalidatePath(`/crm/clients/${client.id}`);
+  if (client) {
+    await supabaseAdmin.from("crm_notes").insert({
+      agency_id: ag,
+      client_id: client.id,
+      body: `Demo call ${result.simulated ? "simulated (not dialed)" : "placed"} to ${displayPhone(phone)} as ${company}.`,
+      author: ctx.member.email,
+    });
+    revalidatePath(`/crm/clients/${client.id}`);
+  }
   return result.simulated
     ? { ok: true, simulated: true, message: "Simulated, nothing was dialed (outside production the app only dials VOICE_TEST_NUMBER, and only with VOICE_LIVE_CALLS=1)." }
     : { ok: true, simulated: false, message: `Your agent is calling ${displayPhone(phone)} now${creds.phoneNumber ? ` from ${creds.phoneNumber}` : ""}.` };
@@ -95,8 +105,8 @@ async function demoAccountId(): Promise<string | null> {
 /** Anryh Labs' team: Emma calls the prospect as a hair clinic, from the client's page in the CRM. */
 async function emmaDemo(by: string, agencyId: string, input: CrmDemoCallInput): Promise<Result> {
   if (!input.consent) return { ok: false, error: "Only call someone who has said yes to the call." };
-  const { data: client } = await supabaseAdmin.from("crm_clients").select("id").eq("agency_id", agencyId).eq("id", input.clientId).maybeSingle();
-  if (!client) return { ok: false, error: "That client is gone." };
+  const client = await clientFor(agencyId, input.clientId);
+  if (client === false) return { ok: false, error: "That client is gone." };
   const accountId = await demoAccountId();
   if (!accountId) return { ok: false, error: "There's no demo account for Emma's demo leads. Add an account with \"Demo\" in its name, or set CRM_DEMO_ACCOUNT_SLUG." };
   const settings = await getSettings(agencyId);
@@ -119,6 +129,7 @@ async function emmaDemo(by: string, agencyId: string, input: CrmDemoCallInput): 
     `Demo call placed from the CRM by ${by}. The person asked for this call.`,
   );
   if (!result.ok) return result;
+  if (!client) return result;
   const phone = usPhone(input.phone ?? "");
   await supabaseAdmin.from("crm_notes").insert({
     agency_id: agencyId,

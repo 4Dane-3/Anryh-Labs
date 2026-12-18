@@ -8,6 +8,7 @@ import { getAgencyVoice } from "@/lib/crm/voice";
 import { getCallingStatus } from "@/lib/crm/calling";
 import { getEmailStatus } from "@/lib/crm/email-sending";
 import { slackInvite } from "@/lib/crm/slack";
+import { CRM_PAGE } from "@/lib/crm/page-frame";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings · CRM" };
@@ -16,7 +17,7 @@ export default async function CrmSettingsPage() {
   const ctx = await requireTab("settings");
   const [members, settings, voice, calling, email] = await Promise.all([listMembers(ctx.agency.id), getSettings(ctx.agency.id), getAgencyVoice(ctx.agency.id), getCallingStatus(ctx.agency.id, ctx.agency.is_home), getEmailStatus(ctx.agency.id, ctx.agency.is_home)]);
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
+    <div className={`${CRM_PAGE} space-y-6`}>
       <PageHead eyebrow="CRM" title="Settings" description={<>Your name signs the emails you send, and Migz pings you in Slack. Owners manage the agency, its team, email, calling and its voice agent.</>} />
       <CrmSettingsView
         me={{ id: ctx.member.id, email: ctx.member.email, name: ctx.member.name, slack: ctx.member.slack_user_id ?? "", avatar: ctx.member.avatar_url ?? null }}

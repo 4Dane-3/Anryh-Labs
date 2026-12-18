@@ -59,14 +59,10 @@ export type CrmContext = {
   access: Access;
   /** May set access in this agency: the Omni-Lord, or an owner who has the right (for their members) */
   canSetAccess: boolean;
-  /** Staff seeing the CRM as the agency's team does (the "View as agency" switch). Never set for anyone else. */
-  agencyView: boolean;
 };
 
 /** Staff-only: the agency staff opened from /admin/agencies. */
 export const CRM_AGENCY_COOKIE = "crm_agency";
-/** Staff switched to seeing the CRM as the agency's own team does: its top bar, no staff-only parts */
-export const CRM_AGENCY_VIEW_COOKIE = "crm_agency_view";
 
 /** The CRM migration with agencies (20261226000000) hasn't run yet. */
 export class CrmNotReady extends Error {}
@@ -118,14 +114,13 @@ export const getCrm = cache(async (): Promise<CrmContext | null> => {
     const access = omni ? fullAccess() : resolveAccess(member.role, member.access);
     const ownerRight = member.role === "owner" && member.can_set_access !== false;
     const jar = await cookies();
-    const agencyView = jar.get(CRM_AGENCY_VIEW_COOKIE)?.value === "1";
     // Helping another agency?
     const visitId = jar.get(CRM_AGENCY_COOKIE)?.value;
     if (visitId && visitId !== home.id && /^[0-9a-f-]{36}$/i.test(visitId)) {
       const { data: other } = await supabaseAdmin.from("crm_agencies").select("*").eq("id", visitId).maybeSingle();
-      if (other) return { agency: other as CrmAgency, member, staff, visiting: true, canManage: access.manage, agencyView, omni, access, canSetAccess: omni };
+      if (other) return { agency: other as CrmAgency, member, staff, visiting: true, canManage: access.manage, omni, access, canSetAccess: omni };
     }
-    return { agency: home, member, staff, visiting: false, canManage: access.manage, agencyView, omni, access, canSetAccess: omni || ownerRight };
+    return { agency: home, member, staff, visiting: false, canManage: access.manage, omni, access, canSetAccess: omni || ownerRight };
   }
 
   if (!user || !user.email || !user.email_confirmed_at) return null;
@@ -149,7 +144,7 @@ export const getCrm = cache(async (): Promise<CrmContext | null> => {
   if (!agency) return null;
   const m = member as CrmMember;
   const access = resolveAccess(m.role, m.access);
-  return { agency: agency as CrmAgency, member: m, staff: false, visiting: false, canManage: access.manage, agencyView: false, omni: false, access, canSetAccess: m.role === "owner" && m.can_set_access !== false };
+  return { agency: agency as CrmAgency, member: m, staff: false, visiting: false, canManage: access.manage, omni: false, access, canSetAccess: m.role === "owner" && m.can_set_access !== false };
 });
 
 /** Why they can't do this (to show them), or null when they can. Any one of the perms is enough. */

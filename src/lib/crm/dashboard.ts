@@ -3,6 +3,7 @@ import { DateTime } from "luxon";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { clientLabel, dayIn, STATUS_LABEL, CLIENT_STATUSES, type ClientStatus } from "@/lib/crm/types";
 import { change, perDay, rankMyDay, type MyDayItem } from "@/lib/crm/dashboard-core";
+import { isOmniEmail } from "@/lib/crm/access";
 
 // What the CRM dashboard shows for an agency, in a handful of queries: My Day, the numbers, two charts,
 // the pipeline, upcoming meetings, follow-ups going out, recent activity and the team.
@@ -107,6 +108,6 @@ export async function getDashboard(agencyId: string, timezone: string, memberId:
     upcoming: ((upcoming.data ?? []) as unknown as { id: string; title: string; starts_at: string; ends_at: string; status: string; meeting_url: string | null; client: Ref }[]).map((m) => ({ id: m.id, title: m.title, startsAt: m.starts_at, status: m.status, url: m.meeting_url, clientLabel: label(m.client), clientId: m.client?.id ?? null })),
     followups: ((followups.data ?? []) as unknown as { client_id: string; cadence: string; sent_count: number; max_emails: number; next_send_at: string | null; client: Ref }[]).map((f) => ({ clientId: f.client_id, clientLabel: label(f.client), sent: f.sent_count, max: f.max_emails, next: f.next_send_at, cadence: f.cadence })),
     activity,
-    team: memberRows.map((m) => ({ id: m.id, name: m.name, email: m.email, avatar: m.avatar_url ?? null, role: m.role })),
+    team: memberRows.map((m) => ({ id: m.id, name: m.name, email: m.email, avatar: m.avatar_url ?? null, role: m.role, omni: isOmniEmail(m.email) })),
   };
 }

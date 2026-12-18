@@ -128,7 +128,7 @@ export async function connectVoice(input: { apiKey: string; agentId: string; pho
   const ctx = await getCrm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can connect ElevenLabs." };
-  if (ctx.agency.is_home) return { ok: false, error: "Anryh Labs' demo calls use Emma: Admin → Voice." };
+  if (ctx.agency.is_home) return { ok: false, error: "Anryh Labs' demo calls use Emma, already set up: press Demo call in the sidebar." };
   const r = await connectAgencyVoice({ agencyId: ctx.agency.id, apiKey: input.apiKey ?? "", agentId: input.agentId ?? "", phoneNumberId: input.phoneNumberId ?? "", by: ctx.member.email });
   if (!r.ok) return r;
   refresh();
