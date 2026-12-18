@@ -6,6 +6,7 @@ import { zoomReady } from "@/lib/crm/zoom";
 import { CalendarView } from "@/components/admin/crm/CalendarView";
 import { NeedsMigration } from "@/components/admin/crm/NeedsMigration";
 import { requireTab } from "@/lib/crm/agency";
+import { CRM_PAGE } from "@/lib/crm/page-frame";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar · CRM" };
@@ -24,7 +25,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const to = view === "month" ? anchor.endOf("month").plus({ days: 14 }) : anchor.plus({ days: 8 });
   const [{ ready, meetings }, clients, callbacks] = await Promise.all([getMeetingsBetween(ag, from.toUTC().toISO()!, to.toUTC().toISO()!), getClientOptions(ag), getCallbacksBetween(ag, from.toUTC().toISO()!, to.toUTC().toISO()!)]);
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
+    <div className={`${CRM_PAGE} space-y-6`}>
       <PageHead eyebrow="Sales" title="Calendar" description={<>Meetings with your clients, and the people to call back. Each invite has a Confirm button; you&apos;ll see here who confirmed.</>} />
       {ready ? <CalendarView view={view} anchor={anchor.toISODate()!} meetings={meetings} callbacks={callbacks} clients={clients} settings={settings} zoom={zoomReady() && agency.is_home} appUrl={appUrl()} /> : <NeedsMigration />}
     </div>

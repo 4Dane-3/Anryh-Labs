@@ -1,5 +1,6 @@
 "use client";
 
+import { OMNI_TITLE } from "@/lib/crm/access";
 import { useEffect, useState, useTransition } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { DateTime } from "luxon";
@@ -350,7 +351,7 @@ function AccountsPanel({ data }: { data: AdminOverview }) {
   );
 }
 
-export function AdminView({ initial }: { initial: AdminOverview }) {
+export function AdminView({ initial, omni = false }: { initial: AdminOverview; omni?: boolean }) {
   const { data, setData, now } = useOverview(initial);
   const [pending, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
@@ -366,7 +367,7 @@ export function AdminView({ initial }: { initial: AdminOverview }) {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
       <PageHead
-        eyebrow="Anryh Labs staff"
+        eyebrow={omni ? OMNI_TITLE : "Anryh Labs staff"}
         title="Overview"
         description="Every agent's account at a glance, what Migz is doing right now, and anything failing or paused."
         action={

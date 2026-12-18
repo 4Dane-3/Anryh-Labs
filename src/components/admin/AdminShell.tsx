@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -10,8 +10,6 @@ import {
   BarChart3,
   BellRing,
   Building2,
-  CalendarDays,
-  Clapperboard,
   Gauge,
   HeartHandshake,
   LayoutDashboard,
@@ -19,19 +17,17 @@ import {
   Menu,
   PhoneCall,
   Search,
-  Settings,
-  Users,
   UsersRound,
   Wallet,
   X,
   PhoneIncoming,
   Megaphone,
-  Eye,
   KeyRound,
 } from "lucide-react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { AnryhMark } from "@/components/brand/AnryhMark";
 import { cn } from "@/lib/utils";
+import { OMNI_TITLE } from "@/lib/crm/access";
 
 /** The Omni-Lord's Access page, in the Sales group of the menu (only for them) */
 const ACCESS_PLACE: Place = { href: "/admin/access", label: "Access", icon: KeyRound, hint: "Who opens and does what, everywhere" };
@@ -61,11 +57,7 @@ const GROUPS: Group[] = [
     id: "sales",
     label: "Sales",
     places: [
-      { href: "/crm/dashboard", label: "CRM dashboard", icon: LayoutDashboard, hint: "My Day and the numbers" },
-      { href: "/crm/clients", label: "Clients", icon: Users, hint: "Your CRM" },
-      { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, hint: "Meetings and invites" },
-      { href: "/crm/content", label: "Content", icon: Clapperboard, hint: "Drop in a video, get it edited" },
-      { href: "/crm/settings", label: "CRM settings", icon: Settings, hint: "Your name, your team" },
+      { href: "/crm", label: "Open the CRM", icon: LayoutDashboard, hint: "Clients, calendar, content: its own app" },
       { href: "/admin/agencies", label: "Agencies", icon: Building2, hint: "Other agencies on the CRM" },
     ],
   },
@@ -89,9 +81,7 @@ const GROUPS: Group[] = [
 const PILL = [
   { href: "/admin", label: "Overview", icon: Gauge, match: (p: string) => p === "/admin" },
   { href: "/admin/accounts", label: "Accounts", icon: Megaphone, match: (p: string) => p.startsWith("/admin/accounts") },
-  { href: "/crm/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/crm/dashboard") || p.startsWith("/crm/clients") || p.startsWith("/crm/settings") || p.startsWith("/admin/agencies") },
-  { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, match: (p: string) => p.startsWith("/crm/calendar") },
-  { href: "/crm/content", label: "Content", icon: Clapperboard, match: (p: string) => p.startsWith("/crm/content") },
+  { href: "/admin/agencies", label: "Agencies", icon: Building2, match: (p: string) => p.startsWith("/admin/agencies") },
   { href: "/admin/competitors", label: "Competitors", icon: Crosshair, match: (p: string) => p.startsWith("/admin/competitors") },
   { href: "/admin/demo-call", label: "Voice", icon: PhoneCall, match: (p: string) => p.startsWith("/admin/demo-call") || p.startsWith("/admin/inbound") },
 ];
@@ -200,9 +190,8 @@ function MenuSheet({ onClose, omni }: { onClose: () => void; omni: boolean }) {
 }
 
 /** The admin's top bar: same glass as the agent dashboard, in orange. Name left, the four places in a pill, menu right. */
-export function AdminTopBar({ agencyView, omni = false }: { agencyView?: (on: boolean, path: string) => Promise<void>; omni?: boolean } = {}) {
+export function AdminTopBar({ omni = false }: { omni?: boolean } = {}) {
   const pathname = usePathname();
-  const [switching, startSwitch] = useTransition();
   const [menu, setMenu] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
@@ -232,9 +221,11 @@ export function AdminTopBar({ agencyView, omni = false }: { agencyView?: (on: bo
         <Link href="/admin" className="flex items-center gap-2.5 justify-self-start text-[17px] font-semibold tracking-tight text-fg">
           <AnryhMark className="size-6 shrink-0 text-brand" />
           anryh labs
-          <span title={omni ? "Uni-Dimensional Omni-Lord" : undefined} className="rounded-full bg-brand px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-fg">
-            {omni ? "udol" : "admin"}
-          </span>
+          {omni ? (
+            <span className="whitespace-nowrap rounded-full bg-brand px-2 py-0.5 text-[11px] font-semibold text-brand-fg">{OMNI_TITLE}</span>
+          ) : (
+            <span className="rounded-full bg-brand px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-fg">admin</span>
+          )}
         </Link>
 
         <nav aria-label="Admin" className="hidden items-center gap-0.5 rounded-2xl border border-white/20 bg-white/10 p-1 backdrop-blur-xl lg:flex">
@@ -253,18 +244,13 @@ export function AdminTopBar({ agencyView, omni = false }: { agencyView?: (on: bo
         </nav>
 
         <div className="flex items-center gap-2 justify-self-end">
-          {agencyView && (
-            <button
-              type="button"
-              disabled={switching}
-              onClick={() => startSwitch(() => agencyView(true, pathname))}
-              title="See this CRM the way the agency's team does"
-              aria-label="View as agency"
-              className="flex h-11 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-3 text-[13px] text-fg-muted backdrop-blur-xl transition-colors hover:bg-white/15 hover:text-fg"
-            >
-              <Eye className="size-4" /> <span className="hidden whitespace-nowrap xl:inline">{switching ? "Switching…" : "View as agency"}</span>
-            </button>
-          )}
+          <Link
+            href="/crm"
+            title="Open your CRM"
+            className="flex h-11 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-3 text-[13px] text-fg-muted backdrop-blur-xl transition-colors hover:bg-white/15 hover:text-fg"
+          >
+            <LayoutDashboard className="size-4" /> <span className="hidden whitespace-nowrap xl:inline">CRM</span>
+          </Link>
           <button
             type="button"
             onClick={() => setMenu(true)}

@@ -36,19 +36,22 @@ import { saveDashboardLayout } from "@/app/crm/dashboard/actions";
 import { DEFAULT_LAYOUT, moveWidget, WIDGETS, type Layout, type MyDayKind, type WidgetId } from "@/lib/crm/dashboard-core";
 import type { DashboardData } from "@/lib/crm/dashboard";
 import { cn } from "@/lib/utils";
+import { OMNI_TITLE } from "@/lib/crm/access";
 
 type Me = { name: string | null; email: string; avatar: string | null };
 type Can = { clients: boolean; calendar: boolean };
 
+// A 12-column grid: wide cards take 8, narrow ones 4, the numbers the whole row. Recent activity is two rows
+// tall, so follow-ups and the team stack beside it. Dense packing fills any hole left by a hidden card.
 const SPAN: Record<WidgetId, string> = {
-  myday: "lg:col-span-2",
-  stats: "lg:col-span-3",
-  activity_chart: "lg:col-span-2",
-  pipeline: "",
-  upcoming: "",
-  followups: "",
-  recent: "lg:col-span-2",
-  team: "",
+  stats: "xl:col-span-12",
+  myday: "xl:col-span-8",
+  upcoming: "xl:col-span-4",
+  activity_chart: "xl:col-span-8",
+  pipeline: "xl:col-span-4",
+  recent: "xl:col-span-8 xl:row-span-2",
+  followups: "xl:col-span-4",
+  team: "xl:col-span-4",
 };
 
 export function DashboardView({ data, me, agencyName, layout: saved, can }: { data: DashboardData; me: Me; agencyName: string; layout: Layout; can: Can }) {
@@ -73,7 +76,7 @@ export function DashboardView({ data, me, agencyName, layout: saved, can }: { da
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="space-y-6">
+      <div className="space-y-5">
         <header className="flex flex-wrap items-center gap-4">
           <PersonAvatar name={me.name} email={me.email} src={me.avatar} className="size-12 ring-2 ring-white/15" />
           <div className="min-w-0 flex-1">
@@ -127,9 +130,9 @@ export function DashboardView({ data, me, agencyName, layout: saved, can }: { da
         </header>
         {note && <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{note}</p>}
 
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid grid-flow-row-dense gap-5 md:grid-cols-2 xl:grid-cols-12">
           {shown.map((id, i) => (
-            <div key={id} className={cn("relative min-w-0", SPAN[id])}>
+            <div key={id} className={cn("relative min-w-0", id === "stats" && "md:col-span-2", SPAN[id])}>
               {arranging && (
                 <div className="absolute right-3 top-3 z-10 flex gap-1">
                   <Button size="icon" variant="secondary" className="size-7" disabled={i === 0} aria-label="Move up" onClick={() => save(moveWidget(layout, id, -1))}>
@@ -144,7 +147,7 @@ export function DashboardView({ data, me, agencyName, layout: saved, can }: { da
             </div>
           ))}
           {!shown.length && (
-            <Card className="lg:col-span-3">
+            <Card className="md:col-span-2 xl:col-span-12">
               <CardContent className="py-10 text-center text-sm text-muted-foreground">Every widget is hidden. Turn some back on from Customize.</CardContent>
             </Card>
           )}
@@ -270,7 +273,7 @@ function Stat({ title, value, footer, trend, href, icon: Icon }: { title: string
 function Stats({ data }: { data: DashboardData }) {
   const s = data.stats;
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid h-full grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
       <Stat title="New leads this week" value={String(s.newLeads.value)} trend={s.newLeads.change} footer="vs. the 7 days before" href="/crm/clients?status=lead" icon={UserPlus} />
       <Stat title="Calls this week" value={String(s.calls.value)} trend={s.calls.change} footer={`${s.calls.mine} by you`} href="/crm/clients" icon={Phone} />
       <Stat title="Meetings next 7 days" value={String(s.meetingsWeek)} footer="invited or confirmed" href="/crm/calendar" icon={CalendarCheck} />
@@ -292,9 +295,9 @@ function ActivityChart({ data }: { data: DashboardData }) {
         <CardTitle>Leads and calls</CardTitle>
         <CardDescription>Every day for the last 14 days</CardDescription>
       </CardHeader>
-      <CardContent className="px-2 sm:px-6">
+      <CardContent className="flex flex-1 flex-col px-2 sm:px-6">
         {total ? (
-          <ChartContainer config={chartConfig} className="aspect-auto h-[240px] w-full">
+          <ChartContainer config={chartConfig} className="aspect-auto min-h-[240px] w-full flex-1">
             <AreaChart data={data.chart} margin={{ left: 4, right: 4 }}>
               <defs>
                 <linearGradient id="fillLeads" x1="0" y1="0" x2="0" y2="1">
@@ -491,7 +494,7 @@ function Team({ data, me }: { data: DashboardData; me: Me }) {
                 {m.name || m.email}
                 {m.email === me.email && <span className="text-[12px] text-muted-foreground"> (you)</span>}
               </p>
-              <p className="truncate text-[12px] text-muted-foreground">{m.role === "owner" ? "Owner" : "Member"}</p>
+              <p className={cn("truncate text-[12px]", m.omni ? "text-primary" : "text-muted-foreground")}>{m.omni ? OMNI_TITLE : m.role === "owner" ? "Owner" : "Member"}</p>
             </div>
           </div>
         ))}

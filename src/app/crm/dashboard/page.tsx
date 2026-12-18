@@ -4,6 +4,7 @@ import { getSettings } from "@/lib/crm/data";
 import { getDashboard } from "@/lib/crm/dashboard";
 import { readLayout } from "@/lib/crm/dashboard-core";
 import { DashboardView } from "@/components/crm/dashboard/DashboardView";
+import { CRM_PAGE } from "@/lib/crm/page-frame";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Dashboard · CRM" };
@@ -15,7 +16,7 @@ export default async function CrmDashboardPage() {
   const settings = await getSettings(ctx.agency.id);
   const data = await getDashboard(ctx.agency.id, settings.timezone, ctx.member.id);
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 pb-16 pt-6 sm:px-8">
+    <div className={CRM_PAGE}>
       <DashboardView
         data={data}
         me={{ name: ctx.member.name, email: ctx.member.email, avatar: ctx.member.avatar_url ?? null }}

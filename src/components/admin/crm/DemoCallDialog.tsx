@@ -10,7 +10,7 @@ import { Modal } from "@/components/admin/crm/shared";
 export type DemoVoice = { home: boolean; connected: boolean; phoneNumber: string | null };
 
 /** The agency's own ElevenLabs agent calls the number typed in, right now: a live demo during the sales call. */
-export function DemoCallDialog({ open, onClose, client, voice }: { open: boolean; onClose: () => void; client: CrmClient; voice: DemoVoice }) {
+export function DemoCallDialog({ open, onClose, client, voice }: { open: boolean; onClose: () => void; client?: CrmClient; voice: DemoVoice }) {
   return (
     <Modal open={open} onClose={onClose} title="Demo call">
       {voice.connected ? (
@@ -36,8 +36,8 @@ export function DemoCallDialog({ open, onClose, client, voice }: { open: boolean
   );
 }
 
-function Form({ client, voice, onClose }: { client: CrmClient; voice: DemoVoice; onClose: () => void }) {
-  const [f, setF] = useState({ phone: client.phone ?? "", firstName: clientFirstName(client) ?? "", company: client.company ?? "", city: "", interest: "", consent: false });
+function Form({ client, voice, onClose }: { client?: CrmClient; voice: DemoVoice; onClose: () => void }) {
+  const [f, setF] = useState({ phone: client?.phone ?? "", firstName: (client && clientFirstName(client)) || "", company: client?.company ?? "", city: "", interest: "", consent: false });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: k === "consent" ? e.target.checked : e.target.value });
@@ -48,7 +48,7 @@ function Form({ client, voice, onClose }: { client: CrmClient; voice: DemoVoice;
         e.preventDefault();
         start(async () => {
           setMsg(null);
-          const r = await placeCrmDemoCall({ clientId: client.id, ...f });
+          const r = await placeCrmDemoCall({ clientId: client?.id ?? null, ...f });
           setMsg(r.ok ? { ok: true, text: r.message } : { ok: false, text: r.error });
         });
       }}

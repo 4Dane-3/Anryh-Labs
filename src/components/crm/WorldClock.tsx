@@ -124,7 +124,8 @@ function save(list: City[]) {
   window.dispatchEvent(new Event(CHANGED));
 }
 
-export function WorldClock() {
+/** `sidebar`: the CRM's left sidebar is showing on desktop, so the button sits just past it. */
+export function WorldClock({ sidebar = false }: { sidebar?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const raw = useSyncExternalStore(subscribe, readRaw, () => null);
   const cities = useMemo(() => parse(raw), [raw]);
@@ -181,7 +182,7 @@ export function WorldClock() {
   };
 
   return (
-    <div ref={box} className="fixed bottom-4 left-4 z-40 flex flex-col items-start gap-2">
+    <div ref={box} className={cn("fixed bottom-4 left-4 z-40 flex flex-col items-start gap-2", sidebar && "lg:left-[17rem]")}>
       {open && (
         <div role="dialog" aria-label="World clock" className="w-[min(340px,calc(100vw-32px))] rounded-[22px] border border-white/20 bg-[rgb(38_40_42/0.88)] p-2 text-fg shadow-2xl backdrop-blur-2xl">
           <div className="flex items-center justify-between px-3 pb-1 pt-2">

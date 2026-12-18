@@ -1,12 +1,13 @@
 import { getAdminOverview } from "@/lib/admin/overview";
 import { getMissedGuarantees } from "@/lib/dashboard/guarantee";
 import { AdminView } from "@/components/admin/AdminView";
+import { isOmniLord } from "@/lib/auth";
 import { GuaranteeReviews } from "@/components/admin/GuaranteeReviews";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const [overview, missed] = await Promise.all([getAdminOverview(), getMissedGuarantees().catch(() => [])]);
+  const [overview, missed, omni] = await Promise.all([getAdminOverview(), getMissedGuarantees().catch(() => []), isOmniLord()]);
   return (
     <>
       {missed.length > 0 && (
@@ -25,7 +26,7 @@ export default async function AdminPage() {
           />
         </div>
       )}
-      <AdminView initial={overview} />
+      <AdminView initial={overview} omni={omni} />
     </>
   );
 }

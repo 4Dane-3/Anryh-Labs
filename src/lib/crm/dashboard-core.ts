@@ -1,14 +1,16 @@
 // The CRM dashboard's pure parts: which widgets exist, a person's saved layout, and "My Day": the few things
 // that most need doing today, most urgent first. The data comes from dashboard.ts.
 
+// In the default order every row fills the width: the numbers across the top, then a wide card with a narrow
+// one beside it (My Day + meetings, chart + pipeline), then recent activity beside follow-ups and the team.
 export const WIDGETS = [
-  { id: "myday", label: "My Day", needs: [] },
   { id: "stats", label: "Numbers at a glance", needs: ["clients"] },
+  { id: "myday", label: "My Day", needs: [] },
+  { id: "upcoming", label: "Upcoming meetings", needs: ["calendar"] },
   { id: "activity_chart", label: "Leads and calls, last 14 days", needs: ["clients"] },
   { id: "pipeline", label: "Pipeline", needs: ["clients"] },
-  { id: "upcoming", label: "Upcoming meetings", needs: ["calendar"] },
-  { id: "followups", label: "Follow-ups going out", needs: ["clients"] },
   { id: "recent", label: "Recent activity", needs: ["clients"] },
+  { id: "followups", label: "Follow-ups going out", needs: ["clients"] },
   { id: "team", label: "Team", needs: [] },
 ] as const;
 export type WidgetId = (typeof WIDGETS)[number]["id"];

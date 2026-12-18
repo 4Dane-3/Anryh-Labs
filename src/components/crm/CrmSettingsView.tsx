@@ -23,6 +23,8 @@ type Member = MemberAccessView;
 export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, calling, email, visiting, members, omni = false }: { me: { id: string; email: string; name: string | null; slack: string; avatar?: string | null }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; calling: CallingStatus; email: EmailStatus; visiting: boolean; members: Member[]; omni?: boolean }) {
   return (
     <div className="space-y-6">
+      {/* Two even columns on wide screens (panels flow top to bottom, no gaps); one on phones */}
+      <div className="gap-6 xl:columns-2 [&>section]:mb-6 [&>section]:break-inside-avoid [&>section:last-child]:mb-0">
       <Panel id="you" className="scroll-mt-24">
         <PanelHeader title="You" description={visiting ? "Your own name, from your agency. It signs what you send while you're helping here." : "Your name signs the emails you send: the info email and your follow-ups."} />
         <div className="p-5">
@@ -62,13 +64,14 @@ export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voic
         <div className="p-5">
           {home ? (
             <p className="text-sm text-fg-muted">
-              Anryh Labs&apos; demo calls use Emma: <Link className="underline" href="/admin/demo-call">Admin → Voice</Link>.
+              Anryh Labs&apos; demo calls use Emma, already set up. Press Demo call in the sidebar, or on a client&apos;s page.
             </p>
           ) : (
             <VoiceForm voice={voice} canManage={canManage} />
           )}
         </div>
       </Panel>
+      </div>
 
       <Panel id="team" className="scroll-mt-24">
         <PanelHeader title="Team" description="Everyone who can sign in to this CRM. They all see the same clients and calendar. Access sets which tabs each person opens and what they can do." />
