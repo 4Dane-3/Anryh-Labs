@@ -55,6 +55,21 @@ export function CrmTopBar({ agencyName }: { agencyName: string }) {
   );
 }
 
+/** Staff seeing the CRM as the agency's team does: what this is, and the way back to the staff view. */
+export function AgencyViewBanner({ agencyName, visiting, back }: { agencyName: string; visiting: boolean; back: (on: boolean, path: string) => Promise<void> }) {
+  const pathname = usePathname();
+  const [pending, start] = useTransition();
+  return (
+    <div className="relative z-20 border-b border-brand/30 bg-brand/15 px-4 py-2 text-center text-[13px] text-fg sm:px-8">
+      You&apos;re seeing <strong>{agencyName}</strong>
+      {`${agencyName.endsWith("s") ? "'" : "'s"} CRM the way its team does.${visiting ? " Anything you change, they'll see." : ""} `}
+      <button disabled={pending} onClick={() => start(() => back(false, pathname))} className="ml-2 font-semibold text-brand underline-offset-2 hover:underline">
+        {pending ? "Switching…" : "Back to staff view"}
+      </button>
+    </div>
+  );
+}
+
 /** Staff looking at another agency's CRM: whose it is, and the way back. */
 export function VisitingBanner({ agencyName, leave }: { agencyName: string; leave: () => Promise<void> }) {
   const [pending, start] = useTransition();

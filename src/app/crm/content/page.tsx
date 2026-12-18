@@ -15,7 +15,7 @@ export default async function ContentPage() {
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
       <PageHead eyebrow="CRM" title="Content" description="Drop in a raw video, pick a style, and get it back edited and ready to post." />
-      {data.ready ? <ContentView {...data} staff={ctx.staff} canManage={ctx.canManage} /> : <NeedsMigration file={CONTENT_MIGRATION} />}
+      {data.ready ? <ContentView {...data} staff={ctx.staff && !ctx.agencyView} canManage={ctx.canManage} /> : <NeedsMigration file={CONTENT_MIGRATION} />}
     </div>
   );
 }

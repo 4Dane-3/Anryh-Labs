@@ -44,10 +44,14 @@ export type CrmContext = {
   visiting: boolean;
   /** Can manage the team and the agency's name: owners, and staff */
   canManage: boolean;
+  /** Staff seeing the CRM as the agency's team does (the "View as agency" switch). Never set for anyone else. */
+  agencyView: boolean;
 };
 
 /** Staff-only: the agency staff opened from /admin/agencies. */
 export const CRM_AGENCY_COOKIE = "crm_agency";
+/** Staff switched to seeing the CRM as the agency's own team does: its top bar, no staff-only parts */
+export const CRM_AGENCY_VIEW_COOKIE = "crm_agency_view";
 
 /** The CRM migration with agencies (20261226000000) hasn't run yet. */
 export class CrmNotReady extends Error {}
@@ -95,13 +99,15 @@ export const getCrm = cache(async (): Promise<CrmContext | null> => {
     if (!email) return null;
     const home = await getHomeAgency();
     const member = await staffMember(home, email, user?.id ?? null);
+    const jar = await cookies();
+    const agencyView = jar.get(CRM_AGENCY_VIEW_COOKIE)?.value === "1";
     // Helping another agency?
-    const visitId = (await cookies()).get(CRM_AGENCY_COOKIE)?.value;
+    const visitId = jar.get(CRM_AGENCY_COOKIE)?.value;
     if (visitId && visitId !== home.id && /^[0-9a-f-]{36}$/i.test(visitId)) {
       const { data: other } = await supabaseAdmin.from("crm_agencies").select("*").eq("id", visitId).maybeSingle();
-      if (other) return { agency: other as CrmAgency, member, staff, visiting: true, canManage: true };
+      if (other) return { agency: other as CrmAgency, member, staff, visiting: true, canManage: true, agencyView };
     }
-    return { agency: home, member, staff, visiting: false, canManage: true };
+    return { agency: home, member, staff, visiting: false, canManage: true, agencyView };
   }
 
   if (!user || !user.email || !user.email_confirmed_at) return null;
@@ -123,7 +129,7 @@ export const getCrm = cache(async (): Promise<CrmContext | null> => {
   if (!member) return null;
   const { data: agency } = await supabaseAdmin.from("crm_agencies").select("*").eq("id", member.agency_id).maybeSingle();
   if (!agency) return null;
-  return { agency: agency as CrmAgency, member: member as CrmMember, staff: false, visiting: false, canManage: member.role === "owner" };
+  return { agency: agency as CrmAgency, member: member as CrmMember, staff: false, visiting: false, canManage: member.role === "owner", agencyView: false };
 });
 
 /** The agency's owner hasn't finished /crm/setup yet (staff aren't held up by it). */

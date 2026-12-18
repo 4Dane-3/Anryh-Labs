@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { isAnryhAdmin } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { CRM_AGENCY_COOKIE, getCrm } from "@/lib/crm/agency";
+import { CRM_AGENCY_COOKIE, CRM_AGENCY_VIEW_COOKIE, getCrm } from "@/lib/crm/agency";
+import { safeNext } from "@/lib/safe-next";
 import { addMember } from "@/lib/crm/team";
 
 // Anryh Labs staff: add an agency to the CRM (with its first owner), and open an agency's CRM to help them.
@@ -48,6 +49,16 @@ export async function openAgency(agencyId: string) {
   if (!(await isAnryhAdmin()) || !/^[0-9a-f-]{36}$/i.test(agencyId)) return;
   (await cookies()).set(CRM_AGENCY_COOKIE, agencyId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 12 * 3600 });
   redirect("/crm/clients");
+}
+
+/** The "View as agency" switch (staff only): the CRM with the agency's own top bar, or back to the staff one. Stays on the page. */
+export async function setAgencyView(on: boolean, path: string) {
+  if (!(await isAnryhAdmin())) return;
+  const jar = await cookies();
+  if (on) jar.set(CRM_AGENCY_VIEW_COOKIE, "1", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 12 * 3600 });
+  else jar.delete(CRM_AGENCY_VIEW_COOKIE);
+  const back = safeNext(path);
+  redirect(back?.startsWith("/crm") ? back : "/crm/clients");
 }
 
 export async function leaveAgency() {
