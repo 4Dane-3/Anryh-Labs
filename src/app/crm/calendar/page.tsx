@@ -5,14 +5,14 @@ import { appUrl } from "@/lib/crm/email";
 import { zoomReady } from "@/lib/crm/zoom";
 import { CalendarView } from "@/components/admin/crm/CalendarView";
 import { NeedsMigration } from "@/components/admin/crm/NeedsMigration";
-import { requireCrm } from "@/lib/crm/agency";
+import { requireTab } from "@/lib/crm/agency";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar · CRM" };
 
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ view?: string; d?: string }> }) {
   const sp = await searchParams;
-  const { agency } = await requireCrm();
+  const { agency } = await requireTab("calendar");
   const ag = agency.id;
   const settings = await getSettings(ag);
   const tz = settings.timezone;

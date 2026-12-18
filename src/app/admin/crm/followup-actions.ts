@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { firstNameOf, getCrm } from "@/lib/crm/agency";
+import { firstNameOf, getCrm, need } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getFollowUpCopy, getSettings } from "@/lib/crm/data";
 import { appUrl, describeOutcome, unsubscribeUrl } from "@/lib/crm/email";
@@ -32,6 +32,8 @@ const NEEDS_MIGRATION = "Run migration 20261206000000_crm_follow_up_emails.sql f
 export async function startFollowUps(input: { clientIds: string[]; cadence: string; maxEmails: number; sendFirstNow: boolean }): Promise<Result<{ started: number; skipped: number }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "emails");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const by = ctx.member.email;
   if (!isCadence(input.cadence)) return { ok: false, error: "Pick how often." };
@@ -92,6 +94,8 @@ export async function startFollowUps(input: { clientIds: string[]; cadence: stri
 export async function setFollowUpState(clientId: string, action: "pause" | "resume" | "stop"): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "emails");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   if (!isUuid(clientId)) return { ok: false, error: "Unknown client." };
   const now = Date.now();
@@ -114,6 +118,8 @@ export async function setFollowUpState(clientId: string, action: "pause" | "resu
 export async function changeFollowUp(clientId: string, input: { cadence: string; maxEmails: number }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "emails");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   if (!isCadence(input.cadence)) return { ok: false, error: "Pick how often." };
   const max = Math.round(Number(input.maxEmails));
@@ -137,6 +143,8 @@ export async function changeFollowUp(clientId: string, input: { cadence: string;
 export async function sendFollowUpNow(clientId: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "emails");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   if (!isUuid(clientId)) return { ok: false, error: "Unknown client." };
   const r = await sendNextFollowUp(clientId, { agencyId: ag });
@@ -148,6 +156,8 @@ export async function sendFollowUpNow(clientId: string): Promise<Result> {
 export async function previewFollowUp(input: { clientId?: string | null; step: number; total: number; cadence?: string; copy?: CopyInput }): Promise<Result<{ subject: string; html: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const [settings, saved] = await Promise.all([getSettings(ag), getFollowUpCopy(ag)]);
   let client = { name: "Dr. Jane Smith", company: ctx.agency.is_home ? "Example Hair Clinic" : "Rivera & Co", email_token: "preview" } as { name: string | null; company: string | null; email_token: string | null };
@@ -171,6 +181,8 @@ type CopyInput = { offer: string; process: string; ctaUrl: string; ctaLabel: str
 export async function saveFollowUpCopy(input: CopyInput): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "emails");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   let ctaUrl = input.ctaUrl.trim().slice(0, 1000) || null;
   if (ctaUrl && !/^https?:\/\//i.test(ctaUrl)) ctaUrl = `https://${ctaUrl}`;

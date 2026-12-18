@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCrm, senderName } from "@/lib/crm/agency";
+import { getCrm, need, senderName } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { displayPhone, usPhone } from "@/lib/booking/call";
 import { isDoNotCall } from "@/lib/voice/dial";
@@ -30,6 +30,8 @@ const clean = (s: unknown, max: number) => (typeof s === "string" ? s.trim().rep
 export async function placeCrmDemoCall(input: CrmDemoCallInput): Promise<Result> {
   const ctx = await getCrm();
   if (!ctx) return { ok: false, error: "Sign in to the CRM again." };
+  const denied = need(ctx, "calls");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   if (ctx.agency.is_home) return { ok: false, error: "Anryh Labs' demo calls use Emma: Admin → Voice." };
   if (!input.consent) return { ok: false, error: "Only call someone who has said yes to the call." };

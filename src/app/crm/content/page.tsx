@@ -1,7 +1,7 @@
 import { PageHead } from "@/components/admin/AdminShell";
 import { NeedsMigration } from "@/components/admin/crm/NeedsMigration";
 import { ContentView } from "@/components/crm/content/ContentView";
-import { requireCrm } from "@/lib/crm/agency";
+import { requireTab } from "@/lib/crm/agency";
 import { CONTENT_MIGRATION, getContentPage } from "@/lib/content/data";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export const metadata = { title: "Content · CRM" };
 export const maxDuration = 300;
 
 export default async function ContentPage() {
-  const ctx = await requireCrm();
+  const ctx = await requireTab("content");
   const data = await getContentPage(ctx.agency.id, ctx.agency.is_home);
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 pb-16 pt-6 sm:px-8">

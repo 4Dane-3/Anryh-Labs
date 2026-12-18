@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { DateTime, IANAZone } from "luxon";
-import { getCrm } from "@/lib/crm/agency";
+import { getCrm, need } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { phoneDigits } from "@/lib/crm/csv";
 import { getSettings } from "@/lib/crm/data";
@@ -77,6 +77,8 @@ function dupeError(e: { code?: string; message?: string }) {
 export async function saveClient(input: { id?: string; name?: string; email?: string; phone?: string; company?: string; industry?: string; reference?: string; availability?: string; status?: string }): Promise<Result<{ id: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const name = clean(input.name);
   const company = clean(input.company);
@@ -122,6 +124,8 @@ export async function saveClient(input: { id?: string; name?: string; email?: st
 export async function setAvailability(ids: string[], value: string): Promise<Result<{ updated: number }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   if (value && !isAvailability(value)) return { ok: false, error: "Pick one of the options." };
   const list = [...new Set((Array.isArray(ids) ? ids : []).filter(isUuid))].slice(0, 5000);
   if (!list.length) return { ok: false, error: "Pick at least one client." };
@@ -147,6 +151,8 @@ export async function setAvailability(ids: string[], value: string): Promise<Res
 export async function deleteClients(ids: string[]): Promise<Result<{ deleted: number; trashId: string | null }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "delete_clients");
+  if (denied) return { ok: false, error: denied };
   try {
     const { trashId, deleted } = await trashClients(ctx.agency.id, [...new Set(ids.filter(isUuid))]);
     refresh();
@@ -165,6 +171,8 @@ export async function deleteClient(id: string) {
 export async function undoDelete(trashId: string): Promise<Result<{ restored: number }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "delete_clients");
+  if (denied) return { ok: false, error: denied };
   if (!isUuid(trashId)) return { ok: false, error: "Nothing to undo." };
   try {
     const { restored, clientId } = await undoTrash(ctx.agency.id, trashId);
@@ -202,6 +210,8 @@ function coerce(col:Pick<CrmColumn, "type" | "options">, value: unknown): Custom
 export async function setClientField(clientId: string, field: string, value: unknown): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   if (field === "status") {
     if (!(CLIENT_STATUSES as readonly string[]).includes(String(value))) return { ok: false, error: "Unknown status." };
@@ -246,6 +256,8 @@ const withoutCallback = (row: Record<string, unknown>) => Object.fromEntries(Obj
 export async function setCallback(clientId: string, local: string, note?: string): Promise<Result<{ at: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const who = ctx.member.email;
   if (!isUuid(clientId)) return { ok: false, error: "That client is gone." };
@@ -280,6 +292,8 @@ export async function setCallback(clientId: string, local: string, note?: string
 export async function importClients(rows: ImportRow[]): Promise<Result<{ imported: number; duplicates: number; invalid: number; cleaned: number }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "import_export");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const who = ctx.member.email;
   if (!Array.isArray(rows) || rows.length > 2000) return { ok: false, error: "Send at most 2,000 rows at a time." };
@@ -390,6 +404,8 @@ function cleanOptions(type: ColumnType, options: unknown) {
 export async function saveColumn(input: { id?: string; label: string; type: string; options?: { value: string; color: string }[] }): Promise<Result<{ column: CrmColumn }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const label = clean(input.label, 60);
   if (!label) return { ok: false, error: "Name the column." };
@@ -413,6 +429,8 @@ export async function saveColumn(input: { id?: string; label: string; type: stri
 export async function deleteColumn(id: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const { error } = await supabaseAdmin.from("crm_columns").delete().eq("agency_id", ag).eq("id", id);
   if (error) return { ok: false, error: "Couldn't delete that column." };
@@ -423,6 +441,8 @@ export async function deleteColumn(id: string): Promise<Result> {
 export async function moveColumn(id: string, dir: -1 | 1): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const { data } = await supabaseAdmin.from("crm_columns").select("id, position").eq("agency_id", ag).order("position").order("created_at");
   const list = data ?? [];
@@ -440,6 +460,8 @@ export async function moveColumn(id: string, dir: -1 | 1): Promise<Result> {
 export async function addNote(clientId: string, body: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const who = ctx.member.email;
   const text = clean(body, 10000);
@@ -453,6 +475,8 @@ export async function addNote(clientId: string, body: string): Promise<Result> {
 export async function deleteNote(id: number, clientId: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const { error } = await supabaseAdmin.from("crm_notes").delete().eq("agency_id", ag).eq("id", id);
   if (error) return { ok: false, error: "Couldn't delete that note." };
@@ -480,6 +504,8 @@ export type MeetingInput = {
 export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: string }>> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   if (!isUuid(input.clientId)) return { ok: false, error: "Pick a client." };
   const title = clean(input.title);
@@ -575,6 +601,8 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
 export async function cancelMeeting(id: string, notify: boolean): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const { data } = await supabaseAdmin.from("crm_meetings").select("*, client:crm_clients(name, company, email)").eq("agency_id", ag).eq("id", id).maybeSingle();
   if (!data) return { ok: false, error: "That meeting is gone." };
@@ -603,6 +631,8 @@ export async function cancelMeeting(id: string, notify: boolean): Promise<Result
 export async function deleteMeeting(id: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const { data } = await supabaseAdmin.from("crm_meetings").delete().eq("agency_id", ag).eq("id", id).select("client_id, zoom_meeting_id").maybeSingle();
   if (data?.zoom_meeting_id && zoomReady()) await deleteZoomMeeting(data.zoom_meeting_id).catch(() => {});
@@ -620,6 +650,8 @@ export async function deleteMeeting(id: string): Promise<Result> {
 export async function markOutcome(input: { meetingId: string; outcome: string; nextStep?: string; checkIns?: number[] }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const who = ctx.member.email;
   if (!(MEETING_OUTCOMES as readonly string[]).includes(input.outcome)) return { ok: false, error: "Pick what happened." };
@@ -680,6 +712,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export async function addTask(input: { clientId: string; title: string; dueOn: string; meetingId?: string | null }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const who = ctx.member.email;
   if (!isUuid(input.clientId)) return { ok: false, error: "Pick a client." };
@@ -695,6 +729,8 @@ export async function addTask(input: { clientId: string; title: string; dueOn: s
 export async function setTaskDone(id: string, done: boolean): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const { data, error } = await supabaseAdmin.from("crm_tasks").update({ done_at: done ? new Date().toISOString() : null }).eq("agency_id", ag).eq("id", id).select("client_id").maybeSingle();
   if (error || !data) return { ok: false, error: "Couldn't update that task." };
@@ -705,6 +741,8 @@ export async function setTaskDone(id: string, done: boolean): Promise<Result> {
 export async function deleteTask(id: string): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const { data } = await supabaseAdmin.from("crm_tasks").delete().eq("agency_id", ag).eq("id", id).select("client_id").maybeSingle();
   refresh(data?.client_id);
@@ -716,6 +754,8 @@ export async function deleteTask(id: string): Promise<Result> {
 export async function saveSettings(input: { meetingUrl?: string; meetingDetails?: string; fromName: string; replyTo?: string; timezone: string; defaultMinutes: number }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "clients", "calendar");
+  if (denied) return { ok: false, error: denied };
   const ag = ctx.agency.id;
   const fromName = clean(input.fromName, 80);
   if (!fromName) return { ok: false, error: "Add the name invites go out under." };
