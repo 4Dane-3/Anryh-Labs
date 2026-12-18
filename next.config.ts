@@ -5,6 +5,11 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // Tabs you've just been on open instantly from the browser's copy for 30s (a save anywhere refreshes it),
+  // instead of waiting on the server again
+  experimental: {
+    staleTimes: { dynamic: 30 },
+  },
   // Migz pulls frames from video ads and mixes narration on the server with a bundled ffmpeg binary
   serverExternalPackages: ["ffmpeg-static"],
   outputFileTracingIncludes: {
