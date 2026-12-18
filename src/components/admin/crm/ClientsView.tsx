@@ -69,7 +69,9 @@ export function ClientsView({ clients, columns, settings, followUpCopy, infoCopy
   const router = useRouter();
   const [q, setQ] = useState("");
   const [now] = useState(() => Date.now());
-  const [status, setStatus] = useState<ClientStatus | "all">("all");
+  // ?status=lead opens the list on one stage (the dashboard's pipeline links here)
+  const linkedStatus = useSearchParams().get("status");
+  const [status, setStatus] = useState<ClientStatus | "all">(() => ((CLIENT_STATUSES as readonly string[]).includes(linkedStatus ?? "") ? (linkedStatus as ClientStatus) : "all"));
   const [filterCol, setFilterCol] = useState<{ id: string; value: string } | null>(null);
   const [industry, setIndustry] = useState<string>("all");
   const [callWhen, setCallWhen] = useState<CallWhen>("all");

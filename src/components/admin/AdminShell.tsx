@@ -61,6 +61,7 @@ const GROUPS: Group[] = [
     id: "sales",
     label: "Sales",
     places: [
+      { href: "/crm/dashboard", label: "CRM dashboard", icon: LayoutDashboard, hint: "My Day and the numbers" },
       { href: "/crm/clients", label: "Clients", icon: Users, hint: "Your CRM" },
       { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, hint: "Meetings and invites" },
       { href: "/crm/content", label: "Content", icon: Clapperboard, hint: "Drop in a video, get it edited" },
@@ -88,7 +89,7 @@ const GROUPS: Group[] = [
 const PILL = [
   { href: "/admin", label: "Overview", icon: Gauge, match: (p: string) => p === "/admin" },
   { href: "/admin/accounts", label: "Accounts", icon: Megaphone, match: (p: string) => p.startsWith("/admin/accounts") },
-  { href: "/crm/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/crm/clients") || p.startsWith("/crm/settings") || p.startsWith("/admin/agencies") },
+  { href: "/crm/clients", label: "Clients", icon: Users, match: (p: string) => p.startsWith("/crm/dashboard") || p.startsWith("/crm/clients") || p.startsWith("/crm/settings") || p.startsWith("/admin/agencies") },
   { href: "/crm/calendar", label: "Calendar", icon: CalendarDays, match: (p: string) => p.startsWith("/crm/calendar") },
   { href: "/crm/content", label: "Content", icon: Clapperboard, match: (p: string) => p.startsWith("/crm/content") },
   { href: "/admin/competitors", label: "Competitors", icon: Crosshair, match: (p: string) => p.startsWith("/admin/competitors") },

@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/dashboard/ui";
 export default async function CrmHome() {
   const ctx = await requireCrm({ setup: true });
   if (needsSetup(ctx)) redirect("/crm/setup");
-  const to = firstTab(ctx.access);
+  const to = ctx.access.clients || ctx.access.calendar ? "/crm/dashboard" : firstTab(ctx.access);
   if (to) redirect(to);
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pt-16 sm:px-8">

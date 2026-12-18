@@ -107,12 +107,8 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                 <Send /> Send info email
               </Button>
             )}
-            {!can.calls ? null : voice.home ? (
-              <Link href="/admin/demo-call" className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-ink-high px-3 text-[13px] font-medium hover:bg-white/[0.06] [&_svg]:size-4">
-                <AudioLines /> Demo call
-              </Link>
-            ) : (
-              <Button size="sm" variant="secondary" onClick={() => setModal("demo")}>
+            {can.calls && (
+              <Button size="sm" variant="secondary" onClick={() => setModal("demo")} title={voice.home ? "Emma calls them now, as a hair clinic" : "Your agent calls them now"}>
                 <AudioLines /> Demo call
               </Button>
             )}

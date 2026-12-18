@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { PageHead } from "@/components/admin/AdminShell";
 import { Badge, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { AccessEditor, AccessLine } from "@/components/crm/AccessEditor";
+import { PersonAvatar } from "@/components/crm/PersonAvatar";
 import { getCrm } from "@/lib/crm/agency";
 import { actorOf, everyoneByAgency } from "@/lib/crm/access-view";
 import { OMNI_TITLE } from "@/lib/crm/access";
@@ -24,6 +25,7 @@ export default async function AccessPage() {
           <ul className="divide-y divide-white/10">
             {a.members.map((m) => (
               <li key={m.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <PersonAvatar name={m.name} email={m.email} src={m.avatar} className="size-9" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm">{m.name || <span className="text-fg-muted">No name yet</span>}</p>
                   <p className="truncate text-[12px] text-fg-muted">{m.email}</p>

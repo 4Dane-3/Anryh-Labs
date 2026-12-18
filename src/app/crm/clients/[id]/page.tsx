@@ -4,6 +4,7 @@ import { appUrl } from "@/lib/crm/email";
 import { zoomReady } from "@/lib/crm/zoom";
 import { ClientDetail } from "@/components/admin/crm/ClientDetail";
 import { requireTab } from "@/lib/crm/agency";
+import { voiceConfiguredFor } from "@/lib/voice/elevenlabs";
 import { INFO_CONTACT_EMAIL } from "@/lib/crm/info-email";
 import { getAgencyVoice } from "@/lib/crm/voice";
 import { getClientCalls } from "@/lib/crm/calls";
@@ -24,7 +25,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   const calling = { enabled: !visiting && connected && access.calls, ready: calls.ready, calls: calls.calls, setup: !connected && canManage };
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-16 pt-6 sm:px-8">
-      <ClientDetail {...detail} followUp={follow.followUp} followUpEmails={follow.emails} followUpCopy={{ ...copy, home: agency.is_home }} infoCopy={{ ...info, home: agency.is_home, contact: agency.is_home ? INFO_CONTACT_EMAIL : detail.settings.reply_to?.trim() || member.email }} voice={{ home: agency.is_home, connected: voice.connected, phoneNumber: voice.phoneNumber ?? null }} zoom={zoomReady() && agency.is_home} appUrl={appUrl()} calling={calling} can={{ delete: access.delete_clients, emails: access.emails, calls: access.calls }} />
+      <ClientDetail {...detail} followUp={follow.followUp} followUpEmails={follow.emails} followUpCopy={{ ...copy, home: agency.is_home }} infoCopy={{ ...info, home: agency.is_home, contact: agency.is_home ? INFO_CONTACT_EMAIL : detail.settings.reply_to?.trim() || member.email }} voice={{ home: agency.is_home, connected: agency.is_home ? voiceConfiguredFor("hair_clinic") : voice.connected, phoneNumber: agency.is_home ? null : (voice.phoneNumber ?? null) }} zoom={zoomReady() && agency.is_home} appUrl={appUrl()} calling={calling} can={{ delete: access.delete_clients, emails: access.emails, calls: access.calls }} />
     </div>
   );
 }

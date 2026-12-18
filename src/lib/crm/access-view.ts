@@ -12,6 +12,8 @@ export type MemberAccessView = {
   name: string | null;
   role: "owner" | "member";
   joined: boolean;
+  /** Their profile picture, if they added one */
+  avatar: string | null;
   omni: boolean;
   access: Access;
   /** Owners: may set their members' access */
@@ -34,6 +36,7 @@ export function memberViews(actor: Actor, members: CrmMember[]): MemberAccessVie
       name: m.name,
       role: m.role,
       joined: !!m.joined_at || !!m.user_id,
+      avatar: m.avatar_url ?? null,
       omni: t.omni,
       access: t.omni ? fullAccess() : resolveAccess(m.role, m.access),
       setsAccess: m.role === "owner" && m.can_set_access !== false,

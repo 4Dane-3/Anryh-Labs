@@ -39,6 +39,10 @@ export type CrmMember = {
   access?: Partial<Access> | null;
   /** Owners: may set their members' access (the Omni-Lord can take it away). Default true. */
   can_set_access?: boolean;
+  /** Their profile picture's public URL, once migration 20270113000000 has run */
+  avatar_url?: string | null;
+  /** Their dashboard layout (lib/crm/dashboard-core.ts) */
+  dashboard?: unknown;
 };
 export type CrmContext = {
   agency: CrmAgency;

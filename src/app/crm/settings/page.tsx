@@ -19,7 +19,7 @@ export default async function CrmSettingsPage() {
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-16 pt-6 sm:px-8">
       <PageHead eyebrow="CRM" title="Settings" description={<>Your name signs the emails you send, and Migz pings you in Slack. Owners manage the agency, its team, email, calling and its voice agent.</>} />
       <CrmSettingsView
-        me={{ id: ctx.member.id, email: ctx.member.email, name: ctx.member.name, slack: ctx.member.slack_user_id ?? "" }}
+        me={{ id: ctx.member.id, email: ctx.member.email, name: ctx.member.name, slack: ctx.member.slack_user_id ?? "", avatar: ctx.member.avatar_url ?? null }}
         agency={{ name: ctx.agency.name, fromName: settings.from_name }}
         canManage={ctx.canManage}
         home={ctx.agency.is_home}
