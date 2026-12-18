@@ -34,7 +34,7 @@ export async function createAgency(input: { name: string; ownerEmail: string; ow
     supabaseAdmin.from("crm_settings").insert({ agency_id: agency.id, from_name: typed || "Your agency", reply_to: input.ownerEmail?.trim().toLowerCase() || null }),
     supabaseAdmin.from("crm_columns").insert({ ...STARTER_COLUMN, agency_id: agency.id }),
   ]);
-  const owner = await addMember({ agencyId: agency.id, email: input.ownerEmail, name: input.ownerName, role: "owner", invitedBy: ctx?.member.email ?? "staff" });
+  const owner = await addMember({ agencyId: agency.id, email: input.ownerEmail, name: input.ownerName, role: "owner", invitedBy: ctx?.member.email ?? "staff", inviterName: ctx?.member.name, agencyName: typed || null });
   if (!owner.ok) {
     await supabaseAdmin.from("crm_agencies").delete().eq("id", agency.id);
     return owner;

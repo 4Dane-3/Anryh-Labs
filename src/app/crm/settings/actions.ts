@@ -72,7 +72,7 @@ export async function inviteMember(input: { email: string; name?: string; role: 
   const ctx = await getCrm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can add people." };
-  const r = await addMember({ agencyId: ctx.agency.id, email: input.email, name: input.name, role: role(input.role), invitedBy: ctx.member.email });
+  const r = await addMember({ agencyId: ctx.agency.id, email: input.email, name: input.name, role: role(input.role), invitedBy: ctx.member.email, inviterName: ctx.member.name, agencyName: ctx.agency.name });
   if (r.ok) refresh();
   return r;
 }
