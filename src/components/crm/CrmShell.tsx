@@ -17,7 +17,7 @@ const NAV = [
 ];
 
 /** The CRM's top bar for agency members: their agency's name, its places, and Sign out. */
-export function CrmTopBar({ agencyName }: { agencyName: string }) {
+export function CrmTopBar({ agencyName, tabs }: { agencyName: string; tabs?: string[] }) {
   const pathname = usePathname();
   const router = useRouter();
   async function signOut() {
@@ -34,7 +34,7 @@ export function CrmTopBar({ agencyName }: { agencyName: string }) {
           <span className="rounded-full bg-brand px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-fg">crm</span>
         </Link>
         <nav aria-label="CRM" className="flex items-center gap-0.5 rounded-2xl border border-white/20 bg-white/10 p-1 backdrop-blur-xl">
-          {NAV.map(({ href, label, icon: Icon }) => {
+          {NAV.filter((n) => !tabs || tabs.includes(n.href)).map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);
             return (
               <Link key={href} href={href} className={cn("relative rounded-xl px-3 py-2 text-sm transition-colors", active ? "text-fg" : "text-fg-muted hover:text-fg")}>
