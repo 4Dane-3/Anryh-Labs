@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { AdminTopBar } from "@/components/admin/AdminShell";
-import { CrmTopBar, VisitingBanner } from "@/components/crm/CrmShell";
+import { AgencyViewBanner, CrmTopBar, VisitingBanner } from "@/components/crm/CrmShell";
 import { NeedsMigration } from "@/components/admin/crm/NeedsMigration";
 import { GlassBackdrop } from "@/components/glass/GlassBackdrop";
 import { Dialogs } from "@/components/crm/Dialogs";
 import { WorldClock } from "@/components/crm/WorldClock";
 import { CrmNotReady, requireCrm } from "@/lib/crm/agency";
 import { isAnryhAdmin } from "@/lib/auth";
-import { leaveAgency } from "@/app/admin/agencies/actions";
+import { leaveAgency, setAgencyView } from "@/app/admin/agencies/actions";
 
 export const maxDuration = 60;
 
@@ -36,8 +36,12 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     throw e;
   }
   return (
-    <Shell top={ctx.staff ? <AdminTopBar /> : <CrmTopBar agencyName={ctx.agency.name} />}>
-      {ctx.visiting && <VisitingBanner agencyName={ctx.agency.name} leave={leaveAgency} />}
+    <Shell top={ctx.staff && !ctx.agencyView ? <AdminTopBar agencyView={setAgencyView} /> : <CrmTopBar agencyName={ctx.agency.name} />}>
+      {ctx.agencyView ? (
+        <AgencyViewBanner agencyName={ctx.agency.name} visiting={ctx.visiting} back={setAgencyView} />
+      ) : (
+        ctx.visiting && <VisitingBanner agencyName={ctx.agency.name} leave={leaveAgency} />
+      )}
       {children}
     </Shell>
   );

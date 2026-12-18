@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -26,6 +26,7 @@ import {
   X,
   PhoneIncoming,
   Megaphone,
+  Eye,
 } from "lucide-react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { AnryhMark } from "@/components/brand/AnryhMark";
@@ -194,8 +195,9 @@ function MenuSheet({ onClose }: { onClose: () => void }) {
 }
 
 /** The admin's top bar: same glass as the agent dashboard, in orange. Name left, the four places in a pill, menu right. */
-export function AdminTopBar() {
+export function AdminTopBar({ agencyView }: { agencyView?: (on: boolean, path: string) => Promise<void> } = {}) {
   const pathname = usePathname();
+  const [switching, startSwitch] = useTransition();
   const [menu, setMenu] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
@@ -244,6 +246,18 @@ export function AdminTopBar() {
         </nav>
 
         <div className="flex items-center gap-2 justify-self-end">
+          {agencyView && (
+            <button
+              type="button"
+              disabled={switching}
+              onClick={() => startSwitch(() => agencyView(true, pathname))}
+              title="See this CRM the way the agency's team does"
+              aria-label="View as agency"
+              className="flex h-11 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-3 text-[13px] text-fg-muted backdrop-blur-xl transition-colors hover:bg-white/15 hover:text-fg"
+            >
+              <Eye className="size-4" /> <span className="hidden whitespace-nowrap xl:inline">{switching ? "Switching…" : "View as agency"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMenu(true)}
