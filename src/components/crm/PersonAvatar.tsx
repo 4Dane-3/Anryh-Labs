@@ -11,7 +11,8 @@ export function initials(name: string | null, email: string) {
 export function PersonAvatar({ name, email, src, className }: { name: string | null; email: string; src: string | null; className?: string }) {
   return (
     <Avatar className={className}>
-      {src && <AvatarImage src={src} alt={name ?? email} className="object-cover" />}
+      {/* crossOrigin: the site sends COEP require-corp, which blocks pictures from Supabase without it */}
+      {src && <AvatarImage src={src} alt={name ?? email} crossOrigin="anonymous" className="object-cover" />}
       <AvatarFallback className="bg-white/10 text-[11px] font-semibold text-fg">{initials(name, email)}</AvatarFallback>
     </Avatar>
   );
