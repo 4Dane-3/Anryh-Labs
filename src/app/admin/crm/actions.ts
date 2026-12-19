@@ -6,8 +6,10 @@ import { getCrm, need } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { phoneDigits } from "@/lib/crm/csv";
 import { getSettings } from "@/lib/crm/data";
-import { describeOutcome, sendMeetingEmail } from "@/lib/crm/email";
+import { appUrl, describeOutcome, sendMeetingEmail } from "@/lib/crm/email";
 import { deleteZoomMeeting, upsertZoomMeeting, zoomReady } from "@/lib/crm/zoom";
+import { roomReady } from "@/lib/room/server";
+import { roomUrl, usesRoom } from "@/lib/room/core";
 import {
   CLIENT_STATUSES,
   clientLabel,
@@ -498,6 +500,7 @@ export type MeetingInput = {
   meetingDetails?: string;
   description?: string;
   zoom?: boolean; // create a Zoom meeting for it (needs the Zoom env vars)
+  room?: boolean; // hold it in our own video room (needs the LiveKit env vars)
   send: boolean; // email the invite (or the update) now
 };
 
@@ -549,6 +552,20 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
     }
   }
 
+  // Our own video room: its link is made from the meeting's token, so a new meeting gets its token here
+  let token = previous?.token;
+  if (input.room) {
+    if (!ctx.agency.is_home || !(roomReady() || (previous && usesRoom(previous)))) return { ok: false, error: "The video room isn't connected. Paste a meeting link instead." };
+    token ??= (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "");
+    meetingUrl = roomUrl(appUrl(), token);
+    meetingDetails = null;
+  }
+  // Moved off Zoom: that meeting would otherwise sit on our Zoom calendar
+  if (input.room && zoomId) {
+    if (zoomReady()) await deleteZoomMeeting(zoomId).catch(() => {});
+    zoomId = null;
+  }
+
   const timeChanged = !previous || previous.starts_at !== startsAt || previous.ends_at !== endsAt;
   const row = {
     client_id: client.id,
@@ -569,7 +586,7 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
   };
   const res = previous
     ? await supabaseAdmin.from("crm_meetings").update(row).eq("agency_id", ag).eq("id", previous.id).select("*").single()
-    : await supabaseAdmin.from("crm_meetings").insert({ ...row, agency_id: ag }).select("*").single();
+    : await supabaseAdmin.from("crm_meetings").insert({ ...row, agency_id: ag, ...(token ? { token } : {}) }).select("*").single();
   if (res.error) return { ok: false, error: "Couldn't save that meeting." };
   let meeting = res.data as CrmMeeting;
 
