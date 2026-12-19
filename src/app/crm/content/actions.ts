@@ -8,10 +8,10 @@ import { checkAnthropic, checkElevenLabs } from "@/lib/crm/calling";
 import { sealSecret } from "@/lib/crm/secrets";
 import { allowWithin } from "@/lib/rate-limit";
 import { editWorkerReady } from "@/lib/edit/dispatch";
-import { BUCKET, CONTENT_MIGRATION, contentFolder, contentKeys, contentMissing } from "@/lib/content/data";
+import { BUCKET, CLIPS_MIGRATION, clipsMissing, CONTENT_MIGRATION, contentFolder, contentKeys, contentMissing } from "@/lib/content/data";
 import { runContentEdit } from "@/lib/content/edit";
 import { learnStyle } from "@/lib/content/learn";
-import { MAX_CLIPS, styleLink, videoProblem } from "@/lib/content/types";
+import { builtInStyle, MAX_CLIPS, MAX_CUTAWAYS, styleLink, videoProblem } from "@/lib/content/types";
 
 // The Content tab's buttons. Every read and write is scoped to the signed-in person's agency.
 
@@ -20,7 +20,7 @@ const SIGNED_OUT = "Sign in to the CRM again.";
 const DAY = 86_400;
 const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
 const note = (s: unknown, max = 2000) => (typeof s === "string" ? s.trim().slice(0, max) : "") || null;
-const failed = (e: { code?: string } | null, message: string) => ({ ok: false as const, error: contentMissing(e) ? `Run migration ${CONTENT_MIGRATION} first.` : message });
+const failed = (e: { code?: string } | null, message: string) => ({ ok: false as const, error: contentMissing(e) ? `Run migration ${CONTENT_MIGRATION} first.` : clipsMissing(e) ? `Run migration ${CLIPS_MIGRATION} first.` : message });
 const refresh = () => revalidatePath("/crm/content");
 
 const crm = () => getCrm().catch(() => null);
@@ -115,28 +115,44 @@ export async function removeStyle(id: string): Promise<Result> {
   return { ok: true };
 }
 
-async function ownStyle(ctx: CrmContext, id: string | null) {
+async function ownStyle(ctx: CrmContext, id: string | null | undefined) {
   if (!id) return true;
   if (!isUuid(id)) return false;
   const { data } = await supabaseAdmin.from("crm_content_styles").select("id").eq("id", id).eq("agency_id", ctx.agency.id).eq("status", "ready").maybeSingle();
   return !!data;
 }
 
-/** Starts editing an uploaded video. */
-export async function makeVideo(input: { path: string; clips: string[]; styleId: string | null; how: string; outcome: string; name: string }): Promise<Result> {
+/** Starts editing. `clips` play in the order given; `style` is a built-in style or the id of a learned one. */
+export async function makeVideo(input: { clips: string[]; cutaways: string[]; style: string; how: string; outcome: string; name: string }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const denied = need(ctx, "content");
   if (denied) return { ok: false, error: denied };
   const clips = Array.isArray(input.clips) ? input.clips : [];
-  if (!ownFile(ctx, input.path) || clips.length > MAX_CLIPS || !clips.every((c) => ownFile(ctx, c))) return { ok: false, error: "Upload the video again." };
-  if (!(await ownStyle(ctx, input.styleId))) return { ok: false, error: "That style isn't ready. Pick another one." };
+  const cutaways = Array.isArray(input.cutaways) ? input.cutaways : [];
+  if (clips.length > MAX_CLIPS) return { ok: false, error: `Use up to ${MAX_CLIPS} clips.` };
+  if (!clips.length || cutaways.length > MAX_CUTAWAYS || ![...clips, ...cutaways].every((c) => ownFile(ctx, c))) return { ok: false, error: "Upload the clips again." };
+  const builtIn = builtInStyle(input.style);
+  const styleId = builtIn ? null : input.style;
+  if (!builtIn && !(await ownStyle(ctx, styleId))) return { ok: false, error: "That style isn't ready. Pick another one." };
   const problem = (await notReady(ctx)) ?? noRenderer();
   if (problem) return { ok: false, error: problem };
   if (!(await allowWithin(`content-video:${ctx.agency.id}`, DAY, 40))) return { ok: false, error: "That's 40 videos today. Try again tomorrow." };
   const { data, error } = await supabaseAdmin
     .from("crm_content_videos")
-    .insert({ agency_id: ctx.agency.id, style_id: input.styleId, title: note(input.name, 80) ?? "Untitled video", source_path: input.path, clip_paths: clips, how: note(input.how), outcome: note(input.outcome), created_by: ctx.member.email })
+    .insert({
+      agency_id: ctx.agency.id,
+      style_id: styleId,
+      title: note(input.name, 80) ?? "Untitled video",
+      source_path: clips[0],
+      clip_paths: cutaways,
+      how: note(input.how),
+      outcome: note(input.outcome),
+      created_by: ctx.member.email,
+      // Left out when they'd be the default, so a plain one-clip video never needs the newer columns
+      ...(clips.length > 1 ? { source_paths: clips } : {}),
+      ...(builtIn && builtIn !== "natural" ? { built_in: builtIn } : {}),
+    })
     .select("id")
     .single();
   if (error || !data) return failed(error, "Couldn't start the edit.");
@@ -154,7 +170,7 @@ export async function changeVideo(id: string, change: string, styleId?: string |
   const clean = note(change);
   if (!clean) return { ok: false, error: "Say what to change." };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that video." };
-  const { data: v } = await supabaseAdmin.from("crm_content_videos").select("id, style_id, title, source_path, clip_paths, how, outcome, words").eq("id", id).eq("agency_id", ctx.agency.id).maybeSingle();
+  const { data: v } = await supabaseAdmin.from("crm_content_videos").select("*").eq("id", id).eq("agency_id", ctx.agency.id).maybeSingle();
   if (!v) return { ok: false, error: "Couldn't find that video." };
   const style = styleId === undefined ? v.style_id : styleId;
   if (styleId !== undefined && !(await ownStyle(ctx, styleId))) return { ok: false, error: "That style isn't ready. Pick another one." };
@@ -163,7 +179,7 @@ export async function changeVideo(id: string, change: string, styleId?: string |
   if (!(await allowWithin(`content-video:${ctx.agency.id}`, DAY, 40))) return { ok: false, error: "That's 40 videos today. Try again tomorrow." };
   const { data, error } = await supabaseAdmin
     .from("crm_content_videos")
-    .insert({ agency_id: ctx.agency.id, style_id: style, parent_id: v.id, title: v.title, source_path: v.source_path, clip_paths: v.clip_paths, how: v.how, outcome: v.outcome, words: v.words, change: clean, created_by: ctx.member.email })
+    .insert({ agency_id: ctx.agency.id, style_id: style, parent_id: v.id, title: v.title, source_path: v.source_path, clip_paths: v.clip_paths, how: v.how, outcome: v.outcome, words: v.words, change: clean, created_by: ctx.member.email, ...(v.source_paths?.length ? { source_paths: v.source_paths } : {}), ...(v.built_in && !style ? { built_in: v.built_in } : {}) })
     .select("id")
     .single();
   if (error || !data) return failed(error, "Couldn't start the edit.");
@@ -195,10 +211,10 @@ export async function removeVideo(id: string): Promise<Result> {
   const denied = need(ctx, "content");
   if (denied) return { ok: false, error: denied };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that video." };
-  const { data } = await supabaseAdmin.from("crm_content_videos").delete().eq("id", id).eq("agency_id", ctx.agency.id).select("source_path, clip_paths, output_path").maybeSingle();
+  const { data } = await supabaseAdmin.from("crm_content_videos").delete().eq("id", id).eq("agency_id", ctx.agency.id).select("*").maybeSingle();
   if (!data) return { ok: false, error: "Couldn't find that video." };
   const { data: others } = await supabaseAdmin.from("crm_content_videos").select("id").eq("agency_id", ctx.agency.id).eq("source_path", data.source_path).limit(1);
-  const files = [data.output_path, ...(others?.length ? [] : [data.source_path, ...(data.clip_paths ?? [])])].filter((p): p is string => !!p);
+  const files = [data.output_path, ...(others?.length ? [] : [...new Set<string>([data.source_path, ...(data.source_paths ?? []), ...(data.clip_paths ?? [])])])].filter((p): p is string => !!p);
   if (files.length) await supabaseAdmin.storage.from(BUCKET).remove(files);
   refresh();
   return { ok: true };

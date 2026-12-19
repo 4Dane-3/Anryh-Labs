@@ -3,26 +3,26 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Film, Loader2, Plus, Sparkles, Upload, X } from "lucide-react";
 import { makeVideo } from "@/app/crm/content/actions";
+import { ClipList, type Up } from "@/components/crm/content/ClipList";
 import { StylePicker } from "@/components/crm/content/StylePicker";
 import { uploadVideo } from "@/components/crm/content/upload";
 import { Button, inputClass, Label, Panel } from "@/components/dashboard/ui";
-import { MAX_CLIPS, type ContentStyle } from "@/lib/content/types";
+import { MAX_CLIPS, MAX_CUTAWAYS, moved, type ContentStyle } from "@/lib/content/types";
 import { cn } from "@/lib/utils";
 
-type Up = { id: string; name: string; preview: string; progress: number; path: string | null; error: string | null };
-
-/** Make a video: drop it in, pick a style, say what you want, go. */
+/** Make a video: add the clips in order, pick a style, say what you want, go. */
 export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]; canMake: boolean; canLearn: boolean }) {
-  const [video, setVideo] = useState<Up | null>(null);
-  const [clips, setClips] = useState<Up[]>([]);
-  const [styleId, setStyleId] = useState<string | null>(null);
+  const [clips, setClips] = useState<Up[]>([]); // in the order they play
+  const [watching, setWatching] = useState<string | null>(null);
+  const [cutaways, setCutaways] = useState<Up[]>([]);
+  const [style, setStyle] = useState("natural");
   const [how, setHow] = useState("");
   const [outcome, setOutcome] = useState("");
   const [over, setOver] = useState(false);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const pick = useRef<HTMLInputElement>(null);
-  const pickClips = useRef<HTMLInputElement>(null);
+  const pickCutaways = useRef<HTMLInputElement>(null);
 
   // Previews are local links to the files; let them go when the page closes
   const previews = useRef(new Set<string>());
@@ -37,36 +37,31 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
     return { id: crypto.randomUUID(), name: file.name, preview, progress: 0, path: null, error: null };
   }
 
-  function addVideo(file: File | undefined) {
-    if (!file) return;
-    setSaid(null);
-    const up = begin(file);
-    setVideo(up);
-    const patch = (p: Partial<Up>) => setVideo((v) => (v?.id === up.id ? { ...v, ...p } : v));
-    uploadVideo(file, (progress) => patch({ progress })).then((r) => patch(r.ok ? { path: r.path, progress: 1 } : { error: r.error }));
-  }
-
-  function addClips(files: File[]) {
-    for (const file of files.slice(0, MAX_CLIPS - clips.length)) {
+  // New files go on the end, in the order they were picked
+  function add(files: File[], to: typeof setClips, room: number) {
+    setSaid(files.length > room ? { ok: false, text: `Only the first ${room} of those fit.` } : null);
+    for (const file of files.slice(0, room)) {
       const up = begin(file);
-      setClips((c) => [...c, up]);
-      const patch = (p: Partial<Up>) => setClips((c) => c.map((x) => (x.id === up.id ? { ...x, ...p } : x)));
+      to((c) => [...c, up]);
+      const patch = (p: Partial<Up>) => to((c) => c.map((x) => (x.id === up.id ? { ...x, ...p } : x)));
       uploadVideo(file, (progress) => patch({ progress })).then((r) => patch(r.ok ? { path: r.path, progress: 1 } : { error: r.error }));
     }
   }
+  const addClips = (files: File[]) => add(files, setClips, MAX_CLIPS - clips.length);
 
-  const goodClips = clips.filter((c) => !c.error);
-  const uploading = (!!video && !video.path && !video.error) || goodClips.some((c) => !c.path);
-  const ready = !!video?.path && !uploading && canMake;
+  const shown = clips.find((c) => c.id === watching) ?? clips[0];
+  const goodCutaways = cutaways.filter((c) => !c.error);
+  const uploading = [...clips, ...goodCutaways].some((c) => !c.path && !c.error);
+  // A clip that didn't upload has to be removed first, so the video never quietly skips one
+  const ready = clips.length > 0 && clips.every((c) => c.path) && !uploading && canMake;
 
   function go() {
-    if (!video?.path) return;
-    const path = video.path;
+    if (!ready) return;
     start(async () => {
-      const r = await makeVideo({ path, clips: goodClips.map((c) => c.path!), styleId, how, outcome, name: video.name.replace(/\.[^.]+$/, "") }).catch(() => ({ ok: false as const, error: "Couldn't reach the server. Try again." }));
+      const r = await makeVideo({ clips: clips.map((c) => c.path!), cutaways: goodCutaways.map((c) => c.path!), style, how, outcome, name: clips[0].name.replace(/\.[^.]+$/, "") }).catch(() => ({ ok: false as const, error: "Couldn't reach the server. Try again." }));
       if (!r.ok) return setSaid({ ok: false, text: r.error });
-      setVideo(null);
       setClips([]);
+      setCutaways([]);
       setHow("");
       setOutcome("");
       setSaid({ ok: true, text: "On it. Your video shows up below when it's ready. You can close this page." });
@@ -76,44 +71,44 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
   return (
     <Panel className="grid gap-6 p-5 md:grid-cols-[220px_1fr]">
       <div>
-        <input ref={pick} type="file" accept="video/mp4,video/quicktime,video/webm" className="sr-only" tabIndex={-1} aria-label="Choose your video" onChange={(e) => (addVideo(e.target.files?.[0]), (e.target.value = ""))} />
+        <input ref={pick} type="file" multiple accept="video/mp4,video/quicktime,video/webm" className="sr-only" tabIndex={-1} aria-label="Choose your clips" onChange={(e) => (addClips([...(e.target.files ?? [])]), (e.target.value = ""))} />
         <div
           onDragOver={(e) => (e.preventDefault(), setOver(true))}
           onDragLeave={() => setOver(false)}
-          onDrop={(e) => (e.preventDefault(), setOver(false), addVideo(e.dataTransfer.files[0]))}
-          className={cn("relative mx-auto aspect-[9/16] w-full max-w-[220px] overflow-hidden rounded-2xl border transition-colors", over ? "border-brand bg-brand/10" : "border-dashed border-white/25 bg-white/[0.04]", video && "border-solid")}
+          onDrop={(e) => (e.preventDefault(), setOver(false), addClips([...e.dataTransfer.files]))}
+          className={cn("relative mx-auto aspect-[9/16] w-full max-w-[220px] overflow-hidden rounded-2xl border transition-colors", over ? "border-brand bg-brand/10" : "border-dashed border-white/25 bg-white/[0.04]", shown && "border-solid")}
         >
-          {video ? (
+          {shown ? (
             <>
-              <video src={video.preview} muted playsInline controls preload="metadata" className="size-full bg-black object-contain" />
-              <button onClick={() => setVideo(null)} aria-label="Remove this video" className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white hover:bg-black/80">
-                <X className="size-4" />
-              </button>
-              {!video.path && (
-                <div className="absolute inset-x-2 bottom-2 rounded-lg bg-black/75 px-3 py-2 text-[12px] text-white" role="status">
-                  {video.error ?? `Uploading ${Math.round(video.progress * 100)}%`}
-                  {!video.error && (
-                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/20">
-                      <div className="h-full bg-brand transition-[width]" style={{ width: `${video.progress * 100}%` }} />
-                    </div>
-                  )}
-                </div>
-              )}
+              <video key={shown.id} src={shown.preview} muted playsInline controls preload="metadata" className="size-full bg-black object-contain" />
+              {clips.length > 1 && <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-[12px] font-medium text-white">Clip {clips.indexOf(shown) + 1}</span>}
             </>
           ) : (
             <button onClick={() => pick.current?.click()} className="flex size-full flex-col items-center justify-center gap-3 px-4 text-center hover:bg-white/[0.04]">
               <span className="grid size-12 place-items-center rounded-2xl bg-brand text-brand-fg">
                 <Upload className="size-5" />
               </span>
-              <span className="text-sm font-medium">Drop your video here</span>
-              <span className="text-[12px] text-fg-muted">or click to choose. MP4, MOV or WebM, up to 500 MB.</span>
+              <span className="text-sm font-medium">Drop your clips here</span>
+              <span className="text-[12px] text-fg-muted">or click to choose one or more. MP4, MOV or WebM, up to 500 MB each.</span>
             </button>
           )}
         </div>
       </div>
 
       <div className="min-w-0 space-y-5">
-        <StylePicker styles={styles} value={styleId} onChange={setStyleId} canLearn={canLearn} />
+        {clips.length > 0 && (
+          <div>
+            <p className="text-[13px] font-medium text-fg-muted">Your clips</p>
+            <p className="mb-2 text-[12px] text-fg-faint">They play in this order, from the top down.</p>
+            <ClipList clips={clips} selected={clips.length > 1 ? shown.id : null} onSelect={setWatching} onMove={(i, by) => setClips((c) => moved(c, i, by))} onRemove={(id) => setClips((c) => c.filter((x) => x.id !== id))} />
+            {clips.length < MAX_CLIPS && (
+              <Button size="sm" variant="ghost" className="mt-2" onClick={() => pick.current?.click()}>
+                <Plus /> Add another clip
+              </Button>
+            )}
+          </div>
+        )}
+        <StylePicker styles={styles} value={style} onChange={setStyle} canLearn={canLearn} />
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor="content-how">How should it be edited?</Label>
@@ -126,21 +121,21 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
         </div>
 
         <div>
-          <input ref={pickClips} type="file" multiple accept="video/mp4,video/quicktime,video/webm" className="sr-only" tabIndex={-1} aria-label="Choose extra clips" onChange={(e) => (addClips([...(e.target.files ?? [])]), (e.target.value = ""))} />
+          <input ref={pickCutaways} type="file" multiple accept="video/mp4,video/quicktime,video/webm" className="sr-only" tabIndex={-1} aria-label="Choose footage to show while you talk" onChange={(e) => (add([...(e.target.files ?? [])], setCutaways, MAX_CUTAWAYS - cutaways.length), (e.target.value = ""))} />
           <div className="flex flex-wrap items-center gap-2">
-            {clips.map((c) => (
+            {cutaways.map((c) => (
               <span key={c.id} className={cn("inline-flex max-w-[220px] items-center gap-2 rounded-lg border border-line bg-white/[0.04] py-1 pl-2.5 pr-1 text-[12px]", c.error && "border-bad/40 text-bad")} title={c.error ?? c.name}>
                 <Film className="size-3.5 shrink-0" />
                 <span className="truncate">{c.error ?? c.name}</span>
                 {!c.path && !c.error && <span className="text-fg-faint">{Math.round(c.progress * 100)}%</span>}
-                <button onClick={() => setClips((x) => x.filter((y) => y.id !== c.id))} aria-label={`Remove ${c.name}`} className="rounded p-1 hover:bg-white/10">
+                <button onClick={() => setCutaways((x) => x.filter((y) => y.id !== c.id))} aria-label={`Remove ${c.name}`} className="rounded p-1 hover:bg-white/10">
                   <X className="size-3" />
                 </button>
               </span>
             ))}
-            {clips.length < MAX_CLIPS && (
-              <Button size="sm" variant="ghost" onClick={() => pickClips.current?.click()}>
-                <Plus /> Add clips to cut to <span className="text-fg-faint">(optional)</span>
+            {cutaways.length < MAX_CUTAWAYS && (
+              <Button size="sm" variant="ghost" onClick={() => pickCutaways.current?.click()}>
+                <Plus /> Show other footage while you talk <span className="text-fg-faint">(optional)</span>
               </Button>
             )}
           </div>

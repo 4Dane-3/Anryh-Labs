@@ -60,6 +60,7 @@ export function VideoCard({ video: v, style, rules }: { video: ContentVideo; sty
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Badge tone={v.status === "done" ? "good" : v.status === "failed" ? "bad" : "accent"}>{STATUS[v.status]}</Badge>
             <Badge>{style}</Badge>
+            {v.clips > 1 && <Badge>{v.clips} clips</Badge>}
           </div>
         </div>
         {v.change && (

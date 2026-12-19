@@ -4,6 +4,8 @@ export type ContentStyle = { id: string; name: string; sourceUrl: string | null;
 export type ContentVideo = {
   id: string;
   styleId: string | null;
+  builtIn: BuiltInStyle; // the style when styleId is null
+  clips: number; // how many clips play in it
   parentId: string | null;
   title: string;
   how: string | null;
@@ -21,7 +23,26 @@ export type ContentRule = { id: string; rule: string };
 
 export const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
-export const MAX_CLIPS = 6;
+export const MAX_CLIPS = 10; // clips that play one after the other
+export const MAX_CUTAWAYS = 6; // footage shown over the talking
+
+/** The styles everyone has, in plain words. Their settings are in recipe.ts. The first one is used unless they pick another. */
+export const BUILT_IN_STYLES = [
+  { id: "natural", name: "Natural", about: "Takes out ums, mistakes and long pauses. Small captions, nothing else." },
+  { id: "quick", name: "Quick", about: "Shorter pauses, bigger captions and a title at the start. Good for reels." },
+  { id: "trim", name: "Just trim", about: "Only takes out mistakes and long gaps. No text on the screen." },
+] as const;
+export type BuiltInStyle = (typeof BUILT_IN_STYLES)[number]["id"];
+export const builtInStyle = (id: unknown): BuiltInStyle | null => BUILT_IN_STYLES.find((s) => s.id === id)?.id ?? null;
+
+/** The list with one item moved up (-1) or down (1). Pure. */
+export function moved<T>(items: T[], index: number, by: -1 | 1): T[] {
+  const to = index + by;
+  if (index < 0 || index >= items.length || to < 0 || to >= items.length) return items;
+  const out = [...items];
+  [out[index], out[to]] = [out[to], out[index]];
+  return out;
+}
 
 /** Why a file can't be used, or null. */
 export function videoProblem(file: { type: string; size: number }): string | null {

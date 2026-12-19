@@ -11,6 +11,8 @@ Turns an edit plan from the app into a finished ad. The steps:
 6. Check the file: loudness, peaks, black and frozen frames, and that the last frame matches frame 0.
 
 The CRM Content tab (`docs/crm-content.md`) uses it too, with its own page and a colour look per video (`job.look`).
+For several clips it sends `media.clips` (the files) instead of `media.talk`, and each of `segments` says which clip it's
+from (`clip`, counted from 0). They're joined in the order of `segments`.
 
 The rules are in [docs/migz-video-edit.md](../docs/migz-video-edit.md). The plan and the HTML are built in the app
 (`src/lib/edit/`). This service only executes them, so it holds no API keys and no database access.

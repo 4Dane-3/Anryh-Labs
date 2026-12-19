@@ -71,6 +71,49 @@ async function peakGain(file) {
   return m ? Math.max(-24, Math.min(24, -1 - +m[1])) : 0;
 }
 
+/** How loud the talking in a file is (LUFS), or null when there's next to nothing to hear. */
+async function loudness(file) {
+  const r = await analyse(["-i", file, "-af", "ebur128", "-vn"]);
+  const m = r.slice(r.lastIndexOf("Summary:")).match(/I:\s+(-?[\d.]+) LUFS/);
+  return m && +m[1] > -45 ? +m[1] : null;
+}
+
+/**
+ * Several clips into one talking video, in the order of job.segments. Each stretch is first made the same size and
+ * frame rate with exactly as much sound as picture (silence where a clip has none), so nothing drifts after a join
+ * and phone, screen and camera clips can be mixed. One clip is opened at a time.
+ */
+async function joinClips(job, dir, video, voice, grade) {
+  const fps = job.fps;
+  const runs = []; // neighbouring stretches of the same clip
+  for (const s of job.segments) {
+    if (!job.media.clips[s.clip]) throw new Error("A stretch points at a clip that isn't there");
+    if (runs.at(-1)?.clip === s.clip) runs.at(-1).stretches.push(s);
+    else runs.push({ clip: s.clip, stretches: [s] });
+  }
+  const files = [];
+  for (const [i, r] of runs.entries()) {
+    const src = join(dir, `clip${r.clip}-src.mp4`);
+    const { hasAudio } = await info(src);
+    const n = r.stretches.length;
+    const each = (p) => r.stretches.map((_, k) => `[${p}${k}]`).join("");
+    const parts = [`[0:v]${FRAME(fps)},tpad=stop_mode=clone:stop_duration=1,split=${n}${each("s")}`, `[${hasAudio ? "0" : "1"}:a]aresample=48000,aformat=channel_layouts=stereo,apad,asplit=${n}${each("t")}`];
+    r.stretches.forEach((s, k) => {
+      const [a, b] = [Math.round(s.from * fps), Math.round(s.to * fps)];
+      const d = (b - a) / fps;
+      parts.push(`[s${k}]trim=start_frame=${a}:end_frame=${b},setpts=PTS-STARTPTS[v${k}]`);
+      parts.push(`[t${k}]atrim=start=${(a / fps).toFixed(5)}:duration=${d.toFixed(5)},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,afade=t=out:st=${(d - 0.01).toFixed(4)}:d=0.01[a${k}]`);
+    });
+    const file = join(dir, `run${i}.mkv`);
+    await ff(["-i", src, ...(hasAudio ? [] : ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]), "-filter_complex", `${parts.join(";")};${r.stretches.map((_, k) => `[v${k}][a${k}]`).join("")}concat=n=${n}:v=1:a=1[v][a]`, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", file]);
+    files.push({ file, lufs: await loudness(file) });
+  }
+  // Clips filmed apart are rarely as loud as each other: bring the quieter ones up to the loudest
+  const loudest = Math.max(...files.map((f) => f.lufs ?? -Infinity));
+  const level = files.map((f, i) => `[${i}:a]volume=${(f.lufs === null ? 0 : Math.min(12, loudest - f.lufs)).toFixed(2)}dB[l${i}]`);
+  await ff([...files.flatMap((f) => ["-i", f.file]), "-filter_complex", `${level.join(";")};${files.map((_, i) => `[${i}:v][l${i}]`).join("")}concat=n=${files.length}:v=1:a=1[cv][ca];[cv]${grade},format=yuv420p[gv]`, "-map", "[gv]", "-an", "-r", String(fps), "-c:v", "libx264", "-preset", "medium", "-crf", "14", video, "-map", "[ca]", "-vn", "-c:a", "pcm_s16le", "-ar", "48000", voice]);
+}
+
 export async function render(job, outFile, log = console.log) {
   const dir = await mkdtemp(join(tmpdir(), "migz-edit-"));
   const project = join(dir, "project");
@@ -80,9 +123,12 @@ export async function render(job, outFile, log = console.log) {
   try {
     // 1. Media in
     log("downloading media");
-    await download(job.media.talk, join(dir, "talk-src.mp4"));
-    const src = await info(join(dir, "talk-src.mp4"));
-    if (!src.hasAudio) throw new Error("The talking video has no sound");
+    const clips = job.media.clips ?? null; // several clips that play one after the other; else one talking video
+    if (clips) for (const [i, u] of clips.entries()) await download(u, join(dir, `clip${i}-src.mp4`));
+    else {
+      await download(job.media.talk, join(dir, "talk-src.mp4"));
+      if (!(await info(join(dir, "talk-src.mp4"))).hasAudio) throw new Error("The talking video has no sound");
+    }
     await Promise.all(job.media.broll.map((u, i) => download(u, join(dir, `broll${i}-src.mp4`))));
     const fontFiles = await Promise.all(job.fonts.map((f) => download(f.url, join(project, "fonts", f.file)).then(() => true, () => false)));
     let logoName = null;
@@ -102,12 +148,15 @@ export async function render(job, outFile, log = console.log) {
 
     // 2-3. Tight cut and grade: the kept stretches joined, a 5ms audio fade at every cut so nothing clicks
     log(`cutting ${job.segments.length} stretches and grading`);
-    const parts = job.segments.map((s, i) => {
-      const d = s.to - s.from;
-      return `[0:v]trim=start=${s.from.toFixed(4)}:end=${s.to.toFixed(4)},setpts=PTS-STARTPTS[v${i}];[0:a]atrim=start=${s.from.toFixed(4)}:end=${s.to.toFixed(4)},asetpts=PTS-STARTPTS,afade=t=in:d=0.005,afade=t=out:st=${Math.max(0, d - 0.005).toFixed(4)}:d=0.005[a${i}]`;
-    });
-    const concat = `${job.segments.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${job.segments.length}:v=1:a=1[cv][ca]`;
-    await ff(["-i", join(dir, "talk-src.mp4"), "-filter_complex", `${parts.join(";")};${concat};[cv]${FRAME(fps)},${grade},format=yuv420p[gv]`, "-map", "[gv]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "14", join(project, "talk.mp4"), "-map", "[ca]", "-vn", "-c:a", "pcm_s16le", "-ar", "48000", join(dir, "voice.wav")]);
+    if (clips) await joinClips(job, dir, join(project, "talk.mp4"), join(dir, "voice.wav"), grade);
+    else {
+      const parts = job.segments.map((s, i) => {
+        const d = s.to - s.from;
+        return `[0:v]trim=start=${s.from.toFixed(4)}:end=${s.to.toFixed(4)},setpts=PTS-STARTPTS[v${i}];[0:a]atrim=start=${s.from.toFixed(4)}:end=${s.to.toFixed(4)},asetpts=PTS-STARTPTS,afade=t=in:d=0.005,afade=t=out:st=${Math.max(0, d - 0.005).toFixed(4)}:d=0.005[a${i}]`;
+      });
+      const concat = `${job.segments.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${job.segments.length}:v=1:a=1[cv][ca]`;
+      await ff(["-i", join(dir, "talk-src.mp4"), "-filter_complex", `${parts.join(";")};${concat};[cv]${FRAME(fps)},${grade},format=yuv420p[gv]`, "-map", "[gv]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "14", join(project, "talk.mp4"), "-map", "[ca]", "-vn", "-c:a", "pcm_s16le", "-ar", "48000", join(dir, "voice.wav")]);
+    }
     await ff(["-i", join(project, "talk.mp4"), "-frames:v", "1", join(project, "frame0.png")]);
 
     // A card goes behind their head: the person cut out of the cut, graded video, on a transparent background

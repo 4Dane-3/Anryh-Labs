@@ -15,7 +15,7 @@ export default async function ContentPage() {
   const data = await getContentPage(ctx.agency.id, ctx.agency.is_home);
   return (
     <div className={`${CRM_PAGE} space-y-6`}>
-      <PageHead eyebrow="CRM" title="Content" description="Drop in a raw video, pick a style, and get it back edited and ready to post." />
+      <PageHead eyebrow="CRM" title="Content" description="Add your clips in order, pick a style, and get one video back, edited and ready to post." />
       {data.ready ? <ContentView {...data} staff={ctx.staff} canManage={ctx.canManage} /> : <NeedsMigration file={CONTENT_MIGRATION} />}
     </div>
   );
