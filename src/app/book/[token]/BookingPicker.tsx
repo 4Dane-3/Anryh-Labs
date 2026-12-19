@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { meetingPhone } from "@/lib/crm/phone-meeting";
 import { bookCall } from "./actions";
 
 type Booked = { starts_at: string; ends_at: string; meeting_url: string | null; title: string };
@@ -33,6 +34,7 @@ export function BookingPicker({ token, slots, minutes, booked, ready }: { token:
   const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" });
   const zoneName = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "long" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? zone;
 
+  const phone = meetingPhone(booked?.meeting_url);
   if (booked)
     return (
       <div className="mt-6 rounded-xl border border-slate-200 px-4 py-3.5">
@@ -41,7 +43,8 @@ export function BookingPicker({ token, slots, minutes, booked, ready }: { token:
         <p className="text-[15px] text-slate-600">
           {fmtTime(booked.starts_at)}–{fmtTime(booked.ends_at)} · {zoneName}
         </p>
-        {booked.meeting_url && (
+        {phone && <p className="mt-3 text-[15px] font-semibold text-slate-900">We&apos;ll call you at {phone}.</p>}
+        {booked.meeting_url && !phone && (
           <a href={booked.meeting_url} className="mt-3 inline-block break-all text-[15px] font-semibold text-slate-900 underline decoration-slate-300 underline-offset-2">
             Join link
           </a>

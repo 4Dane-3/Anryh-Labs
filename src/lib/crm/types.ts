@@ -171,7 +171,7 @@ export type DueTask = CrmTask & { client: ClientRef };
 /** A client to call back, for the calendar. */
 export type CalendarCallback = { id: string; name: string | null; company: string | null; phone: string | null; callback_at: string };
 
-export type ClientRef = { id: string; name: string | null; company: string | null; email: string | null };
+export type ClientRef = { id: string; name: string | null; company: string | null; email: string | null; phone?: string | null };
 export type CalendarMeeting = CrmMeeting & { client: ClientRef };
 
 /** What a client is called in lists and titles: the contact's name, or the company when there's no contact. */

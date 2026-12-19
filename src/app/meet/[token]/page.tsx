@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getMeetingByToken, getSettings } from "@/lib/crm/data";
 import { whenText } from "@/lib/crm/invite-email";
+import { meetingPhone } from "@/lib/crm/phone-meeting";
 import { clientFirstName, clientLabel } from "@/lib/crm/types";
 import { respondToMeeting } from "./actions";
 import { SubmitButton } from "./SubmitButton";
@@ -23,6 +24,7 @@ export default async function MeetingPage({ params }: { params: Promise<{ token:
   const confirm = respondToMeeting.bind(null, token, "confirm");
   const decline = respondToMeeting.bind(null, token, "decline");
   const reschedule = respondToMeeting.bind(null, token, "reschedule");
+  const phone = meetingPhone(m.meeting_url);
   const missed = m.outcome === "no_show";
 
   const state =
@@ -35,8 +37,8 @@ export default async function MeetingPage({ params }: { params: Promise<{ token:
         : past
         ? { title: "This meeting has passed.", body: `Reply to the invite email if you'd like to meet again.` }
         : m.status === "confirmed"
-          ? { title: `Thanks, ${first}. You're confirmed.`, body: `${settings.from_name} will see you then. The calendar invite is attached to the email we sent.` }
-          : { title: `${first}, can you make it?`, body: `${settings.from_name} would like to meet with you. Press confirm to lock in the time.` };
+          ? { title: `Thanks, ${first}. You're confirmed.`, body: `${settings.from_name} will ${phone ? "call you" : "see you"} then. The calendar invite is attached to the email we sent.` }
+          : { title: `${first}, can you make it?`, body: `${settings.from_name} would like to ${phone ? "set up a call" : "meet"} with you. Press confirm to lock in the time.` };
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-12 text-slate-900 [color-scheme:light] sm:py-20">
@@ -54,7 +56,8 @@ export default async function MeetingPage({ params }: { params: Promise<{ token:
           {m.status !== "cancelled" && !past && (m.meeting_url || m.meeting_details) && (
             <div className="px-4 py-3.5">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Where</p>
-              {m.meeting_url && (
+              {phone && <p className="mt-2 text-[15px] font-semibold text-slate-900">Phone call. We&apos;ll call you at {phone}.</p>}
+              {m.meeting_url && !phone && (
                 <a href={m.meeting_url} className="mt-2 block break-all text-[15px] font-semibold text-slate-900 underline decoration-slate-300 underline-offset-2">
                   {m.meeting_url}
                 </a>
@@ -78,7 +81,7 @@ export default async function MeetingPage({ params }: { params: Promise<{ token:
             {m.status !== "confirmed" && (
               <form action={confirm}>
                 <SubmitButton pendingLabel="Confirming…" className="w-full rounded-full bg-slate-900 px-5 py-3.5 text-[15px] font-semibold text-white transition hover:bg-slate-800 active:scale-[0.99]">
-                  Confirm I&apos;ll be there
+                  {phone ? "Confirm the call" : "Confirm I'll be there"}
                 </SubmitButton>
               </form>
             )}

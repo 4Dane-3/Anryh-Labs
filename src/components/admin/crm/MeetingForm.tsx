@@ -3,9 +3,10 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { Ban, Copy, Send, Trash2, Video } from "lucide-react";
+import { Ban, Copy, Phone, Send, Trash2, Video } from "lucide-react";
 import { cancelMeeting, deleteMeeting, saveMeeting } from "@/app/admin/crm/actions";
 import { ask } from "@/components/crm/Dialogs";
+import { meetingPhone } from "@/lib/crm/phone-meeting";
 import { clientLabel, type ClientRef, type CrmMeeting, type CrmSettings } from "@/lib/crm/types";
 import { Button, inputClass, Label } from "@/components/dashboard/ui";
 import { MeetingBadge, Modal, TIMEZONES } from "@/components/admin/crm/shared";
@@ -14,6 +15,8 @@ import { usesRoom } from "@/lib/room/core";
 import { cn } from "@/lib/utils";
 
 export type ClientOption = ClientRef;
+/** Where it happens: a link we paste, our own video room, a Zoom made for it, or we call them. */
+type How = "link" | "room" | "zoom" | "phone";
 
 type Props = {
   open: boolean;
@@ -43,6 +46,7 @@ function Form({ onClose, settings, zoom, room, clients, client, meeting, default
   const tz = meeting?.timezone ?? settings.timezone;
   const start = meeting ? DateTime.fromISO(meeting.starts_at).setZone(tz) : defaultStart ? DateTime.fromISO(defaultStart).setZone(tz) : DateTime.now().setZone(tz).plus({ days: 1 }).set({ hour: 10, minute: 0 });
   const inRoom = !!meeting && usesRoom(meeting);
+  const onPhone = meetingPhone(meeting?.meeting_url);
   const [f, setF] = useState({
     clientId: meeting?.client_id ?? client?.id ?? "",
     title: meeting?.title ?? "",
@@ -50,17 +54,19 @@ function Form({ onClose, settings, zoom, room, clients, client, meeting, default
     time: start.toFormat("HH:mm"),
     minutes: meeting ? Math.round((Date.parse(meeting.ends_at) - Date.parse(meeting.starts_at)) / 60000) : settings.default_minutes,
     timezone: tz,
-    meetingUrl: meeting && !inRoom ? (meeting.meeting_url ?? "") : (settings.meeting_url ?? ""),
+    meetingUrl: meeting && !inRoom && !onPhone ? (meeting.meeting_url ?? "") : (settings.meeting_url ?? ""),
     meetingDetails: meeting ? (meeting.meeting_details ?? "") : (settings.meeting_details ?? ""),
     description: meeting?.description ?? "",
-    zoom: !!meeting?.zoom_meeting_id,
-    room: inRoom || (!meeting && room && defaultRoom),
+    how: (onPhone ? "phone" : inRoom || (!meeting && room && defaultRoom) ? "room" : meeting?.zoom_meeting_id ? "zoom" : "link") as How,
+    phone: onPhone, // null = the number on the client's record
   });
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [pending, start_] = useTransition();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const picked = client ?? clients?.find((c) => c.id === f.clientId);
+  const phone = f.phone ?? picked?.phone ?? "";
+  const hows = ([["link", "Meeting link"], ["room", "Our video room"], ["zoom", "Zoom"], ["phone", "Phone call"]] as [How, string][]).filter(([h]) => (h === "room" ? room || inRoom : h === "zoom" ? zoom || f.how === "zoom" : true));
   const zones = useMemo(() => (TIMEZONES.includes(f.timezone) ? TIMEZONES : [f.timezone, ...TIMEZONES]), [f.timezone]);
   const live = meeting && meeting.status !== "cancelled";
   const [now] = useState(() => Date.now());
@@ -72,7 +78,7 @@ function Form({ onClose, settings, zoom, room, clients, client, meeting, default
     start_(async () => {
       setError(null);
       setNote(null);
-      const r = await saveMeeting({ id: meeting?.id, ...f, title: f.title || `Meeting with ${(picked ? clientLabel(picked) : null) ?? "client"}`, minutes: Number(f.minutes), send });
+      const r = await saveMeeting({ id: meeting?.id, ...f, zoom: f.how === "zoom", room: f.how === "room", phone: f.how === "phone" ? phone : undefined, title: f.title || `${f.how === "phone" ? "Call" : "Meeting"} with ${(picked ? clientLabel(picked) : null) ?? "client"}`, minutes: Number(f.minutes), send });
       if (!r.ok) return setError(r.error);
       router.refresh();
       if (r.message && send) {
@@ -105,6 +111,11 @@ function Form({ onClose, settings, zoom, room, clients, client, meeting, default
               <Video className="size-3" /> Open video room
             </a>
           )}
+          {onPhone && live && (
+            <a href={meeting.meeting_url!} className="flex items-center gap-1 rounded-md bg-brand px-2 py-0.5 font-medium text-brand-fg hover:bg-brand/90">
+              <Phone className="size-3" /> Call {onPhone}
+            </a>
+          )}
           {confirmLink && (
             <button type="button" onClick={() => navigator.clipboard.writeText(confirmLink)} className="ml-auto flex items-center gap-1 hover:text-fg" title={confirmLink}>
               <Copy className="size-3" /> Copy confirm link
@@ -134,7 +145,7 @@ function Form({ onClose, settings, zoom, room, clients, client, meeting, default
         </div>
         <div>
           <Label htmlFor="m-title">Title</Label>
-          <input id="m-title" className={inputClass} value={f.title} onChange={set("title")} placeholder={`Meeting with ${(picked ? clientLabel(picked) : null) ?? "client"}`} maxLength={200} />
+          <input id="m-title" className={inputClass} value={f.title} onChange={set("title")} placeholder={`${f.how === "phone" ? "Call" : "Meeting"} with ${(picked ? clientLabel(picked) : null) ?? "client"}`} maxLength={200} />
         </div>
         <div className="grid grid-cols-[1fr_auto_auto] gap-2 sm:col-span-2">
           <div>
@@ -166,32 +177,38 @@ function Form({ onClose, settings, zoom, room, clients, client, meeting, default
             ))}
           </select>
         </div>
-        <div className="sm:col-span-2">
-          <div className="mb-1.5 flex items-center justify-between">
-            <Label htmlFor="m-url" className="mb-0">
-              Meeting link
-            </Label>
-            <div className="flex flex-wrap justify-end gap-x-4 gap-y-1">
-              {(room || inRoom) && (
-                <label className="flex items-center gap-1.5 text-[12px] text-fg-muted">
-                  <input type="checkbox" checked={f.room} onChange={(e) => setF({ ...f, room: e.target.checked, zoom: false })} className="size-3.5 accent-[var(--color-brand)]" />
-                  Use our video room
-                </label>
-              )}
-              {zoom && (
-                <label className="flex items-center gap-1.5 text-[12px] text-fg-muted">
-                  <input type="checkbox" checked={f.zoom} onChange={(e) => setF({ ...f, zoom: e.target.checked, room: false })} className="size-3.5 accent-[var(--color-brand)]" />
-                  Create a Zoom meeting for it
-                </label>
-              )}
-            </div>
+        <fieldset className="sm:col-span-2">
+          <legend className="mb-1.5 text-[13px] font-medium text-fg-muted">How you&apos;ll meet</legend>
+          <div className="flex flex-wrap gap-2">
+            {hows.map(([h, label]) => (
+              <label key={h} className={cn("flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px] has-focus-visible:outline-2 has-focus-visible:outline-brand", f.how === h ? "border-brand bg-brand/10 text-fg" : "border-line text-fg-muted hover:text-fg")}>
+                <input type="radio" name="m-how" className="sr-only" checked={f.how === h} onChange={() => setF({ ...f, how: h })} />
+                {h === "phone" ? <Phone className="size-3.5" /> : h !== "link" && <Video className="size-3.5" />}
+                {label}
+              </label>
+            ))}
           </div>
-          <input id="m-url" className={inputClass} disabled={f.zoom || f.room} value={f.zoom ? "Zoom makes the link when you save" : f.room ? (inRoom ? (meeting.meeting_url ?? "") : "The room's link is made when you save") : f.meetingUrl} onChange={set("meetingUrl")} placeholder="https://zoom.us/j/… or https://meet.google.com/…" />
-        </div>
-        <div className="sm:col-span-2">
-          <Label htmlFor="m-details">Meeting ID, passcode, dial-in (optional)</Label>
-          <textarea id="m-details" rows={2} disabled={f.zoom || f.room} className={inputClass} value={f.zoom || f.room ? "" : f.meetingDetails} onChange={set("meetingDetails")} placeholder={"Meeting ID: 123 456 7890\nPasscode: 123456"} />
-        </div>
+        </fieldset>
+        {f.how === "phone" ? (
+          <div className="sm:col-span-2">
+            <Label htmlFor="m-phone">Number to call</Label>
+            <input id="m-phone" type="tel" className={inputClass} value={phone} onChange={set("phone")} placeholder="(206) 555-0100 ext. 12" />
+            <p className="mt-1.5 text-[12px] text-fg-faint">{picked && !picked.email ? "They have no email, so this saves as booked and nothing is sent." : "The invite and reminders tell them you'll call this number."}</p>
+          </div>
+        ) : f.how === "link" ? (
+          <>
+            <div className="sm:col-span-2">
+              <Label htmlFor="m-url">Meeting link</Label>
+              <input id="m-url" className={inputClass} value={f.meetingUrl} onChange={set("meetingUrl")} placeholder="https://zoom.us/j/… or https://meet.google.com/…" />
+            </div>
+            <div className="sm:col-span-2">
+              <Label htmlFor="m-details">Meeting ID, passcode, dial-in (optional)</Label>
+              <textarea id="m-details" rows={2} className={inputClass} value={f.meetingDetails} onChange={set("meetingDetails")} placeholder={"Meeting ID: 123 456 7890\nPasscode: 123456"} />
+            </div>
+          </>
+        ) : (
+          <p className="text-[13px] text-fg-muted sm:col-span-2">{f.how === "room" && inRoom ? <span className="break-all">{meeting.meeting_url}</span> : f.how === "room" ? "The room's link is made when you save." : "Zoom makes the link when you save."}</p>
+        )}
         <div className="sm:col-span-2">
           <Label htmlFor="m-desc">Message in the invite (optional)</Label>
           <textarea id="m-desc" rows={3} className={inputClass} value={f.description} onChange={set("description")} placeholder="What we'll cover, anything to bring…" maxLength={4000} />
@@ -254,7 +271,7 @@ function Form({ onClose, settings, zoom, room, clients, client, meeting, default
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="secondary" disabled={pending} onClick={() => submit(false)}>
-            {meeting ? "Save" : "Save as draft"}
+            {meeting ? "Save" : f.how === "phone" && picked && !picked.email ? "Save appointment" : "Save as draft"}
           </Button>
           <Button type="button" variant="primary" disabled={pending || !picked?.email} title={!picked?.email ? "This client has no email" : undefined} onClick={() => submit(true)}>
             <Send /> {pending ? "Sending…" : meeting?.invited_at && meeting.status !== "cancelled" ? "Save & send update" : "Save & send invite"}
