@@ -1,12 +1,15 @@
 import "server-only";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { roomName, type RoomFile } from "@/lib/room/core";
+import { clientLabel, type ClientRef } from "@/lib/crm/types";
+import { roomName, type Recording, type RoomFile } from "@/lib/room/core";
 
 // The video room's LiveKit side: who may join, and as what. Needs LIVEKIT_URL (wss://…), LIVEKIT_API_KEY and
 // LIVEKIT_API_SECRET. Calls run on Anryh Labs' LiveKit account, so for now only Anryh Labs' own meetings use it.
 
 export const ROOM_BUCKET = "room-files";
+export const RECORDINGS_BUCKET = "room-recordings";
 
 const env = () => ({ url: process.env.LIVEKIT_URL?.trim(), key: process.env.LIVEKIT_API_KEY?.trim(), secret: process.env.LIVEKIT_API_SECRET?.trim() });
 
@@ -63,8 +66,64 @@ export async function clientFiles(agencyId: string, clientId: string): Promise<R
   return (data ?? []) as RoomFile[];
 }
 
+// The coach answers in the middle of a sentence, so it can't wait on the database to check who's asking. Joining
+// the call gives our side a signed pass for that meeting, and the coach only checks the signature.
+const COACH_HOURS = 6;
+const coachSign = (text: string) => createHmac("sha256", livekit().secret).update(`room-coach:${text}`).digest("hex");
+export function coachPass(meetingId: string): string {
+  const until = Date.now() + COACH_HOURS * 3600_000;
+  return `${until}.${coachSign(`${meetingId}:${until}`)}`;
+}
+export function coachPassOk(meetingId: string, pass: unknown): boolean {
+  const [until, sig] = typeof pass === "string" ? pass.split(".") : [];
+  if (!sig || !(Number(until) > Date.now())) return false;
+  const want = Buffer.from(coachSign(`${meetingId}:${until}`));
+  const got = Buffer.from(sig);
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+/** The coach needs ears (ElevenLabs live transcription) and a brain (Claude). */
+export const coachReady = () => !!process.env.ELEVENLABS_API_KEY?.trim() && !!process.env.ANTHROPIC_API_KEY?.trim();
+
+/** A one-use key for the browser to stream one side of the call to ElevenLabs. Ours never leaves the server. */
+export async function listenToken(): Promise<string | null> {
+  const res = await fetch("https://api.elevenlabs.io/v1/single-use-token/realtime_scribe", { method: "POST", headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY!.trim() }, signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) {
+    console.error("room: no transcription token", res.status, (await res.text()).slice(0, 200));
+    return null;
+  }
+  return ((await res.json()) as { token?: string }).token ?? null;
+}
+
 /** A link to a document that stops working after 10 minutes; browsers download it once and keep their copy. */
 export async function signFile(path: string): Promise<string | null> {
   const { data } = await supabaseAdmin.storage.from(ROOM_BUCKET).createSignedUrl(path, 600);
   return data?.signedUrl ?? null;
+}
+
+/** The agency's saved recordings, newest first; null before the migration. */
+export async function getRecordings(agencyId: string): Promise<Recording[] | null> {
+  const { data, error } = await supabaseAdmin
+    .from("crm_room_recordings")
+    .select("id, meeting_id, seconds, size_bytes, created_at, meeting:crm_meetings(title), client:crm_clients(name, company, email)")
+    .eq("agency_id", agencyId)
+    .eq("status", "ready")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (roomMissing(error)) return null;
+  if (error) throw new Error(error.message);
+  const ids = [...new Set((data ?? []).map((r) => r.meeting_id as string))];
+  // Everyone who was let in has to have said yes before a recording counts as OK to share
+  const { data: guests } = ids.length ? await supabaseAdmin.from("crm_room_guests").select("meeting_id, share_ok").in("meeting_id", ids).not("admitted_at", "is", null).limit(5000) : { data: [] };
+  return (data ?? []).map((r) => {
+    const there = (guests ?? []).filter((g) => g.meeting_id === r.meeting_id);
+    return {
+      id: r.id,
+      title: (r.meeting as unknown as { title: string } | null)?.title ?? "Call",
+      client: clientLabel(r.client as unknown as ClientRef),
+      seconds: r.seconds,
+      size_bytes: r.size_bytes,
+      created_at: r.created_at,
+      share: there.length > 0 && there.every((g) => g.share_ok) ? "yes" : "no",
+    };
+  });
 }

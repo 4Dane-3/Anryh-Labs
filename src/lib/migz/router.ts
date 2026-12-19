@@ -32,6 +32,7 @@ export type Task =
   | "founder_shots" // Sonnet: a clinic's founder footage shot list (what to wear, where, what to say)
   | "content_style" // Opus vision: learns an editing style from an example video (CRM Content tab)
   | "content_edit" // Opus: the edit decisions for a CRM Content video
+  | "room_coach" // Sonnet: live tips during a video call, where every second counts
   | "info_rewrite"; // Sonnet: the CRM info email reworded for what happened on the call
 
 const TASK_TIER: Record<Task, ModelTier> = {
@@ -55,6 +56,7 @@ const TASK_TIER: Record<Task, ModelTier> = {
   founder_shots: "sonnet",
   content_style: "opus",
   content_edit: "opus",
+  room_coach: "sonnet",
   info_rewrite: "sonnet",
 };
 

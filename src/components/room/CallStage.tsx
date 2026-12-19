@@ -3,7 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { ConnectionState, DisconnectReason, Room, RoomEvent, Track, type Participant } from "livekit-client";
 import { Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff } from "lucide-react";
-import { isHostIdentity } from "@/lib/room/core";
+import { isHostIdentity, isRecording } from "@/lib/room/core";
 import type { Devices } from "@/components/room/Prejoin";
 import { RoundButton } from "@/components/room/ui";
 import { cn } from "@/lib/utils";
@@ -23,7 +23,7 @@ const reasons: Partial<Record<DisconnectReason, Ended>> = {
 };
 
 /** Connects to the room, and leaves it when the page goes away. */
-export function useCall(pass: Pass | null, devices: Devices, onEnd: (why: Ended) => void) {
+export function useCall(pass: Pass | null, devices: Devices, onEnd: (why: Ended) => void, host = false) {
   const [room, setRoom] = useState<Room | null>(null);
   const latest = useRef({ devices, onEnd });
   useEffect(() => {
@@ -32,7 +32,8 @@ export function useCall(pass: Pass | null, devices: Devices, onEnd: (why: Ended)
   useEffect(() => {
     if (!pass) return;
     let gone = false;
-    const r = new Room({ adaptiveStream: true, dynacast: true });
+    // Our side may be recording, so video keeps coming while we're in another tab
+    const r = new Room({ adaptiveStream: host ? { pauseVideoInBackground: false } : true, dynacast: true });
     r.on(RoomEvent.Disconnected, (why) => {
       if (gone) return;
       setRoom(null);
@@ -60,7 +61,7 @@ export function useCall(pass: Pass | null, devices: Devices, onEnd: (why: Ended)
       void r.disconnect();
       setRoom(null);
     };
-  }, [pass]);
+  }, [pass, host]);
   return room;
 }
 
@@ -121,7 +122,7 @@ function Tile({ p, me, onRemove }: { p: Participant; me: boolean; onRemove?: () 
   );
 }
 
-export function CallStage({ room, title, host = false, showing, side, top, controls, alone, onLeave, onRemove }: {
+export function CallStage({ room, title, host = false, showing, side, top, controls, alone, onLeave, onRemove, onPickScreen }: {
   room: Room;
   title: string;
   host?: boolean;
@@ -134,6 +135,8 @@ export function CallStage({ room, title, host = false, showing, side, top, contr
   alone: React.ReactNode;
   onLeave: () => void;
   onRemove?: (identity: string, name: string) => void;
+  /** Called with true before our screen can be seen, and with false once we know what's shared */
+  onPickScreen?: (picking: boolean) => void;
 }) {
   useRoomChanges(room);
   const me = room.localParticipant;
@@ -147,6 +150,7 @@ export function CallStage({ room, title, host = false, showing, side, top, contr
 
   const set = async (what: "mic" | "cam" | "screen", on: boolean) => {
     setProblem(null);
+    if (what === "screen" && on) onPickScreen?.(true);
     try {
       if (what === "mic") await me.setMicrophoneEnabled(on);
       else if (what === "cam") await me.setCameraEnabled(on);
@@ -155,6 +159,8 @@ export function CallStage({ room, title, host = false, showing, side, top, contr
       // Closing the "choose what to share" window isn't a problem
       if (what !== "screen") setProblem(`We can't reach your ${what === "mic" ? "microphone" : "camera"}. Allow it in your browser's address bar, then try again.`);
       else if ((e as Error).name !== "NotAllowedError") setProblem("Your screen didn't share. Try again.");
+    } finally {
+      if (what === "screen") onPickScreen?.(false);
     }
   };
 
@@ -162,6 +168,7 @@ export function CallStage({ room, title, host = false, showing, side, top, contr
     <main className="flex h-dvh flex-col bg-neutral-950 text-white [color-scheme:dark]">
       <header className="flex min-h-12 items-center gap-3 px-4 py-2 text-sm">
         <h1 className="min-w-0 flex-1 truncate font-medium">{title}</h1>
+        {isRecording(everyone) && <span role="status" className="flex items-center gap-1.5 text-[13px]"><span aria-hidden className="size-2.5 animate-pulse rounded-full bg-red-500" /> Recording</span>}
         {room.state !== ConnectionState.Connected && <span role="status" className="text-amber-400">Reconnecting…</span>}
       </header>
       {top}

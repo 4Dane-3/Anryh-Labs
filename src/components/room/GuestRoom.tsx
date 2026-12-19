@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RoomEvent, type Room } from "livekit-client";
 import { Loader2 } from "lucide-react";
-import { CONSENT_TEXT, currentDoc, isHostIdentity } from "@/lib/room/core";
+import { CONSENT_TEXT, currentDoc, isHostIdentity, shareText } from "@/lib/room/core";
 import { CallStage, useCall, useRoomChanges, type Ended, type Pass } from "@/components/room/CallStage";
 import { DocView, type Point, type View } from "@/components/room/DocView";
 import { Preview, type Devices } from "@/components/room/Prejoin";
@@ -32,6 +32,7 @@ export function GuestRoom({ token, title, when, from, name: knownName }: { token
   const [over, setOver] = useState<Ended | "denied" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [share, setShare] = useState(false);
   const saved = `room-guest:${token}`;
 
   const room = useCall(pass, devices, (why) => {
@@ -78,7 +79,7 @@ export function GuestRoom({ token, title, when, from, name: knownName }: { token
         return setGuest(before);
       }
     }
-    const r = await roomApi<{ guest: string }>(API, { op: "knock", token, name, agreed: true });
+    const r = await roomApi<{ guest: string }>(API, { op: "knock", token, name, agreed: true, share });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     sessionStorage.setItem(saved, r.guest);
@@ -118,6 +119,10 @@ export function GuestRoom({ token, title, when, from, name: knownName }: { token
               <input id="g-name" required maxLength={80} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10" />
             </div>
             <p className="rounded-lg bg-slate-100 px-3 py-2.5 text-[13px] leading-relaxed text-slate-700">{CONSENT_TEXT}</p>
+            <label className="flex items-start gap-2.5 text-[13px] leading-relaxed text-slate-700">
+              <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-slate-900" />
+              {shareText(from)}
+            </label>
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
             <button type="submit" className={button} disabled={busy || !name.trim()}>{busy ? "Joining…" : "Agree and join"}</button>
           </form>

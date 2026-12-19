@@ -1,15 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Room } from "livekit-client";
-import { Check, Copy, FileText, Loader2, MousePointer2, Trash2, Upload, X } from "lucide-react";
-import { currentDoc, DOC_ATTRIBUTE, FILE_ACCEPT, fileProblem, parseDoc, type DocState, type RoomFile, type WaitingGuest } from "@/lib/room/core";
+import { Track, type Room } from "livekit-client";
+import { Check, Circle, Copy, Download, FileText, Loader2, MousePointer2, Sparkles, Square, Trash2, Upload, X } from "lucide-react";
+import { currentDoc, DOC_ATTRIBUTE, FILE_ACCEPT, fileProblem, isHostIdentity, isRecording, parseDoc, type DocState, type RoomFile, type WaitingGuest } from "@/lib/room/core";
 import { ask } from "@/components/crm/Dialogs";
 import { CallStage, useCall, useRoomChanges, type Ended, type Pass } from "@/components/room/CallStage";
 import { DocView, type Point } from "@/components/room/DocView";
 import { Preview, type Devices } from "@/components/room/Prejoin";
 import { RoomNotice, RoundButton, roomApi } from "@/components/room/ui";
 import { useRemotePointer } from "@/components/room/GuestRoom";
+import { useCoach, type Brief } from "@/components/room/coach";
+import { CoachPanel } from "@/components/room/CoachPanel";
+import { CallRecorder, canRecord } from "@/components/room/recorder";
+import { downloadBlob, fileName, uploadRecording, wholeFile, type LocalRecording } from "@/components/room/recordings-store";
 import { cn } from "@/lib/utils";
 
 // Our side of the call: let people in, show documents, end it. The guest's page never loads this file.
@@ -23,6 +27,10 @@ const OVER: Record<Ended, { title: string; body: string; again: boolean }> = {
   lost: { title: "The call dropped.", body: "Check your internet connection, then rejoin.", again: true },
 };
 
+export type Wants = { record: boolean; coach: boolean };
+/** A finished recording on its way to our storage. */
+type Saving = { rec: LocalRecording; part: number; state: "saving" | "saved" | "failed"; error?: string };
+
 export function HostRoom({ meetingId, title, client, clientId, guestLink }: { meetingId: string; title: string; client: string; clientId: string; guestLink: string }) {
   const api = `/api/room/host/${meetingId}`;
   const [devices, setDevices] = useState<Devices>({ mic: true, cam: true });
@@ -31,26 +39,63 @@ export function HostRoom({ meetingId, title, client, clientId, guestLink }: { me
   const [over, setOver] = useState<Ended | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const room = useCall(pass, devices, (why) => {
-    setPass(null);
-    setOver(why);
-  });
+  const [brief, setBrief] = useState<Brief | null>(null);
+  const [wants, setWants] = useState<Wants>({ record: true, coach: true });
+  const [saving, setSaving] = useState<Saving[]>([]);
+  // Kept here rather than in the call, because the call's screen is gone the moment it ends and the recording isn't
+  const recorder = useRef<CallRecorder | null>(null);
+
+  const save = useCallback(async (rec: LocalRecording) => {
+    const set = (s: Partial<Saving>) => setSaving((all) => all.map((x) => (x.rec.id === rec.id ? { ...x, ...s } : x)));
+    setSaving((all) => [{ rec, part: 0, state: "saving" }, ...all.filter((x) => x.rec.id !== rec.id)]);
+    const r = await uploadRecording(rec, (part) => set({ part }));
+    set(r.ok ? { state: "saved", part: 1 } : { state: "failed", error: r.error });
+  }, []);
+  const stopRecording = useCallback(async () => {
+    const r = recorder.current;
+    if (!r) return;
+    recorder.current = null;
+    await save(await r.stop());
+  }, [save]);
+
+  const room = useCall(
+    pass,
+    devices,
+    (why) => {
+      setPass(null);
+      setOver(why);
+      void stopRecording();
+    },
+    true,
+  );
+
+  useEffect(() => () => void recorder.current?.stop(), []);
+  const unsaved = saving.some((s) => s.state === "saving");
+  useEffect(() => {
+    const on = (e: BeforeUnloadEvent) => {
+      if (recorder.current || unsaved) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", on);
+    return () => window.removeEventListener("beforeunload", on);
+  }, [unsaved]);
 
   const join = async () => {
     setBusy(true);
     setError(null);
-    const r = await roomApi<Pass & { files: RoomFile[] }>(api, { op: "join" });
+    const r = await roomApi<Pass & { files: RoomFile[]; coach: Brief | null }>(api, { op: "join" });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setFiles(r.files);
+    setBrief(r.coach);
     setOver(null);
     setPass({ url: r.url, token: r.token });
   };
 
-  if (room) return <HostCall room={room} api={api} meetingId={meetingId} title={title} client={client} guestLink={guestLink} files={files} setFiles={setFiles} />;
+  if (room) return <HostCall room={room} api={api} meetingId={meetingId} title={title} client={client} guestLink={guestLink} files={files} setFiles={setFiles} brief={brief} wants={wants} recorderRef={recorder} onStopRecording={stopRecording} saving={<SavingList items={saving} onRetry={save} />} />;
   if (over) {
     return (
       <RoomNotice title={OVER[over].title} body={OVER[over].body}>
+        <div className="mt-4"><SavingList items={saving} onRetry={save} /></div>
         {error && <p role="alert" className="mt-3 text-sm text-red-400">{error}</p>}
         <div className="mt-6 flex gap-2">
           <a href={`/crm/clients/${clientId}`} className={`${pill} bg-white text-neutral-900 hover:bg-neutral-200`}>Back to {client}</a>
@@ -63,6 +108,10 @@ export function HostRoom({ meetingId, title, client, clientId, guestLink }: { me
     <RoomNotice title={title} body={`Video room for your call with ${client}. They wait until you let them in.`}>
       <div className="mt-5 space-y-4">
         <Preview value={devices} onChange={setDevices} />
+        <div className="space-y-2.5 text-sm text-neutral-200">
+          <Want checked={wants.record} onChange={(record) => setWants({ ...wants, record })} title="Record this call" body="Starts when they join. Everyone sees a Recording sign." />
+          <Want checked={wants.coach} onChange={(coach) => setWants({ ...wants, coach })} title="AI coach" body="Listens and suggests what to say. Only you see it." />
+        </div>
         <CopyLink link={guestLink} />
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         <button type="button" disabled={busy || !!pass} onClick={() => void join()} className="w-full rounded-full bg-white px-5 py-3 text-[15px] font-semibold text-neutral-900 hover:bg-neutral-200 disabled:opacity-50">
@@ -71,6 +120,38 @@ export function HostRoom({ meetingId, title, client, clientId, guestLink }: { me
       </div>
     </RoomNotice>
   );
+}
+
+function Want({ checked, onChange, title, body }: { checked: boolean; onChange: (on: boolean) => void; title: string; body: string }) {
+  return (
+    <label className="flex items-start gap-3">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-white" />
+      <span><span className="font-medium text-white">{title}</span><span className="block text-[13px] text-neutral-400">{body}</span></span>
+    </label>
+  );
+}
+
+function SavingList({ items, onRetry }: { items: Saving[]; onRetry: (r: LocalRecording) => void }) {
+  return items.map((s) => (
+    <div key={s.rec.id} role="status" className="mb-2 rounded-xl bg-neutral-800 px-4 py-3 text-[13px] text-neutral-200">
+      {s.state === "saving" && (
+        <>
+          <p>Saving the recording… {Math.round(s.part * 100)}%. Keep this page open.</p>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-neutral-700"><div className="h-full rounded-full bg-emerald-400 transition-[width]" style={{ width: `${s.part * 100}%` }} /></div>
+        </>
+      )}
+      {s.state === "saved" && <p>Recording saved. <a href="/crm/meeting-room" target="_blank" rel="noopener" className="font-medium text-white underline underline-offset-2">Find it in Meeting Room</a></p>}
+      {s.state === "failed" && (
+        <>
+          <p role="alert" className="text-red-300">{s.error}</p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" onClick={() => onRetry(s.rec)} className={`${pill} bg-white text-neutral-900 hover:bg-neutral-200`}>Try again</button>
+            <button type="button" onClick={() => void wholeFile(s.rec).then((f) => downloadBlob(f, fileName(s.rec)))} className={`${pill} inline-flex items-center gap-1.5 bg-neutral-700 text-white hover:bg-neutral-600`}><Download className="size-3.5" /> Download it</button>
+          </div>
+        </>
+      )}
+    </div>
+  ));
 }
 
 function CopyLink({ link }: { link: string }) {
@@ -152,10 +233,10 @@ function chime() {
   }
 }
 
-export function HostCall({ room, api, meetingId, title, client, guestLink, files, setFiles }: { room: Room; api: string; meetingId: string; title: string; client: string; guestLink: string; files: RoomFile[]; setFiles: React.Dispatch<React.SetStateAction<RoomFile[]>> }) {
+export function HostCall({ room, api, meetingId, title, client, guestLink, files, setFiles, brief, wants, recorderRef, onStopRecording, saving }: { room: Room; api: string; meetingId: string; title: string; client: string; guestLink: string; files: RoomFile[]; setFiles: React.Dispatch<React.SetStateAction<RoomFile[]>>; brief: Brief | null; wants: Wants; recorderRef: React.RefObject<CallRecorder | null>; onStopRecording: () => Promise<void>; saving: React.ReactNode }) {
   useRoomChanges(room);
   const { doc, present } = usePresenting(room, meetingId);
-  const [panel, setPanel] = useState(false);
+  const [panel, setPanel] = useState<"docs" | "coach" | null>(null);
   const [pointing, setPointing] = useState(false);
   const [waiting, setWaiting] = useState<WaitingGuest[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -166,6 +247,69 @@ export function HostCall({ room, api, meetingId, title, client, guestLink, files
   const picker = useRef<HTMLInputElement>(null);
   const urls = useRef(new Map<string, string>()); // links that came with "show", so opening doesn't ask twice
   const known = useRef(new Set<string>());
+
+  const run = async <T = { url?: string }>(body: object) => {
+    setError(null);
+    const r = await roomApi<T>(api, body);
+    if (!r.ok) setError(r.error);
+    return r;
+  };
+
+  // Recording and the coach both begin by themselves once the client is in, and only once
+  const others = [...room.remoteParticipants.values()];
+  const guestHere = others.some((p) => !isHostIdentity(p.identity));
+  const [recording, setRecording] = useState<"off" | "starting" | "on" | "stopping">("off");
+  const [listening, setListening] = useState(false);
+  const coach = useCoach(room, meetingId, api, brief, listening);
+
+  const startRecording = async () => {
+    if (recorderRef.current || recording !== "off") return;
+    if (!canRecord()) return setError("This browser can't record. Use Chrome or Edge.");
+    setRecording("starting");
+    const r = await run<{ id: string }>({ op: "record" });
+    if (!r.ok) return setRecording("off");
+    try {
+      const made = new CallRecorder(room, { id: r.id, meetingId, title });
+      made.onProblem = setError;
+      recorderRef.current = made;
+      await made.start();
+      setRecording("on");
+    } catch (e) {
+      console.error("recording didn't start", e);
+      recorderRef.current = null;
+      setRecording("off");
+      setError("The recording didn't start. Press Record to try again.");
+    }
+  };
+  const stop = async () => {
+    setRecording("stopping");
+    const saved = onStopRecording();
+    setRecording("off");
+    await saved;
+  };
+  const began = useRef(false);
+  const begin = useRef(() => {});
+  useEffect(() => {
+    begin.current = () => {
+      if (wants.coach && brief) {
+        setListening(true);
+        setPanel((p) => p ?? "coach");
+      }
+      if (wants.record && !isRecording(others)) void startRecording();
+    };
+  });
+  useEffect(() => {
+    if (!guestHere || began.current) return;
+    began.current = true;
+    begin.current();
+  }, [guestHere]);
+
+  // Sharing a window or the whole screen could show the coach to the client; sharing another tab can't
+  const [picking, setPicking] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const shared = room.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track?.mediaStreamTrack.getSettings().displaySurface;
+  const sharing = room.localParticipant.isScreenShareEnabled;
+  const covered = picking || (sharing && shared !== "browser" && !reveal);
 
   useEffect(() => {
     let gone = false;
@@ -195,13 +339,6 @@ export function HostCall({ room, api, meetingId, title, client, guestLink, files
       document.title = before;
     };
   }, [count, title]);
-
-  const run = async (body: object) => {
-    setError(null);
-    const r = await roomApi<{ url?: string }>(api, body);
-    if (!r.ok) setError(r.error);
-    return r;
-  };
 
   const show = async (f: Pick<RoomFile, "id" | "name" | "mime">) => {
     setOpening(f.id);
@@ -253,6 +390,7 @@ export function HostCall({ room, api, meetingId, title, client, guestLink, files
   const point = (p: Point) => {
     if (Date.now() - lastPoint.current < 50) return;
     lastPoint.current = Date.now();
+    recorderRef.current?.pointAt(p);
     void room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(p)), { reliable: false, topic: "pointer" }).catch(() => {});
   };
 
@@ -262,6 +400,7 @@ export function HostCall({ room, api, meetingId, title, client, guestLink, files
       room={room}
       title={title}
       onLeave={() => void leave()}
+      onPickScreen={(p) => { setPicking(p); if (p) setReveal(false); }}
       onRemove={async (identity, name) => {
         if (await ask({ title: `Remove ${name} from the call?`, body: "They can only come back if you let them in again.", confirm: "Remove", danger: true })) await run({ op: "remove", identity });
       }}
@@ -280,6 +419,7 @@ export function HostCall({ room, api, meetingId, title, client, guestLink, files
               <button type="button" className={`${pill} bg-neutral-900 text-white hover:bg-neutral-700`} onClick={() => { setWaiting((w) => w.filter((x) => x.id !== g.id)); void run({ op: "admit", guest: g.id }); }}>Let in</button>
             </div>
           ))}
+          {saving}
           {error && <p role="alert" className="mb-2 flex items-center justify-between rounded-lg bg-red-950 px-3 py-2 text-[13px] text-red-200">{error}<button type="button" aria-label="Dismiss" onClick={() => setError(null)}><X className="size-4" /></button></p>}
         </div>
       }
@@ -307,9 +447,17 @@ export function HostCall({ room, api, meetingId, title, client, guestLink, files
           </DocView>
         )
       }
-      controls={<RoundButton label="Documents" aria-expanded={panel} on={panel} onClick={() => setPanel(!panel)}><FileText /></RoundButton>}
+      controls={
+        <>
+          <RoundButton label="Documents" aria-expanded={panel === "docs"} on={panel === "docs"} onClick={() => setPanel(panel === "docs" ? null : "docs")}><FileText /></RoundButton>
+          {brief && <RoundButton label="Coach" aria-expanded={panel === "coach"} on={panel === "coach"} onClick={() => setPanel(panel === "coach" ? null : "coach")}><Sparkles /></RoundButton>}
+          <RoundButton label={recording === "on" ? "Stop recording" : recording === "off" ? "Record" : "One moment…"} on={recording === "on"} disabled={recording === "starting" || recording === "stopping" || (recording === "off" && isRecording(others))} onClick={() => void (recording === "on" ? stop() : startRecording())}>{recording === "on" ? <Square className="fill-red-600 text-red-600" /> : <Circle className="fill-red-500 text-red-500" />}</RoundButton>
+        </>
+      }
       side={
-        panel && (
+        panel === "coach" && brief ? (
+          <CoachPanel coach={coach} client={client} on={listening} setOn={setListening} onClose={() => setPanel(null)} covered={covered} onReveal={() => setReveal(true)} />
+        ) : panel === "docs" && (
           <aside
             aria-label="Documents"
             className={cn("flex max-h-[45dvh] shrink-0 flex-col gap-3 overflow-y-auto border-white/10 bg-neutral-900 p-4 max-md:border-t md:max-h-none md:w-72 md:rounded-l-xl md:border", over && "outline-2 -outline-offset-4 outline-dashed outline-white/40")}
@@ -319,7 +467,7 @@ export function HostCall({ room, api, meetingId, title, client, guestLink, files
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Documents</h2>
-              <button type="button" aria-label="Close documents" onClick={() => setPanel(false)} className="rounded-full p-1 hover:bg-white/10"><X className="size-4" /></button>
+              <button type="button" aria-label="Close documents" onClick={() => setPanel(null)} className="rounded-full p-1 hover:bg-white/10"><X className="size-4" /></button>
             </div>
             <input ref={picker} type="file" accept={FILE_ACCEPT} className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
             <button type="button" disabled={uploading} onClick={() => picker.current?.click()} className={`${pill} inline-flex items-center justify-center gap-2 bg-white text-neutral-900 hover:bg-neutral-200`}>

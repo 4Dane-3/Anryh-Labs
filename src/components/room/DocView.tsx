@@ -194,6 +194,7 @@ export function DocView({ file, getUrl, view, onView, pointing = false, onPoint,
     <div className="flex size-full min-h-0 flex-col">
       <div
         ref={box}
+        data-room-doc=""
         className={`relative min-h-0 flex-1 select-none overflow-hidden ${pointing ? "cursor-crosshair" : canPan ? "cursor-grab touch-none active:cursor-grabbing" : ""}`}
         onPointerDown={(e) => {
           if (!canPan) return;
@@ -205,7 +206,7 @@ export function DocView({ file, getUrl, view, onView, pointing = false, onPoint,
         onPointerCancel={() => (drag.current = null)}
       >
         <div ref={holder} className="absolute bg-white shadow-2xl" style={place ? { left: place.left, top: place.top, width: place.w, height: place.h } : { display: "none" }} />
-        {place && pointer && <span aria-hidden className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500/80 ring-4 ring-red-500/30 transition-[left,top] duration-75" style={{ left: place.left + pointer.x * place.w, top: place.top + pointer.y * place.h }} />}
+        {place && pointer && <span aria-hidden data-room-pointer="" className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500/80 ring-4 ring-red-500/30 transition-[left,top] duration-75" style={{ left: place.left + pointer.x * place.w, top: place.top + pointer.y * place.h }} />}
         {failed ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-neutral-300">
             <p>This document didn&apos;t open.</p>

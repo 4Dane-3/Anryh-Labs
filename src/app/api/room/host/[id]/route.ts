@@ -2,8 +2,9 @@ import { after, NextResponse } from "next/server";
 import { getCrm, need } from "@/lib/crm/agency";
 import { allowWithin, tooManyRequests } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { fileExt, fileProblem, guestIdentity, hostIdentity, MAX_FILE_BYTES, ROOM_MIGRATION, usesRoom } from "@/lib/room/core";
-import { clientFiles, closeRoom, joinPass, kick, openRoom, ROOM_BUCKET, roomMissing, roomReady, signFile } from "@/lib/room/server";
+import { agreedToRecording, fileExt, fileProblem, guestIdentity, hostIdentity, MAX_FILE_BYTES, RECORDINGS_MIGRATION, recType, ROOM_MIGRATION, usesRoom } from "@/lib/room/core";
+import { coachContext } from "@/lib/room/coach";
+import { clientFiles, closeRoom, coachPass, coachReady, joinPass, kick, listenToken, openRoom, RECORDINGS_BUCKET, ROOM_BUCKET, roomMissing, roomReady, signFile } from "@/lib/room/server";
 
 // Everything our side does in a meeting's video room. One route rather than server actions, so a call that's
 // running when we deploy keeps working. Only members of the meeting's agency get past the first lines.
@@ -42,7 +43,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       try {
         await openRoom(m.id);
         const name = ctx.member.name?.trim() || ctx.agency.name;
-        return yes({ ...(await joinPass(m.id, { identity: hostIdentity(ctx.member.id), name, host: true })), files: await clientFiles(ctx.agency.id, m.client_id) });
+        return yes({ ...(await joinPass(m.id, { identity: hostIdentity(ctx.member.id), name, host: true })), files: await clientFiles(ctx.agency.id, m.client_id), coach: coachReady() ? { pass: coachPass(m.id), about: await coachContext(ctx.agency.id, m.id, m.client_id, name) } : null });
       } catch (e) {
         console.error("room: couldn't open", e);
         return no("Couldn't open the room. Check the LiveKit keys, then try again.", 502);
@@ -109,6 +110,44 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       await supabaseAdmin.from("crm_room_files").delete().eq("id", f.id);
       after(() => supabaseAdmin.storage.from(ROOM_BUCKET).remove([f.path]));
       return yes();
+    }
+    case "listen": {
+      // One for each side of the call, and again after a dropped connection
+      if (!coachReady()) return no("The coach isn't connected.", 503);
+      if (!(await allowWithin(`room-listen:${ctx.member.id}`, 3600, 120))) return tooManyRequests();
+      const token = await listenToken().catch(() => null);
+      return token ? yes({ token }) : no("Couldn't start listening. Check the ElevenLabs key.", 502);
+    }
+    case "record": {
+      const { data: here, error: guestError } = await guests().select("name, consent_text").eq("meeting_id", m.id).eq("status", "admitted");
+      if (guestError) return no("Couldn't check who agreed to be recorded. Try again.", 500);
+      const unasked = (here ?? []).find((g) => !agreedToRecording(g.consent_text));
+      if (unasked) return no(`${unasked.name} joined before the notice said calls are recorded. End the call and have them join again to record.`, 409);
+      const { data, error } = await supabaseAdmin.from("crm_room_recordings").insert({ agency_id: ctx.agency.id, client_id: m.client_id, meeting_id: m.id, created_by: ctx.member.email }).select("id").single();
+      if (roomMissing(error)) return no(`Run migration ${RECORDINGS_MIGRATION} to record calls.`, 503);
+      return error ? no("Couldn't start the recording.", 500) : yes({ id: data.id });
+    }
+    case "record-upload": {
+      const type = recType(String(body.mime ?? ""));
+      if (!type || !isUuid(body.recording)) return no("That recording can't be saved.");
+      const { data: rec, error: recError } = await supabaseAdmin.from("crm_room_recordings").select("id, status").eq("agency_id", ctx.agency.id).eq("meeting_id", m.id).eq("id", body.recording).maybeSingle();
+      if (recError) return no("Couldn't reach the recordings. Try again.", 502);
+      if (!rec) return no("That recording was deleted from the CRM. You can still download it here.", 404);
+      if (rec.status === "ready") return yes({ saved: true });
+      const path = `${ctx.agency.id}/${m.client_id}/${rec.id}.${type.ext}`;
+      const { data, error } = await supabaseAdmin.storage.from(RECORDINGS_BUCKET).createSignedUploadUrl(path, { upsert: true });
+      if (error || !data) return no("Couldn't start saving the recording.", 502);
+      return yes({ path, token: data.token, mime: type.mime, bucket: RECORDINGS_BUCKET, endpoint: `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/upload/resumable/sign` });
+    }
+    case "record-saved": {
+      const path = String(body.path ?? "");
+      const id = isUuid(body.recording) ? body.recording : "";
+      if (!id || !new RegExp(`^${ctx.agency.id}/${m.client_id}/${id}\\.(mp4|webm)$`).test(path)) return no("That recording can't be saved.");
+      const { data: info } = await supabaseAdmin.storage.from(RECORDINGS_BUCKET).info(path);
+      if (!info?.size) return no("The recording didn't finish saving. Try again.", 409);
+      const seconds = Math.min(86_400, Math.max(0, Math.round(Number(body.seconds) || 0)));
+      const { error } = await supabaseAdmin.from("crm_room_recordings").update({ status: "ready", path, mime: info.contentType, size_bytes: info.size, seconds }).eq("agency_id", ctx.agency.id).eq("meeting_id", m.id).eq("id", id);
+      return error ? no("Couldn't save the recording.", 500) : yes();
     }
     case "end": {
       await guests().update({ status: "left" }).eq("meeting_id", m.id).in("status", ["waiting", "admitted"]);
