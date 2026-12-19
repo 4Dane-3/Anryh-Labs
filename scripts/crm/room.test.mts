@@ -1,6 +1,6 @@
 // The video room's rules: which meetings use it, what can be shown, whose document is on screen, where the page sits.
 import assert from "node:assert/strict";
-import { agreedToRecording, clock, CONSENT_TEXT, contain, cover, currentDoc, DOC_ATTRIBUTE, fileProblem, guestIdentity, hostIdentity, isRecording, layoutFrame, MAX_FILE_BYTES, parseDoc, parseTip, placePage, REC_ATTRIBUTE, recType, roomUrl, usesRoom } from "../../src/lib/room/core.ts";
+import { agreedToRecording, Backlog, clock, CONSENT_TEXT, contain, cover, currentDoc, DOC_ATTRIBUTE, fileProblem, guestIdentity, heard, hostIdentity, isRecording, layoutFrame, MAX_FILE_BYTES, parseDoc, parseTip, placePage, REC_ATTRIBUTE, recType, roomUrl, theirWords, usesRoom } from "../../src/lib/room/core.ts";
 
 const token = "a".repeat(64);
 assert.equal(roomUrl("https://x.com/", token), `https://x.com/meet/${token}/room`);
@@ -57,11 +57,29 @@ assert.deepEqual(cover(200, 100, { w: 100, h: 100 }), { x: 50, y: 0, w: 100, h: 
 assert.deepEqual(contain(200, 100, { x: 10, y: 10, w: 100, h: 100 }), { x: 10, y: 35, w: 100, h: 50 });
 
 // ---------- The coach's answers, also half-arrived ----------
-assert.equal(parseTip(""), null);
-assert.equal(parseTip("NONE"), null);
-assert.equal(parseTip("OBJEC"), null);
-assert.equal(parseTip("OBJECTION\n"), null);
-assert.deepEqual(parseTip("OBJECTION\nFair enough. What"), { kind: "objection", say: "Fair enough. What", why: "" });
-assert.deepEqual(parseTip('**Question:**\n\n"We can do that."\nThey want proof.'), { kind: "question", say: "We can do that.", why: "They want proof." });
+for (const raw of ["", "NONE", "OBJEC", "PROCESS OBJECTION\n", "DISCOVERY\nWhat"]) assert.equal(parseTip(raw), null);
+assert.deepEqual(parseTip("DISCOVERY ASK\nGot it. What"), { kind: "ask", stage: "discovery", say: "Got it. What", why: "" });
+assert.deepEqual(parseTip('**Process: Question**\n\n"We can do that."\nThey want proof.'), { kind: "question", stage: "process", say: "We can do that.", why: "They want proof." });
+assert.equal(parseTip("OBJECTION\nFair enough.")?.stage, null);
+
+// ---------- What the coach hears ----------
+const said = [{ who: "us" as const, text: "What made you take this call?", at: 10 }];
+const mid = heard(said, { us: { text: "Right", at: 5 }, them: { text: "We get some leads", at: 20 } });
+assert.deepEqual(mid.map((l) => l.text), ["Right", "What made you take this call?", "We get some leads"], "an unfinished sentence counts, in order");
+assert.equal(heard(said, { us: null, them: { text: " ", at: 1 } }).length, 1);
+assert.equal(theirWords(mid), theirWords([{ who: "them", text: "We get some leads.", at: 20 }]), "finishing the sentence isn't new words");
+
+const sound = new Backlog<number>(5);
+[1, 2, 3].forEach((n) => sound.add(n)); // before the line is open
+assert.deepEqual(sound.next(2), [1, 2]);
+assert.deepEqual(sound.next(9), [3]);
+sound.resend(); // it dropped before they finished
+sound.add(4);
+assert.deepEqual(sound.next(9), [1, 2, 3, 4]);
+sound.finished();
+[5, 6, 7, 8, 9, 10, 11].forEach((n) => sound.add(n));
+assert.deepEqual(sound.next(9), [7, 8, 9, 10, 11], "only the latest is kept");
+sound.add(12);
+assert.deepEqual(sound.next(9), [12], "nothing goes twice");
 
 console.log("video room: ok");

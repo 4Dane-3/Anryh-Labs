@@ -3,6 +3,7 @@ import type { MessageCreateParamsStreaming } from "@anthropic-ai/sdk/resources/m
 import { after } from "next/server";
 import { costUsd, MODELS } from "@/lib/migz/models";
 import { COACH_SYSTEM, MAX_ABOUT } from "@/lib/room/coach";
+import { isStage, MAX_PLAN } from "@/lib/room/core";
 import { coachPassOk, coachReady } from "@/lib/room/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
@@ -24,11 +25,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!coachReady()) return Response.json({ error: "The coach isn't connected." }, { status: 503 });
   if (!coachPassOk(id, body.pass)) return Response.json({ error: "Rejoin the call to use the coach." }, { status: 401 });
 
-  const lines = (Array.isArray(body.lines) ? body.lines.slice(-80) : []) as { who?: unknown; text?: unknown }[];
-  const talk = lines.map((l) => `${l.who === "us" ? "US" : "THEM"}: ${str(l.text, 2000)}`).join("\n");
-  const given = (Array.isArray(body.given) ? body.given.slice(-5) : []).map((g) => `- ${str(g, 300)}`).join("\n");
-  const asked = body.asked === true;
-  if (!talk && !asked) return new Response("NONE");
+  const lines = (Array.isArray(body.lines) ? body.lines.slice(-400) : []) as { who?: unknown; text?: unknown }[];
+  const talk = lines.map((l) => `${l.who === "us" ? "US" : "THEM"}: ${str(l.text, 2000)}`);
+  const list = (v: unknown, n: number) => (Array.isArray(v) ? v.slice(-n) : []).map((g) => `- ${str(g, 300)}`).join("\n");
+  const why = body.why === "start" || body.why === "help" ? body.why : "heard";
+  if (!talk.length && why === "heard") return new Response("NONE");
+  // Everything up to here stays the same for the next few questions, so it's read once and then comes from the cache
+  const old = Math.floor(Math.max(0, talk.length - 5) / 20) * 20;
+  const cached = { cache_control: { type: "ephemeral" as const } };
+  const task = {
+    start: "The call is just starting. Give the salesperson their opening line. Don't answer NONE.",
+    help: "The salesperson asked for help right now. Give them the best thing to say next. Don't answer NONE.",
+    heard: "THEM just said something. Give the salesperson the best thing to say next, or NONE.",
+  }[why];
 
   const model = MODELS.sonnet;
   const started = Date.now();
@@ -39,11 +48,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       // Speed over depth: no thinking before the first word
       thinking: { type: "between_tools" },
       output_config: { effort: "low" },
-      system: [{ type: "text", text: COACH_SYSTEM, cache_control: { type: "ephemeral" } }],
+      system: [
+        { type: "text", text: COACH_SYSTEM, ...cached },
+        { type: "text", text: `<salesperson_plan>\n${str(body.plan, MAX_PLAN)}\n</salesperson_plan>\n\n<client>\n${str(body.about, MAX_ABOUT)}\n</client>`, ...cached },
+      ],
       messages: [
         {
           role: "user",
-          content: `<client>\n${str(body.about, MAX_ABOUT)}\n</client>\n\n<already_suggested>\n${given || "nothing yet"}\n</already_suggested>\n\n<conversation>\n${talk || "(nobody has said anything yet)"}\n</conversation>\n\n${asked ? "The salesperson pressed “Help me now”. Give them the best thing to say next. Don't answer NONE." : "Help with what THEM just said, if it needs help."}`,
+          content: [
+            { type: "text", text: `<conversation>\n${talk.slice(0, old).join("\n")}`, ...(old ? cached : {}) },
+            {
+              type: "text",
+              text: `\n${talk.slice(old).join("\n") || "(nobody has said anything yet)"}\n</conversation>\n\n<suggested_before>\n${list(body.given, 6) || "nothing"}\n</suggested_before>\n\n<on_their_screen_now>\n${str(body.now, 300) || "nothing"}\n</on_their_screen_now>\n\n<typed_by_the_salesperson_during_this_call>\n${list(body.notes, 6) || "nothing"}\n</typed_by_the_salesperson_during_this_call>\n\n${isStage(body.stage) ? `The salesperson picked the stage: ${body.stage.toUpperCase()}. Stay in it.\n` : ""}${task}`,
+            },
+          ],
         },
       ],
     } as unknown as MessageCreateParamsStreaming,

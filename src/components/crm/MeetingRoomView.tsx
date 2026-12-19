@@ -4,19 +4,20 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { CalendarPlus, Check, Copy, Download, Folder, Play, Trash2, Video } from "lucide-react";
+import { saveCoachPlan } from "@/app/crm/meeting-room/actions";
 import { saveMeeting } from "@/app/admin/crm/actions";
 import { ask } from "@/components/crm/Dialogs";
 import { MeetingForm } from "@/components/admin/crm/MeetingForm";
 import { MeetingBadge, Modal } from "@/components/admin/crm/shared";
-import { Button, EmptyState, inputClass, Label, Panel, PanelHeader } from "@/components/dashboard/ui";
-import { canUseFolder, chooseFolder, downloadBlob, fileName, findInFolder, forget, forgetFolder, getFolder, leftovers, saveRecording, wholeFile, type LocalRecording } from "@/components/room/recordings-store";
+import { Button, EmptyState, inputClass, Label, Panel, PanelHeader, Switch } from "@/components/dashboard/ui";
+import { canUseFolder, chooseFolder, downloadBlob, fileName, findInFolder, forget, forgetFolder, getFolder, leftovers, saveRecording, useAutoRecord, wholeFile, type LocalRecording } from "@/components/room/recordings-store";
 import { roomApi } from "@/components/room/ui";
 import { clientLabel, type CalendarMeeting, type ClientRef, type CrmSettings } from "@/lib/crm/types";
-import { clock, type Recording } from "@/lib/room/core";
+import { clock, COACH_PLAN_MIGRATION, DEFAULT_PLAN, MAX_PLAN, type Recording } from "@/lib/room/core";
 
 const link = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] text-fg-muted hover:bg-white/10 hover:text-fg disabled:opacity-50";
 
-export function MeetingRoomView({ ready, meetings, clients, settings, recordings, appUrl, now }: { ready: boolean; meetings: CalendarMeeting[]; clients: ClientRef[]; settings: CrmSettings; recordings: Recording[]; appUrl: string; now: number }) {
+export function MeetingRoomView({ ready, meetings, clients, settings, recordings, plan, appUrl, now }: { ready: boolean; meetings: CalendarMeeting[]; clients: ClientRef[]; settings: CrmSettings; recordings: Recording[]; plan: { plan: string; custom: boolean; ready: boolean }; appUrl: string; now: number }) {
   const [dialog, setDialog] = useState<"now" | "later" | null>(null);
   const close = useCallback(() => setDialog(null), []);
   if (!ready) {
@@ -43,15 +44,17 @@ export function MeetingRoomView({ ready, meetings, clients, settings, recordings
           <EmptyState title="No calls coming up">Start one now, or schedule one and the client gets the link in their invite.</EmptyState>
         )}
       </Panel>
+      <CoachPlan saved={plan} />
       <Panel>
         <PanelHeader title="Recordings" />
+        <AutoRecord />
         <WhereSaved />
         {recordings.length ? (
           <ul className="divide-y divide-line">
             {recordings.map((r) => <Saved key={r.id} r={r} tz={settings.timezone} />)}
           </ul>
         ) : (
-          <EmptyState title="No recordings yet">Calls are recorded unless you untick it before joining. They show up here once the call ends.</EmptyState>
+          <EmptyState title="No recordings yet">When a call is recorded, it shows up here once the call ends.</EmptyState>
         )}
       </Panel>
       <Modal open={dialog === "now"} onClose={close} title="Start a call now">
@@ -59,6 +62,51 @@ export function MeetingRoomView({ ready, meetings, clients, settings, recordings
       </Modal>
       <MeetingForm open={dialog === "later"} onClose={close} settings={settings} zoom={false} room defaultRoom clients={clients} appUrl={appUrl} />
     </>
+  );
+}
+
+function AutoRecord() {
+  const [on, set] = useAutoRecord();
+  return (
+    <div className="flex items-center gap-4 border-b border-line px-5 py-3.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">Record calls automatically</p>
+        <p className="text-[13px] text-fg-muted">{on ? "Starts when the client joins. You can turn it off during a call." : "Off. Press Record during a call when you want one."} Applies to this browser.</p>
+      </div>
+      <Switch label="Record calls automatically" checked={on} onChange={set} />
+    </div>
+  );
+}
+
+/** How the coach should run the call: the order, the questions to ask, what to bring up when. */
+function CoachPlan({ saved }: { saved: { plan: string; custom: boolean; ready: boolean } }) {
+  const [text, setText] = useState(saved.plan);
+  const [kept, setKept] = useState(saved.plan);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, start] = useTransition();
+  const save = () =>
+    start(async () => {
+      const r = await saveCoachPlan(text);
+      if (!r.ok) return setNote({ ok: false, text: r.error });
+      const now = text.trim() || DEFAULT_PLAN;
+      setText(now);
+      setKept(now);
+      setNote({ ok: true, text: "Saved. The coach follows it from the next call you join." });
+    });
+  return (
+    <Panel>
+      <PanelHeader title="How the coach runs your calls" description="The coach follows this from top to bottom: what to ask first, and when to bring up what you do. Write it the way you'd explain it to a colleague." />
+      <div className="space-y-3 p-5">
+        {!saved.ready && <p className="text-[13px] text-bad">Run migration {COACH_PLAN_MIGRATION} to save changes. Until then the coach uses the plan below.</p>}
+        <Label htmlFor="coach-plan">The plan</Label>
+        <textarea id="coach-plan" rows={16} maxLength={MAX_PLAN} value={text} onChange={(e) => { setText(e.target.value); setNote(null); }} className={`${inputClass} h-auto py-3 leading-relaxed`} />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="primary" disabled={pending || !saved.ready || text.trim() === kept.trim()} onClick={save}>{pending ? "Saving…" : "Save"}</Button>
+          {text.trim() !== DEFAULT_PLAN && <Button variant="ghost" disabled={pending} onClick={() => { setText(DEFAULT_PLAN); setNote(null); }}>Go back to the built-in plan</Button>}
+          {note && <p role={note.ok ? "status" : "alert"} className={`text-[13px] ${note.ok ? "text-good" : "text-bad"}`}>{note.text}</p>}
+        </div>
+      </div>
+    </Panel>
   );
 }
 

@@ -61,9 +61,17 @@ export function GuestRoom({ token, title, when, from, name: knownName }: { token
       timer = setTimeout(check, 3000);
     };
     void check();
+    // Browsers slow a hidden page's timers right down, so look again the moment they come back to it
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      void check();
+    };
+    document.addEventListener("visibilitychange", back);
     return () => {
       gone = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", back);
     };
   }, [guest, pass, over, token]);
 

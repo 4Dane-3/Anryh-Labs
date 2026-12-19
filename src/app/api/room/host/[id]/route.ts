@@ -3,7 +3,7 @@ import { getCrm, need } from "@/lib/crm/agency";
 import { allowWithin, tooManyRequests } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { agreedToRecording, fileExt, fileProblem, guestIdentity, hostIdentity, MAX_FILE_BYTES, RECORDINGS_MIGRATION, recType, ROOM_MIGRATION, usesRoom } from "@/lib/room/core";
-import { coachContext } from "@/lib/room/coach";
+import { coachContext, getCoachPlan } from "@/lib/room/coach";
 import { clientFiles, closeRoom, coachPass, coachReady, joinPass, kick, listenToken, openRoom, RECORDINGS_BUCKET, ROOM_BUCKET, roomMissing, roomReady, signFile } from "@/lib/room/server";
 
 // Everything our side does in a meeting's video room. One route rather than server actions, so a call that's
@@ -43,7 +43,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       try {
         await openRoom(m.id);
         const name = ctx.member.name?.trim() || ctx.agency.name;
-        return yes({ ...(await joinPass(m.id, { identity: hostIdentity(ctx.member.id), name, host: true })), files: await clientFiles(ctx.agency.id, m.client_id), coach: coachReady() ? { pass: coachPass(m.id), about: await coachContext(ctx.agency.id, m.id, m.client_id, name) } : null });
+        return yes({ ...(await joinPass(m.id, { identity: hostIdentity(ctx.member.id), name, host: true })), files: await clientFiles(ctx.agency.id, m.client_id), coach: coachReady() ? { pass: coachPass(m.id), about: await coachContext(ctx.agency.id, m.id, m.client_id, name), plan: (await getCoachPlan(ctx.agency.id)).plan } : null });
       } catch (e) {
         console.error("room: couldn't open", e);
         return no("Couldn't open the room. Check the LiveKit keys, then try again.", 502);

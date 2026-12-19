@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { Upload } from "tus-js-client";
 import { roomApi } from "@/components/room/ui";
 
@@ -194,4 +195,25 @@ export async function saveRecording(r: LocalRecording, onProgress: (part: number
     console.error("recording didn't save", e);
     return { ok: false, error: "The recording didn't save. It's still in this browser, so you can try again." };
   }
+}
+
+// ---------- Whether calls get recorded without asking each time ----------
+
+const AUTO = "room-record";
+const changed = "room-record-changed";
+const watch = (on: () => void) => {
+  window.addEventListener("storage", on);
+  window.addEventListener(changed, on);
+  return () => {
+    window.removeEventListener("storage", on);
+    window.removeEventListener(changed, on);
+  };
+};
+/** This browser's choice, the same one before joining and in the Meeting Room tab. On until it's turned off. */
+export function useAutoRecord(): [boolean, (on: boolean) => void] {
+  const on = useSyncExternalStore(watch, () => localStorage.getItem(AUTO) !== "off", () => true);
+  return [on, (next) => {
+    localStorage.setItem(AUTO, next ? "on" : "off");
+    window.dispatchEvent(new Event(changed));
+  }];
 }
