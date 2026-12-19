@@ -2,7 +2,7 @@ import { Upload } from "tus-js-client";
 import { roomApi } from "@/components/room/ui";
 
 // A recording is written to this browser's own storage every few seconds while the call runs, and only removed once
-// it's safely uploaded. So a crash, a closed tab or a failed upload never loses it: the Meeting Room tab offers it again.
+// it's safely uploaded, or written to the folder they chose. So a crash, a closed tab or a failed upload never loses it: the Meeting Room tab offers it again.
 
 export type LocalRecording = { id: string; meetingId: string; title: string; mime: string; seconds: number; startedAt: number };
 type Chunk = { rec: string; data: Blob };
@@ -10,10 +10,12 @@ type Chunk = { rec: string; data: Blob };
 let opening: Promise<IDBDatabase> | null = null;
 const db = () =>
   (opening ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open("room-recordings", 1);
+    const r = indexedDB.open("room-recordings", 2);
     r.onupgradeneeded = () => {
-      r.result.createObjectStore("recordings", { keyPath: "id" });
-      r.result.createObjectStore("chunks", { autoIncrement: true }).createIndex("rec", "rec");
+      const has = r.result.objectStoreNames;
+      if (!has.contains("recordings")) r.result.createObjectStore("recordings", { keyPath: "id" });
+      if (!has.contains("chunks")) r.result.createObjectStore("chunks", { autoIncrement: true }).createIndex("rec", "rec");
+      if (!has.contains("settings")) r.result.createObjectStore("settings");
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => {
@@ -23,7 +25,7 @@ const db = () =>
   }));
 
 async function run<T>(mode: IDBTransactionMode, work: (t: IDBTransaction) => IDBRequest<T> | void): Promise<T | undefined> {
-  const t = (await db()).transaction(["recordings", "chunks"], mode);
+  const t = (await db()).transaction(["recordings", "chunks", "settings"], mode);
   const req = work(t);
   return new Promise((resolve, reject) => {
     t.oncomplete = () => resolve(req ? req.result : undefined);
@@ -69,14 +71,92 @@ export function downloadBlob(file: Blob, name: string) {
 }
 export const fileName = (r: LocalRecording) => `${r.title.replace(/[^\p{L}\p{N} ._-]+/gu, "").trim() || "Call"} ${new Date(r.startedAt).toISOString().slice(0, 10)}.${r.mime.includes("mp4") ? "mp4" : "webm"}`;
 
+// ---------- A folder on this computer, instead of uploading ----------
+
+// Chrome and Edge only, and not in TypeScript's own list yet
+type Access = { mode: "readwrite" };
+type Folder = FileSystemDirectoryHandle & { queryPermission(o: Access): Promise<PermissionState>; requestPermission(o: Access): Promise<PermissionState>; values(): AsyncIterable<FileSystemHandle> };
+type Picker = { showDirectoryPicker?: (o: Access & { id: string; startIn: string }) => Promise<Folder> };
+const ACCESS: Access = { mode: "readwrite" };
+
+export const canUseFolder = () => typeof (window as Picker).showDirectoryPicker === "function";
+export const getFolder = () => run("readonly", (t) => t.objectStore("settings").get("folder") as IDBRequest<Folder | undefined>);
+export const forgetFolder = () => run("readwrite", (t) => void t.objectStore("settings").delete("folder"));
+/** Asks for a folder and remembers it in this browser. Null when they close the window without choosing. */
+export async function chooseFolder(): Promise<Folder | null> {
+  try {
+    const folder = await (window as Picker).showDirectoryPicker!({ id: "recordings", startIn: "videos", ...ACCESS });
+    await run("readwrite", (t) => void t.objectStore("settings").put(folder, "folder"));
+    return folder;
+  } catch (e) {
+    if ((e as Error).name === "AbortError") return null;
+    throw e;
+  }
+}
+/** Whether we may use the folder. The browser only lets us ask right after a click, so joining the call asks too. */
+export async function folderAllowed(folder: Folder): Promise<boolean> {
+  try {
+    return (await folder.queryPermission(ACCESS)) === "granted" || (await folder.requestPermission(ACCESS)) === "granted";
+  } catch {
+    return false;
+  }
+}
+
+// The end of the name is how the Meeting Room tab finds the file again, even if the meeting gets renamed
+const tag = (id: string) => id.slice(0, 8);
+const folderFileName = (r: LocalRecording) => fileName(r).replace(/^[.\s]+/, "").replace(/\.(mp4|webm)$/, ` ${tag(r.id)}.$1`);
+
+async function saveToFolder(folder: Folder, r: LocalRecording, file: Blob, onProgress: (part: number) => void): Promise<string | null> {
+  if (!(await folderAllowed(folder))) return `Your browser needs your OK to save to “${folder.name}”. Press Try again and allow it.`;
+  try {
+    const handle = await folder.getFileHandle(folderFileName(r), { create: true });
+    const out = await handle.createWritable(); // the file only appears once it's whole
+    const piece = 8 * 1024 * 1024;
+    for (let at = 0; at < file.size; at += piece) {
+      await out.write(file.slice(at, at + piece));
+      onProgress(Math.min(1, (at + piece) / file.size));
+    }
+    await out.close();
+    return (await handle.getFile()).size === file.size ? null : "The recording didn't save in full. Try again.";
+  } catch (e) {
+    console.error("recording didn't save to the folder", e);
+    const name = (e as Error).name;
+    if (name === "NotFoundError") return `The folder “${folder.name}” was moved or deleted. Choose it again in the Meeting Room tab, or download the recording.`;
+    if (name === "QuotaExceededError") return "This computer is out of space. Free some up, then try again.";
+    return `Couldn't save to “${folder.name}”. Try again, or download the recording.`;
+  }
+}
+
+/** A saved recording's file in the folder on this computer. */
+export async function findInFolder(id: string): Promise<{ ok: true; file: File } | { ok: false; error: string }> {
+  const folder = await getFolder();
+  if (!folder) return { ok: false, error: "This video is in a folder on the computer that recorded it." };
+  if (!(await folderAllowed(folder))) return { ok: false, error: `Allow your browser to open “${folder.name}” to watch it here.` };
+  try {
+    for await (const h of folder.values()) if (h.kind === "file" && new RegExp(`${tag(id)}\\.(mp4|webm)$`).test(h.name)) return { ok: true, file: await (h as FileSystemFileHandle).getFile() };
+  } catch {
+    // The folder itself is gone
+  }
+  return { ok: false, error: `It isn't in “${folder.name}”. It may have been moved or renamed, or recorded on another computer.` };
+}
+
 type Start = { saved?: boolean; path: string; token: string; mime: string; bucket: string; endpoint: string };
 
-/** Uploads a recording in pieces, carrying on after a dropped connection, then clears this browser's copy. */
-export async function uploadRecording(r: LocalRecording, onProgress: (part: number) => void): Promise<{ ok: true } | { ok: false; error: string }> {
+/** Saves a recording to their folder if they chose one, or else uploads it in pieces. Then clears this browser's copy. */
+export async function saveRecording(r: LocalRecording, onProgress: (part: number) => void): Promise<{ ok: true } | { ok: false; error: string }> {
   const api = `/api/room/host/${r.meetingId}`;
   const work = async (): Promise<{ ok: true } | { ok: false; error: string }> => {
     const file = await wholeFile(r);
     if (!file.size) {
+      await forget(r.id);
+      return { ok: true };
+    }
+    const folder = await getFolder();
+    if (folder) {
+      const problem = await saveToFolder(folder, r, file, onProgress);
+      if (problem) return { ok: false, error: problem };
+      const listed = await roomApi(api, { op: "record-saved", recording: r.id, local: true, size: file.size, mime: r.mime, seconds: r.seconds });
+      if (!listed.ok) return { ok: false, error: `The video is in “${folder.name}”, but it isn't on the recordings list yet. ${listed.error}` };
       await forget(r.id);
       return { ok: true };
     }
@@ -97,7 +177,7 @@ export async function uploadRecording(r: LocalRecording, onProgress: (part: numb
           onSuccess: () => resolve(null),
           onError: (e) => {
             console.error("recording upload failed", e);
-            resolve(/413|exceeded|too large/i.test(e.message) ? "It's bigger than your Supabase storage allows. Raise the limit in Supabase → Storage → Settings, or download it." : "The upload stopped. Check your internet and try again.");
+            resolve(/413|exceeded|too large/i.test(e.message) ? "It's bigger than your Supabase storage allows. Download it, and choose a folder on this computer in the Meeting Room tab for next time." : "The upload stopped. Check your internet and try again.");
           },
         }).start();
       });

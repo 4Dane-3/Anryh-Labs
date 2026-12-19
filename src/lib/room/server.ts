@@ -104,7 +104,7 @@ export async function signFile(path: string): Promise<string | null> {
 export async function getRecordings(agencyId: string): Promise<Recording[] | null> {
   const { data, error } = await supabaseAdmin
     .from("crm_room_recordings")
-    .select("id, meeting_id, seconds, size_bytes, created_at, meeting:crm_meetings(title), client:crm_clients(name, company, email)")
+    .select("id, meeting_id, path, seconds, size_bytes, created_at, meeting:crm_meetings(title), client:crm_clients(name, company, email)")
     .eq("agency_id", agencyId)
     .eq("status", "ready")
     .order("created_at", { ascending: false })
@@ -123,6 +123,7 @@ export async function getRecordings(agencyId: string): Promise<Recording[] | nul
       seconds: r.seconds,
       size_bytes: r.size_bytes,
       created_at: r.created_at,
+      local: !r.path,
       share: there.length > 0 && there.every((g) => g.share_ok) ? "yes" : "no",
     };
   });

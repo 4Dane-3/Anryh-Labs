@@ -13,7 +13,7 @@ import { useRemotePointer } from "@/components/room/GuestRoom";
 import { useCoach, type Brief } from "@/components/room/coach";
 import { CoachPanel } from "@/components/room/CoachPanel";
 import { CallRecorder, canRecord } from "@/components/room/recorder";
-import { downloadBlob, fileName, uploadRecording, wholeFile, type LocalRecording } from "@/components/room/recordings-store";
+import { downloadBlob, fileName, folderAllowed, getFolder, saveRecording, wholeFile, type LocalRecording } from "@/components/room/recordings-store";
 import { cn } from "@/lib/utils";
 
 // Our side of the call: let people in, show documents, end it. The guest's page never loads this file.
@@ -45,10 +45,15 @@ export function HostRoom({ meetingId, title, client, clientId, guestLink }: { me
   // Kept here rather than in the call, because the call's screen is gone the moment it ends and the recording isn't
   const recorder = useRef<CallRecorder | null>(null);
 
+  const [folder, setFolder] = useState<Awaited<ReturnType<typeof getFolder>>>(undefined);
+  useEffect(() => {
+    getFolder().then(setFolder, () => {});
+  }, []);
+
   const save = useCallback(async (rec: LocalRecording) => {
     const set = (s: Partial<Saving>) => setSaving((all) => all.map((x) => (x.rec.id === rec.id ? { ...x, ...s } : x)));
     setSaving((all) => [{ rec, part: 0, state: "saving" }, ...all.filter((x) => x.rec.id !== rec.id)]);
-    const r = await uploadRecording(rec, (part) => set({ part }));
+    const r = await saveRecording(rec, (part) => set({ part }));
     set(r.ok ? { state: "saved", part: 1 } : { state: "failed", error: r.error });
   }, []);
   const stopRecording = useCallback(async () => {
@@ -82,6 +87,8 @@ export function HostRoom({ meetingId, title, client, clientId, guestLink }: { me
   const join = async () => {
     setBusy(true);
     setError(null);
+    // Asked now because the browser only allows it after a click, and the call may end without one
+    if (wants.record && folder) await folderAllowed(folder);
     const r = await roomApi<Pass & { files: RoomFile[]; coach: Brief | null }>(api, { op: "join" });
     setBusy(false);
     if (!r.ok) return setError(r.error);
@@ -109,7 +116,7 @@ export function HostRoom({ meetingId, title, client, clientId, guestLink }: { me
       <div className="mt-5 space-y-4">
         <Preview value={devices} onChange={setDevices} />
         <div className="space-y-2.5 text-sm text-neutral-200">
-          <Want checked={wants.record} onChange={(record) => setWants({ ...wants, record })} title="Record this call" body="Starts when they join. Everyone sees a Recording sign." />
+          <Want checked={wants.record} onChange={(record) => setWants({ ...wants, record })} title="Record this call" body={`Starts when they join. Everyone sees a Recording sign.${folder ? ` Saves to “${folder.name}” on this computer.` : ""}`} />
           <Want checked={wants.coach} onChange={(coach) => setWants({ ...wants, coach })} title="AI coach" body="Listens and suggests what to say. Only you see it." />
         </div>
         <CopyLink link={guestLink} />

@@ -142,6 +142,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     case "record-saved": {
       const path = String(body.path ?? "");
       const id = isUuid(body.recording) ? body.recording : "";
+      if (body.local === true) {
+        // The video stays on their computer; we only list it. No path is what marks it as theirs.
+        const type = recType(String(body.mime ?? ""));
+        const size = Math.round(Number(body.size));
+        if (!id || !type || !(size > 0 && size < 1e12)) return no("That recording can't be listed.");
+        const length = Math.min(86_400, Math.max(0, Math.round(Number(body.seconds) || 0)));
+        const { error } = await supabaseAdmin.from("crm_room_recordings").update({ status: "ready", mime: type.mime, size_bytes: size, seconds: length }).eq("agency_id", ctx.agency.id).eq("meeting_id", m.id).eq("id", id).is("path", null);
+        return error ? no("Couldn't list the recording. Try again.", 500) : yes();
+      }
       if (!id || !new RegExp(`^${ctx.agency.id}/${m.client_id}/${id}\\.(mp4|webm)$`).test(path)) return no("That recording can't be saved.");
       const { data: info } = await supabaseAdmin.storage.from(RECORDINGS_BUCKET).info(path);
       if (!info?.size) return no("The recording didn't finish saving. Try again.", 409);

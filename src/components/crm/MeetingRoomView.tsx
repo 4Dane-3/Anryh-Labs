@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { CalendarPlus, Check, Copy, Download, Play, Trash2, Video } from "lucide-react";
+import { CalendarPlus, Check, Copy, Download, Folder, Play, Trash2, Video } from "lucide-react";
 import { saveMeeting } from "@/app/admin/crm/actions";
 import { ask } from "@/components/crm/Dialogs";
 import { MeetingForm } from "@/components/admin/crm/MeetingForm";
 import { MeetingBadge, Modal } from "@/components/admin/crm/shared";
 import { Button, EmptyState, inputClass, Label, Panel, PanelHeader } from "@/components/dashboard/ui";
-import { downloadBlob, fileName, forget, leftovers, uploadRecording, wholeFile, type LocalRecording } from "@/components/room/recordings-store";
+import { canUseFolder, chooseFolder, downloadBlob, fileName, findInFolder, forget, forgetFolder, getFolder, leftovers, saveRecording, wholeFile, type LocalRecording } from "@/components/room/recordings-store";
 import { roomApi } from "@/components/room/ui";
 import { clientLabel, type CalendarMeeting, type ClientRef, type CrmSettings } from "@/lib/crm/types";
 import { clock, type Recording } from "@/lib/room/core";
@@ -45,6 +45,7 @@ export function MeetingRoomView({ ready, meetings, clients, settings, recordings
       </Panel>
       <Panel>
         <PanelHeader title="Recordings" />
+        <WhereSaved />
         {recordings.length ? (
           <ul className="divide-y divide-line">
             {recordings.map((r) => <Saved key={r.id} r={r} tz={settings.timezone} />)}
@@ -58,6 +59,43 @@ export function MeetingRoomView({ ready, meetings, clients, settings, recordings
       </Modal>
       <MeetingForm open={dialog === "later"} onClose={close} settings={settings} zoom={false} room defaultRoom clients={clients} appUrl={appUrl} />
     </>
+  );
+}
+
+/** Where this browser puts its recordings: uploaded to the CRM, or a folder on this computer. */
+function WhereSaved() {
+  const [state, setState] = useState<{ can: boolean; folder: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    getFolder().then((f) => setState({ can: canUseFolder(), folder: f?.name ?? null }), () => {});
+  }, []);
+  if (!state) return null;
+  const choose = async () => {
+    setError(null);
+    try {
+      const f = await chooseFolder();
+      if (f) setState({ can: true, folder: f.name });
+    } catch (e) {
+      console.error("folder not chosen", e);
+      setError("That folder can't be used. Choose another one.");
+    }
+  };
+  const upload = async () => {
+    await forgetFolder();
+    setState({ ...state, folder: null });
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-3.5">
+      <div className="min-w-0 flex-1 basis-64">
+        <p className="text-sm font-medium">{state.folder ? `New recordings save to “${state.folder}” on this computer` : "New recordings upload to the CRM"}</p>
+        <p className="text-[13px] text-fg-muted">
+          {state.folder ? "Only this computer can play them. Back the folder up, or use one that syncs." : state.can ? "Or keep the videos in a folder on this computer and upload nothing." : "To keep them on this computer instead, open this page in Chrome or Edge."}
+        </p>
+        {error && <p role="alert" className="mt-1 text-[13px] text-bad">{error}</p>}
+      </div>
+      {state.can && <Button size="sm" onClick={() => void choose()}><Folder className="size-4" /> {state.folder ? "Change folder" : "Save to this computer"}</Button>}
+      {state.folder && <Button size="sm" variant="ghost" onClick={() => void upload()}>Upload instead</Button>}
+    </div>
   );
 }
 
@@ -139,13 +177,19 @@ function Saved({ r, tz }: { r: Recording; tz: string }) {
   const load = async () => {
     setBusy(true);
     setError(null);
+    if (r.local) {
+      const found = await findInFolder(r.id).catch(() => ({ ok: false as const, error: "Couldn't open the folder on this computer." }));
+      setBusy(false);
+      if (found.ok) return { watch: URL.createObjectURL(found.file), download: "" };
+      return setError(found.error);
+    }
     const got = await roomApi<{ watch: string; download: string }>("/api/room/recordings", { op: "open", id: r.id, name: `${r.title} ${at.toISODate()}` });
     setBusy(false);
     if (got.ok) return got;
     setError(got.error);
   };
   const remove = async () => {
-    if (!(await ask({ title: "Delete this recording?", body: `${r.title}, ${at.toFormat("LLL d")}. It can't be brought back.`, confirm: "Delete", danger: true }))) return;
+    if (!(await ask({ title: "Delete this recording?", body: `${r.title}, ${at.toFormat("LLL d")}. ${r.local ? "This takes it off the list. The video file stays in your folder." : "It can't be brought back."}`, confirm: "Delete", danger: true }))) return;
     setBusy(true);
     const gone = await roomApi("/api/room/recordings", { op: "delete", id: r.id });
     setBusy(false);
@@ -157,13 +201,13 @@ function Saved({ r, tz }: { r: Recording; tz: string }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 basis-56">
           <p className="truncate text-sm font-medium">{r.title}</p>
-          <p className="text-[13px] text-fg-muted">{r.client} · {at.toFormat("LLL d, h:mm a")} · {clock(r.seconds)} · {Math.max(1, Math.round(r.size_bytes / 1e6))} MB</p>
+          <p className="text-[13px] text-fg-muted">{r.client} · {at.toFormat("LLL d, h:mm a")} · {clock(r.seconds)} · {Math.max(1, Math.round(r.size_bytes / 1e6))} MB{r.local && " · On the computer that recorded it"}</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-[12px] font-medium ${r.share === "yes" ? "bg-good/15 text-good" : "bg-white/10 text-fg-muted"}`} title={r.share === "yes" ? "Everyone on the call ticked the box to let you share it" : "Not everyone on the call ticked the box to let you share it. Ask them before posting it."}>
           {r.share === "yes" ? "OK to share" : "Ask before sharing"}
         </span>
         <button type="button" className={link} disabled={busy} onClick={async () => setOpen(open ? null : ((await load()) ?? null))}><Play className="size-3.5" /> {open ? "Close" : "Watch"}</button>
-        <button type="button" className={link} disabled={busy} onClick={async () => { const got = open ?? (await load()); if (got) location.assign(got.download); }}><Download className="size-3.5" /> Download</button>
+        {!r.local && <button type="button" className={link} disabled={busy} onClick={async () => { const got = open ?? (await load()); if (got) location.assign(got.download); }}><Download className="size-3.5" /> Download</button>}
         <button type="button" className={link} disabled={busy} aria-label="Delete this recording" onClick={() => void remove()}><Trash2 className="size-3.5" /></button>
       </div>
       {error && <p role="alert" className="mt-2 text-[13px] text-bad">{error}</p>}
@@ -186,7 +230,7 @@ function Leftovers() {
   const save = async (r: LocalRecording) => {
     setErrors((e) => ({ ...e, [r.id]: "" }));
     setPart((p) => ({ ...p, [r.id]: 0 }));
-    const done = await uploadRecording(r, (n) => setPart((p) => ({ ...p, [r.id]: n })));
+    const done = await saveRecording(r, (n) => setPart((p) => ({ ...p, [r.id]: n })));
     setPart((p) => Object.fromEntries(Object.entries(p).filter(([id]) => id !== r.id)));
     if (!done.ok) return setErrors((e) => ({ ...e, [r.id]: done.error }));
     drop(r.id);

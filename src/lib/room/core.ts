@@ -26,7 +26,7 @@ export const guestIdentity = (guestId: string) => `guest:${guestId.replace(/-/g,
 export const isHostIdentity = (identity: string) => identity.startsWith("host:");
 
 export type RoomFile = { id: string; name: string; mime: string; size_bytes: number; created_at: string };
-export type Recording = { id: string; title: string; client: string; seconds: number; size_bytes: number; created_at: string; share: "yes" | "no" };
+export type Recording = { id: string; title: string; client: string; seconds: number; size_bytes: number; created_at: string; share: "yes" | "no"; local: boolean /* the video is on the computer that recorded it */ };
 export type WaitingGuest = { id: string; name: string };
 
 export const MAX_FILE_BYTES = 40 * 1024 * 1024;

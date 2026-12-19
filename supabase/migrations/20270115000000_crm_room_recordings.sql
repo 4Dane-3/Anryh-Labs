@@ -10,7 +10,7 @@ create table if not exists public.crm_room_recordings (
   client_id uuid not null references public.crm_clients (id) on delete cascade,
   meeting_id uuid not null references public.crm_meetings (id) on delete cascade,
   status text not null default 'recording' check (status in ('recording', 'ready')),
-  path text unique, -- in the private "room-recordings" bucket, under <agency id>/<client id>/
+  path text unique, -- in the private "room-recordings" bucket, under <agency id>/<client id>/; null once ready = kept on the computer that recorded it
   mime text,
   size_bytes bigint not null default 0,
   seconds integer not null default 0,

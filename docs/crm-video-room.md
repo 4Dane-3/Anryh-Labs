@@ -10,7 +10,7 @@ The **Meeting Room** tab has it all in one place: start a call now, the calls co
 2. Make a project at cloud.livekit.io and copy its URL, API key and API secret.
 3. In Vercel add `LIVEKIT_URL` (`wss://…`), `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, then redeploy. Without them the checkbox stays hidden.
 4. Run migration `20270115000000_crm_room_recordings.sql` (recordings, the sharing answer, the private `room-recordings` bucket).
-5. Supabase → Storage → Settings: raise the global file size limit. The Free plan stops at 50 MB, about 2 minutes of call; half an hour can reach 700 MB.
+5. Supabase → Storage → Settings: raise the global file size limit. The Free plan stops at 50 MB, about 2 minutes of call; half an hour can reach 700 MB. Not needed if everyone who records saves to their own computer.
 6. The coach needs `ELEVENLABS_API_KEY` and `ANTHROPIC_API_KEY`. Without both, its button doesn't show.
 
 `APP_URL` must be the public https address: it's what the client's link is made from, and browsers only allow cameras on https.
@@ -36,7 +36,8 @@ Only in our page (`HostRoom.tsx`, `coach.ts`, `CoachPanel.tsx`). It starts when 
 - Starts when the client is in, unless it's unticked before joining. Everyone sees a **Recording** sign.
 - Our own browser makes it: 1280×720, everyone's video, the document or shared screen, and all the sound. It draws from the call, not from our screen, so the coach panel is never in it. Use Chrome or Edge, and keep the tab open.
 - It's kept in that browser every 4 seconds, then uploaded when the call ends. If the page closes or the upload fails, **Not saved yet** on the Meeting Room tab offers it again, on that same browser.
+- **Save to this computer** on the Meeting Room tab writes the video to a chosen folder instead and uploads nothing. The CRM still lists the call, its length and the sharing answer. It's set per browser (Chrome or Edge); the browser may ask to allow the folder again when you join. Files are found by the code at the end of their name, so keep that part when renaming.
 - The server refuses to record someone who joined before the notice mentioned recording. Being recorded and being shared are separate: **OK to share** shows only when everyone let in ticked the optional box. Otherwise ask them before posting any of it.
-- Deleting a recording, or a client for good, deletes the file too.
+- Deleting a recording, or a client for good, deletes the uploaded file too. Files on a computer are left alone.
 
 Rules are in `src/lib/room/core.ts`, tested by `scripts/crm/room.test.mts`.
