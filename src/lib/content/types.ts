@@ -23,6 +23,7 @@ export type ContentRule = { id: string; rule: string };
 
 export const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+export const STORAGE_BYTES = 50 * 1024 * 1024; // the most storage takes per file (Supabase free plan); bigger videos are shrunk in the browser first
 export const MAX_CLIPS = 10; // clips that play one after the other
 export const MAX_CUTAWAYS = 6; // footage shown over the talking
 
@@ -50,6 +51,17 @@ export function videoProblem(file: { type: string; size: number }): string | nul
   if (!(file.size > 0)) return "That file is empty.";
   if (file.size > MAX_VIDEO_BYTES) return "Videos must be under 500 MB.";
   return null;
+}
+
+/** The size and bitrate that fit a video into storage with room to spare, never enlarging it. Null when it's too long to still look fine. Pure. */
+export function shrinkTo(v: { width: number; height: number; seconds: number }): { width: number; height: number; bitrate: number } | null {
+  if (!(v.seconds > 0 && v.width > 0 && v.height > 0)) return null;
+  const bitrate = Math.min(8_000_000, Math.floor((STORAGE_BYTES * 0.85 * 8) / v.seconds - 192_000)); // 192k leaves room for the sound
+  if (bitrate < 800_000) return null;
+  const short = bitrate < 2_000_000 ? 720 : 1080;
+  const by = Math.min(1, short / Math.min(v.width, v.height));
+  const even = (n: number) => Math.round((n * by) / 2) * 2;
+  return { width: even(v.width), height: even(v.height), bitrate };
 }
 
 /** Where a style link points, and what to tell them when we can't read it. Pure. */

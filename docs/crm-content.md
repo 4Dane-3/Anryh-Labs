@@ -74,7 +74,9 @@ a video or a note can't make it do anything else.
    [render-worker/README.md](../render-worker/README.md). The app needs `RENDER_WORKER_URL`, `RENDER_WORKER_SECRET`
    and `APP_URL`.
 3. `ANTHROPIC_API_KEY` and `ELEVENLABS_API_KEY` have to be valid. For Instagram links, so does the Apify key.
-4. Supabase's own upload limit applies on top of ours. On its free plan that's 50 MB a file.
+4. Supabase's free plan takes 50 MB a file. Bigger videos are made smaller in the browser before they upload
+   (`src/components/crm/content/shrink.ts`): 1080p, or 720p when they run past about 3 minutes, up to about 6 minutes a clip.
+   On a bigger plan, raise the limit in Supabase and `STORAGE_BYTES` in `src/lib/content/types.ts`.
 
 ## Other agencies
 

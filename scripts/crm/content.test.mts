@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { buildContentPage } from "@/lib/content/composition";
 import { buildContentPlan, cleanDirection, fitText, joinClips, keptWords, segmentsFor, TEXT_WIDTH } from "@/lib/content/plan";
 import { BUILT_IN, clampRecipe, RECIPE_SCHEMA, type Recipe } from "@/lib/content/recipe";
-import { BUILT_IN_STYLES, builtInStyle, moved, styleLink, videoProblem } from "@/lib/content/types";
+import { BUILT_IN_STYLES, builtInStyle, moved, shrinkTo, STORAGE_BYTES, styleLink, videoProblem } from "@/lib/content/types";
 import { H } from "@/lib/edit/plan";
 
 // A busy style, like one learned from a reel: the built-in ones leave most of this off
@@ -27,6 +27,12 @@ for (const [bad, says] of [["https://www.tiktok.com/@a/video/1", /TikTok/], ["ht
   assert.ok(!r.ok && says.test(r.error), bad);
 }
 assert.equal(videoProblem({ type: "video/quicktime", size: 10 }), null);
+// Big clips shrink to fit in storage, keep their shape, and never grow
+assert.deepEqual(shrinkTo({ width: 2160, height: 3840, seconds: 9.45 }), { width: 1080, height: 1920, bitrate: 8_000_000 });
+assert.deepEqual(shrinkTo({ width: 640, height: 360, seconds: 9 }), { width: 640, height: 360, bitrate: 8_000_000 });
+assert.equal(shrinkTo({ width: 3840, height: 2160, seconds: 300 })!.height, 720);
+for (const seconds of [10, 77, 200, 350]) assert.ok(((shrinkTo({ width: 2482, height: 1530, seconds })!.bitrate + 128_000) * seconds) / 8 < STORAGE_BYTES * 0.9);
+assert.equal(shrinkTo({ width: 1920, height: 1080, seconds: 900 }), null);
 assert.match(videoProblem({ type: "image/png", size: 10 })!, /MP4/);
 
 // Settings: anything comes out drawable, and nothing but a colour gets into the CSS

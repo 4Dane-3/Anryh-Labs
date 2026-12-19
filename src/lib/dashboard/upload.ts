@@ -1,3 +1,6 @@
+/** Supabase answers 400 and puts the real 413 in the body. */
+const tooBig = (xhr: XMLHttpRequest) => xhr.status === 413 || /"statusCode":\s*"?413|EntityTooLarge/.test(xhr.responseText);
+
 /**
  * Uploads a file to a Supabase Storage signed upload URL with progress events.
  * (supabase-js's uploadToSignedUrl has no progress callback, which matters for videos.)
@@ -19,7 +22,7 @@ export function uploadToSignedUrl(
     xhr.onload = () =>
       xhr.status >= 200 && xhr.status < 300
         ? resolve()
-        : reject(new Error(xhr.status === 413 ? "That file is too big for your storage plan." : "Upload failed."));
+        : reject(new Error(tooBig(xhr) ? "That file is too big for your storage plan." : "Upload failed."));
     xhr.onerror = () => reject(new Error("Upload failed. Check your connection."));
     xhr.send(body);
   });

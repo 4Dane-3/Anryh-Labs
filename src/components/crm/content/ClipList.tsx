@@ -1,9 +1,10 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Play, X } from "lucide-react";
+import type { UploadStep } from "@/components/crm/content/upload";
 import { cn } from "@/lib/utils";
 
-export type Up = { id: string; name: string; preview: string; progress: number; path: string | null; error: string | null };
+export type Up = { id: string; name: string; preview: string; progress: number; step: UploadStep; path: string | null; error: string | null };
 
 const iconButton = "grid size-10 shrink-0 place-items-center rounded-lg text-fg-muted hover:bg-white/10 hover:text-fg disabled:opacity-25 disabled:hover:bg-transparent sm:size-8";
 
@@ -21,7 +22,7 @@ export function ClipList({ clips, selected, onSelect, onMove, onRemove }: { clip
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] font-medium">{c.name}</p>
             <p role="status" className={cn("text-[12px]", c.error ? "text-bad" : "text-fg-faint")}>
-              {c.error ? `${c.error} Remove it to go on.` : c.path ? (i === 0 ? "Plays first" : "Ready") : `Uploading ${Math.round(c.progress * 100)}%`}
+              {c.error ? `${c.error} Remove it to go on.` : c.path ? (i === 0 ? "Plays first" : "Ready") : `${c.step === "shrinking" ? "Making it smaller" : "Uploading"} ${Math.round(c.progress * 100)}%`}
             </p>
           </div>
           <div className="flex shrink-0">
