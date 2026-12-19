@@ -3,13 +3,14 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
-import { Ban, Copy, Send, Trash2 } from "lucide-react";
+import { Ban, Copy, Send, Trash2, Video } from "lucide-react";
 import { cancelMeeting, deleteMeeting, saveMeeting } from "@/app/admin/crm/actions";
 import { ask } from "@/components/crm/Dialogs";
 import { clientLabel, type ClientRef, type CrmMeeting, type CrmSettings } from "@/lib/crm/types";
 import { Button, inputClass, Label } from "@/components/dashboard/ui";
 import { MeetingBadge, Modal, TIMEZONES } from "@/components/admin/crm/shared";
 import { OutcomeDialog } from "@/components/admin/crm/OutcomeDialog";
+import { usesRoom } from "@/lib/room/core";
 import { cn } from "@/lib/utils";
 
 export type ClientOption = ClientRef;
@@ -19,6 +20,7 @@ type Props = {
   onClose: () => void;
   settings: CrmSettings;
   zoom: boolean; // Zoom is connected
+  room: boolean; // our own video room is connected
   clients?: ClientOption[]; // the picker; omit with `client` to fix the client
   client?: ClientOption;
   meeting?: CrmMeeting | null;
@@ -35,10 +37,11 @@ export function MeetingForm(props: Props) {
   );
 }
 
-function Form({ onClose, settings, zoom, clients, client, meeting, defaultStart, appUrl }: Props) {
+function Form({ onClose, settings, zoom, room, clients, client, meeting, defaultStart, appUrl }: Props) {
   const router = useRouter();
   const tz = meeting?.timezone ?? settings.timezone;
   const start = meeting ? DateTime.fromISO(meeting.starts_at).setZone(tz) : defaultStart ? DateTime.fromISO(defaultStart).setZone(tz) : DateTime.now().setZone(tz).plus({ days: 1 }).set({ hour: 10, minute: 0 });
+  const inRoom = !!meeting && usesRoom(meeting);
   const [f, setF] = useState({
     clientId: meeting?.client_id ?? client?.id ?? "",
     title: meeting?.title ?? "",
@@ -46,10 +49,11 @@ function Form({ onClose, settings, zoom, clients, client, meeting, defaultStart,
     time: start.toFormat("HH:mm"),
     minutes: meeting ? Math.round((Date.parse(meeting.ends_at) - Date.parse(meeting.starts_at)) / 60000) : settings.default_minutes,
     timezone: tz,
-    meetingUrl: meeting ? (meeting.meeting_url ?? "") : (settings.meeting_url ?? ""),
+    meetingUrl: meeting && !inRoom ? (meeting.meeting_url ?? "") : (settings.meeting_url ?? ""),
     meetingDetails: meeting ? (meeting.meeting_details ?? "") : (settings.meeting_details ?? ""),
     description: meeting?.description ?? "",
     zoom: !!meeting?.zoom_meeting_id,
+    room: inRoom,
   });
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -94,6 +98,11 @@ function Form({ onClose, settings, zoom, clients, client, meeting, defaultStart,
             <button type="button" onClick={() => setOutcomeOpen(true)} className="rounded-md border border-brand/40 px-2 py-0.5 text-fg hover:bg-brand/10">
               {meeting.outcome ? "Change what happened" : "Mark what happened"}
             </button>
+          )}
+          {inRoom && live && (
+            <a href={`/room/${meeting.id}`} target="_blank" rel="noopener" className="flex items-center gap-1 rounded-md bg-brand px-2 py-0.5 font-medium text-brand-fg hover:bg-brand/90">
+              <Video className="size-3" /> Open video room
+            </a>
           )}
           {confirmLink && (
             <button type="button" onClick={() => navigator.clipboard.writeText(confirmLink)} className="ml-auto flex items-center gap-1 hover:text-fg" title={confirmLink}>
@@ -161,18 +170,26 @@ function Form({ onClose, settings, zoom, clients, client, meeting, defaultStart,
             <Label htmlFor="m-url" className="mb-0">
               Meeting link
             </Label>
-            {zoom && (
-              <label className="flex items-center gap-1.5 text-[12px] text-fg-muted">
-                <input type="checkbox" checked={f.zoom} onChange={(e) => setF({ ...f, zoom: e.target.checked })} className="size-3.5 accent-[var(--color-brand)]" />
-                Create a Zoom meeting for it
-              </label>
-            )}
+            <div className="flex flex-wrap justify-end gap-x-4 gap-y-1">
+              {(room || inRoom) && (
+                <label className="flex items-center gap-1.5 text-[12px] text-fg-muted">
+                  <input type="checkbox" checked={f.room} onChange={(e) => setF({ ...f, room: e.target.checked, zoom: false })} className="size-3.5 accent-[var(--color-brand)]" />
+                  Use our video room
+                </label>
+              )}
+              {zoom && (
+                <label className="flex items-center gap-1.5 text-[12px] text-fg-muted">
+                  <input type="checkbox" checked={f.zoom} onChange={(e) => setF({ ...f, zoom: e.target.checked, room: false })} className="size-3.5 accent-[var(--color-brand)]" />
+                  Create a Zoom meeting for it
+                </label>
+              )}
+            </div>
           </div>
-          <input id="m-url" className={inputClass} disabled={f.zoom} value={f.zoom ? "Zoom makes the link when you save" : f.meetingUrl} onChange={set("meetingUrl")} placeholder="https://zoom.us/j/… or https://meet.google.com/…" />
+          <input id="m-url" className={inputClass} disabled={f.zoom || f.room} value={f.zoom ? "Zoom makes the link when you save" : f.room ? (inRoom ? (meeting.meeting_url ?? "") : "The room's link is made when you save") : f.meetingUrl} onChange={set("meetingUrl")} placeholder="https://zoom.us/j/… or https://meet.google.com/…" />
         </div>
         <div className="sm:col-span-2">
           <Label htmlFor="m-details">Meeting ID, passcode, dial-in (optional)</Label>
-          <textarea id="m-details" rows={2} disabled={f.zoom} className={inputClass} value={f.zoom ? "" : f.meetingDetails} onChange={set("meetingDetails")} placeholder={"Meeting ID: 123 456 7890\nPasscode: 123456"} />
+          <textarea id="m-details" rows={2} disabled={f.zoom || f.room} className={inputClass} value={f.zoom || f.room ? "" : f.meetingDetails} onChange={set("meetingDetails")} placeholder={"Meeting ID: 123 456 7890\nPasscode: 123456"} />
         </div>
         <div className="sm:col-span-2">
           <Label htmlFor="m-desc">Message in the invite (optional)</Label>

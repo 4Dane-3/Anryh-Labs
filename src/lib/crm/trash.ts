@@ -5,7 +5,7 @@ import { deleteZoomMeeting, zoomReady } from "@/lib/crm/zoom";
 export const UNDO_MINUTES = 10;
 
 /** Tables that cascade from crm_clients, in the order they go back in (parents first). */
-const CHILDREN = ["crm_meetings", "crm_calls", "crm_tasks", "crm_notes", "crm_followups", "crm_followup_emails"] as const;
+const CHILDREN = ["crm_meetings", "crm_room_guests", "crm_room_files", "crm_calls", "crm_tasks", "crm_notes", "crm_followups", "crm_followup_emails"] as const;
 /** These have identity ids, which can't be inserted, so they come back with new ids. */
 const NEW_IDS = new Set<string>(["crm_notes", "crm_followup_emails"]);
 
@@ -87,6 +87,9 @@ export async function purgeTrash(): Promise<{ purged: number }> {
         if (m.zoom_meeting_id && typeof m.starts_at === "string" && m.starts_at > now) await deleteZoomMeeting(m.zoom_meeting_id as string).catch(() => {});
       }
     }
+    // Documents shown to them in the video room; kept until now so an undo still finds them
+    const files = ((t.payload as Payload).crm_room_files ?? []).map((f) => f.path as string);
+    for (const chunk of chunks(files)) await supabaseAdmin.storage.from("room-files").remove(chunk);
     await supabaseAdmin.from("crm_trash").delete().eq("id", t.id);
   }
   return { purged: data?.length ?? 0 };

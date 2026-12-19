@@ -24,7 +24,7 @@ type Shown = CalendarMeeting & { phase: MeetingPhase };
 const HOURS = Array.from({ length: 15 }, (_, i) => i + 7); // 7am–9pm
 const HOUR_PX = 48;
 
-export function CalendarView({ view, anchor, meetings, callbacks = [], clients, settings, zoom, appUrl }: { view: "month" | "week"; anchor: string; meetings: CalendarMeeting[]; callbacks?: CalendarCallback[]; clients: ClientOption[]; settings: CrmSettings; zoom: boolean; appUrl: string }) {
+export function CalendarView({ view, anchor, meetings, callbacks = [], clients, settings, zoom, room, appUrl }: { view: "month" | "week"; anchor: string; meetings: CalendarMeeting[]; callbacks?: CalendarCallback[]; clients: ClientOption[]; settings: CrmSettings; zoom: boolean; room: boolean; appUrl: string }) {
   const tz = settings.timezone;
   const a = DateTime.fromISO(anchor, { zone: tz });
   const today = DateTime.now().setZone(tz).startOf("day");
@@ -101,7 +101,7 @@ export function CalendarView({ view, anchor, meetings, callbacks = [], clients, 
         <WeekGrid anchor={a} today={today} byDay={byDay} callsByDay={callsByDay} now={now} tz={tz} onOpen={setOpen} onNew={(d) => setNewAt(d.toISO())} />
       )}
 
-      <MeetingForm open={!!open || !!newAt} onClose={() => { setOpen(null); setNewAt(null); }} settings={settings} zoom={zoom} clients={clients} meeting={open} client={open ? open.client : undefined} defaultStart={newAt ?? undefined} appUrl={appUrl} />
+      <MeetingForm open={!!open || !!newAt} onClose={() => { setOpen(null); setNewAt(null); }} settings={settings} zoom={zoom} room={room} clients={clients} meeting={open} client={open ? open.client : undefined} defaultStart={newAt ?? undefined} appUrl={appUrl} />
       <CrmSettingsForm open={settingsOpen} onClose={() => setSettingsOpen(false)} settings={settings} zoom={zoom} />
     </div>
   );

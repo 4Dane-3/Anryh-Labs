@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 
 const TONE_TEXT = { neutral: "text-fg", accent: "text-brand", good: "text-good", bad: "text-bad" } as const;
 
-export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice, calling, can = { delete: true, emails: true, calls: true } }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopyView & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice; calling: CallingView; can?: { delete: boolean; emails: boolean; calls: boolean } }) {
+export function ClientDetail({ client, notes, meetings, tasks, columns, settings, zoom, room, appUrl, followUp, followUpEmails, followUpCopy, infoCopy, voice, calling, can = { delete: true, emails: true, calls: true } }: { client: CrmClient; notes: CrmNote[]; meetings: CrmMeeting[]; tasks: CrmTask[]; columns: CrmColumn[]; settings: CrmSettings; zoom: boolean; room: boolean; appUrl: string; followUp: CrmFollowUp | null; followUpEmails: CrmFollowUpEmail[]; followUpCopy: FollowUpCopyView & { ready: boolean }; infoCopy: InfoEmailCopy; voice: DemoVoice; calling: CallingView; can?: { delete: boolean; emails: boolean; calls: boolean } }) {
   const router = useRouter();
   const phoneCall = useCrmCall(client.id);
   const canCall = calling.enabled && !!client.phone;
@@ -264,7 +264,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
       <SendInfoEmailForm open={modal === "info"} onClose={() => setModal(null)} client={client} copy={infoCopy} />
       <CallbackForm client={modal === "callback" ? client : null} timezone={settings.timezone} onClose={() => setModal(null)} onSaved={() => setStatus("callback")} />
       <ColumnEditor open={modal === "column"} onClose={() => { setModal(null); router.refresh(); }} />
-      <MeetingForm open={modal === "meeting" || !!openMeeting} onClose={() => { setModal(null); setOpenMeeting(null); }} settings={settings} zoom={zoom} client={opt} meeting={openMeeting} appUrl={appUrl} />
+      <MeetingForm open={modal === "meeting" || !!openMeeting} onClose={() => { setModal(null); setOpenMeeting(null); }} settings={settings} zoom={zoom} room={room} client={opt} meeting={openMeeting} appUrl={appUrl} />
     </div>
   );
 }

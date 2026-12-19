@@ -3,6 +3,7 @@ import { DateTime } from "luxon";
 import { getCallbacksBetween, getClientOptions, getMeetingsBetween, getSettings } from "@/lib/crm/data";
 import { appUrl } from "@/lib/crm/email";
 import { zoomReady } from "@/lib/crm/zoom";
+import { roomReady } from "@/lib/room/server";
 import { CalendarView } from "@/components/admin/crm/CalendarView";
 import { NeedsMigration } from "@/components/admin/crm/NeedsMigration";
 import { requireTab } from "@/lib/crm/agency";
@@ -27,7 +28,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   return (
     <div className={`${CRM_PAGE} space-y-6`}>
       <PageHead eyebrow="Sales" title="Calendar" description={<>Meetings with your clients, and the people to call back. Each invite has a Confirm button; you&apos;ll see here who confirmed.</>} />
-      {ready ? <CalendarView view={view} anchor={anchor.toISODate()!} meetings={meetings} callbacks={callbacks} clients={clients} settings={settings} zoom={zoomReady() && agency.is_home} appUrl={appUrl()} /> : <NeedsMigration />}
+      {ready ? <CalendarView view={view} anchor={anchor.toISODate()!} meetings={meetings} callbacks={callbacks} clients={clients} settings={settings} zoom={zoomReady() && agency.is_home} room={roomReady() && agency.is_home} appUrl={appUrl()} /> : <NeedsMigration />}
     </div>
   );
 }
