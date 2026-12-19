@@ -114,7 +114,7 @@ function Tile({ p, me, onRemove }: { p: Participant; me: boolean; onRemove?: () 
         <span className="truncate">{me ? `${name} (you)` : name}</span>
       </span>
       {onRemove && (
-        <button type="button" onClick={onRemove} className="absolute right-2 top-2 rounded-md bg-black/60 px-2 py-1 text-[12px] text-white opacity-0 hover:bg-red-600 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+        <button type="button" onClick={onRemove} className="absolute bottom-2 right-2 rounded-md bg-black/60 px-2 py-1 text-[12px] text-white opacity-0 hover:bg-red-600 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
           Remove
         </button>
       )}
@@ -122,7 +122,7 @@ function Tile({ p, me, onRemove }: { p: Participant; me: boolean; onRemove?: () 
   );
 }
 
-export function CallStage({ room, title, host = false, showing, side, top, controls, alone, onLeave, onRemove, onPickScreen }: {
+export function CallStage({ room, title, host = false, showing, side, top, overlay, recordingControl, controls, alone, onLeave, onRemove, onPickScreen }: {
   room: Room;
   title: string;
   host?: boolean;
@@ -130,6 +130,10 @@ export function CallStage({ room, title, host = false, showing, side, top, contr
   showing?: React.ReactNode;
   side?: React.ReactNode;
   top?: React.ReactNode;
+  /** Floats over the top of the video without moving it */
+  overlay?: React.ReactNode;
+  /** Sits next to the Recording sign */
+  recordingControl?: React.ReactNode;
   controls?: React.ReactNode;
   /** What to say while nobody else is here */
   alone: React.ReactNode;
@@ -169,9 +173,11 @@ export function CallStage({ room, title, host = false, showing, side, top, contr
       <header className="flex min-h-12 items-center gap-3 px-4 py-2 text-sm">
         <h1 className="min-w-0 flex-1 truncate font-medium">{title}</h1>
         {isRecording(everyone) && <span role="status" className="flex items-center gap-1.5 text-[13px]"><span aria-hidden className="size-2.5 animate-pulse rounded-full bg-red-500" /> Recording</span>}
+        {recordingControl}
         {room.state !== ConnectionState.Connected && <span role="status" className="text-amber-400">Reconnecting…</span>}
       </header>
       {top}
+      {overlay}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <div className={cn("flex min-h-0 min-w-0 flex-1 gap-2 px-3", big ? "flex-col-reverse lg:flex-row" : "")}>
           {big && <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl bg-neutral-900 p-2">{big}</div>}

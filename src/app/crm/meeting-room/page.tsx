@@ -8,6 +8,7 @@ import { getClientOptions, getMeetingsBetween, getSettings } from "@/lib/crm/dat
 import { appUrl } from "@/lib/crm/email";
 import { CRM_PAGE } from "@/lib/crm/page-frame";
 import { RECORDINGS_MIGRATION, usesRoom } from "@/lib/room/core";
+import { getCoachPlan } from "@/lib/room/coach";
 import { getRecordings, roomReady } from "@/lib/room/server";
 
 export const dynamic = "force-dynamic";
@@ -18,17 +19,18 @@ export default async function MeetingRoomPage() {
   const ctx = await requireCrm();
   if (!ctx.agency.is_home || need(ctx, "calendar", "clients")) redirect("/crm");
   const now = DateTime.utc();
-  const [{ meetings }, clients, settings, recordings] = await Promise.all([
+  const [{ meetings }, clients, settings, recordings, plan] = await Promise.all([
     getMeetingsBetween(ctx.agency.id, now.minus({ hours: 3 }).toISO(), now.plus({ days: 60 }).toISO()),
     getClientOptions(ctx.agency.id),
     getSettings(ctx.agency.id),
     getRecordings(ctx.agency.id),
+    getCoachPlan(ctx.agency.id),
   ]);
   return (
     <div className={`${CRM_PAGE} space-y-6`}>
       <PageHead eyebrow="Sales" title="Meeting Room" description="Video calls with your clients, right in the browser." />
       {!recordings && <NeedsMigration file={RECORDINGS_MIGRATION} />}
-      <MeetingRoomView ready={roomReady()} meetings={meetings.filter((m) => usesRoom(m) && m.status !== "cancelled")} clients={clients} settings={settings} recordings={recordings ?? []} appUrl={appUrl()} now={now.toMillis()} />
+      <MeetingRoomView ready={roomReady()} meetings={meetings.filter((m) => usesRoom(m) && m.status !== "cancelled")} clients={clients} settings={settings} recordings={recordings ?? []} plan={plan} appUrl={appUrl()} now={now.toMillis()} />
     </div>
   );
 }

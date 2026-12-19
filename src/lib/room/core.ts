@@ -154,18 +154,99 @@ export function contain(w: number, h: number, box: Box): Box {
 
 // ---------- The coach ----------
 
-export type Line = { who: "us" | "them"; text: string; at: number };
-export type TipKind = "objection" | "question" | "signal" | "tip";
-export type Tip = { kind: TipKind; say: string; why: string };
-const KINDS: TipKind[] = ["objection", "question", "signal", "tip"];
+export type Side = "us" | "them";
+export type Line = { who: Side; text: string; at: number };
+/** Where the call is. The coach works it out from the conversation, unless the salesperson picks one. */
+export const STAGES = { discovery: "Discovery", process: "Our process", close: "Next step" } as const;
+export type Stage = keyof typeof STAGES;
+export const isStage = (v: unknown): v is Stage => typeof v === "string" && Object.hasOwn(STAGES, v);
+export type TipKind = "ask" | "objection" | "question" | "signal" | "tip";
+export type Tip = { kind: TipKind; stage: Stage | null; say: string; why: string };
+const KINDS: TipKind[] = ["ask", "objection", "question", "signal", "tip"];
 
 /**
- * Reads the coach's answer, also while it's still arriving: the kind on the first line, what to say on the second,
- * why on the third. Null until there's something to show, and when there's nothing worth saying (NONE).
+ * Reads the coach's answer, also while it's still arriving: the stage and kind on the first line, what to say on the
+ * second, why on the third. Null until there's something to show, and when there's nothing worth saying (NONE).
  */
 export function parseTip(raw: string): Tip | null {
   const [first = "", say = "", ...rest] = raw.trimStart().split("\n").map((l) => l.trim()).filter(Boolean);
-  const kind = KINDS.find((k) => k === first.toLowerCase().replace(/[^a-z]/g, ""));
+  const words = first.toLowerCase().split(/[^a-z]+/);
+  const kind = KINDS.find((k) => words.includes(k));
   if (!kind || !say) return null;
-  return { kind, say: say.replace(/^["“]|["”]$/g, ""), why: rest.join(" ") };
+  return { kind, stage: words.find(isStage) ?? null, say: say.replace(/^["“]|["”]$/g, ""), why: rest.join(" ") };
 }
+
+export type Live = Record<Side, { text: string; at: number } | null>;
+/**
+ * The conversation including what's being said right now. Transcription only calls a sentence finished when it hears
+ * a pause, and with noise in the room that can take half a minute, so the coach never waits for it.
+ */
+export function heard(lines: Line[], live: Live): Line[] {
+  const now = (["us", "them"] as const).flatMap((who) => (live[who]?.text.trim() ? [{ who, ...live[who] }] : []));
+  return [...lines, ...now].sort((a, b) => a.at - b.at);
+}
+/** Their latest words without case or punctuation, to tell whether they've said anything new. */
+export const theirWords = (talk: Line[]) => (talk.findLast((l) => l.who === "them")?.text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * Sound on its way to transcription. Keeps everything until it has come back as a finished sentence, so what's said
+ * before the line is open, or while it's down, is sent once it's up instead of being lost.
+ */
+export class Backlog<T> {
+  private kept: T[] = [];
+  private sent = 0;
+  constructor(private max: number) {}
+  add(x: T) {
+    this.kept.push(x);
+    if (this.kept.length <= this.max) return;
+    this.kept.shift();
+    this.sent = Math.max(0, this.sent - 1);
+  }
+  next(n: number): T[] {
+    const out = this.kept.slice(this.sent, this.sent + n);
+    this.sent += out.length;
+    return out;
+  }
+  finished() {
+    this.kept.splice(0, this.sent);
+    this.sent = 0;
+  }
+  resend() {
+    this.sent = 0;
+  }
+}
+
+/** How the salesperson wants the call to go. They edit it in the Meeting Room tab; this is what it starts as. */
+export const DEFAULT_PLAN = `1. OPEN
+Thank them, then set the agenda: "I'd love to learn about your clinic first. Then I'll show you how we work, and you tell me if it fits."
+
+2. DISCOVERY (don't talk about us yet)
+Ask one question at a time, and follow up on the answer before moving on.
+- What made you take this call?
+- Tell me about the clinic. Who does the consultations, and how many could you handle in a week?
+- Where do your consultations come from right now? How many in a normal month?
+- What's the biggest problem you're facing right now when it comes to getting a consistent flow of consultations on your calendar?
+Good follow-ups:
+- How long has that been going on?
+- What have you tried so far, and what happened?
+- When someone asks about a consultation, who calls them back, and how fast?
+- What does it mean for the clinic when the calendar has gaps?
+- If we spoke again in 90 days and this was fixed, what would be different?
+- Besides you, who else weighs in on something like this?
+
+3. BRIDGE
+Sum up the problem in their own words and ask "Did I get that right?" When they agree, ask if you can show them how we'd fix that part.
+
+4. OUR PROCESS
+Start with the part that fixes the problem they told me about:
+- Too few leads, or relying on referrals: the ads, and how Migz makes and tests them
+- Leads go cold, nobody calls back, the front desk is busy: Emma's calls
+- Tire-kickers or no-shows: the form's questions, the ones Emma asks, and the reminders
+- Burned by an agency, or no idea what they were paying for: their own ad account and the live dashboard
+- Ads that got stale: fresh ads every two weeks
+After each part, ask how it compares to what they do today.
+
+5. NEXT STEP
+Ask what they think, handle what's holding them back, then agree on a date for the setup call.`;
+export const MAX_PLAN = 6000;
+export const COACH_PLAN_MIGRATION = "20270116000000_crm_coach_plan.sql";

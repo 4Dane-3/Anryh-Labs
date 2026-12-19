@@ -1,22 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RoomEvent, type Room } from "livekit-client";
-import { parseTip, type Line, type Tip } from "@/lib/room/core";
+import { Backlog, heard, isStage, parseTip, theirWords, type Line, type Live, type Side, type Stage, type Tip } from "@/lib/room/core";
 import { AudioMix, soundOf } from "@/components/room/audio";
 import { roomApi } from "@/components/room/ui";
 
 // The coach's ears and voice, in the host's browser only. Each side of the call is transcribed on its own, so it
-// always knows who said what. When they finish a sentence, Claude gets the conversation and answers with a line to say.
+// always knows who said what. When they pause, Claude gets the conversation and answers with a line to say.
 
 const LISTEN = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 const EVENTS = [RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ParticipantDisconnected] as const;
 
-export type Brief = { pass: string; about: string };
+export type Brief = { pass: string; about: string; plan: string };
 export type Told = Tip & { id: number };
-type Side = Line["who"];
+type Why = "start" | "help" | "heard";
+const KEEP = 400; // 40 seconds of sound, a little more than transcription ever holds back
+const PAUSE = 900; // their words stopped changing for this long: they're done, or waiting for us
 
-const base64 = (buf: ArrayBuffer) => {
+const saved = <T,>(key: string, or: T): T => {
+  try {
+    return (JSON.parse(sessionStorage.getItem(key) ?? "null") as T) ?? or; // a refresh mid-call keeps the conversation
+  } catch {
+    return or;
+  }
+};
+
+const base64 = (bufs: ArrayBuffer[]) => {
   let s = "";
-  for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  for (const buf of bufs) for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
   return btoa(s);
 };
 
@@ -29,6 +39,7 @@ function listen(room: Room, ctx: AudioContext, side: Side, api: string, on: { pa
   sync();
   EVENTS.forEach((e) => room.on(e, sync));
 
+  const sound = new Backlog<ArrayBuffer>(KEEP);
   let gone = false;
   let ws: WebSocket | null = null;
   let fails = 0;
@@ -46,9 +57,10 @@ function listen(room: Room, ctx: AudioContext, side: Side, api: string, on: { pa
       on.trouble(r.error);
       return again();
     }
-    const q = new URLSearchParams({ model_id: "scribe_v3_live", token: r.token, audio_format: "pcm_16000", commit_strategy: "vad", vad_silence_threshold_secs: "0.7" });
+    const q = new URLSearchParams({ model_id: "scribe_v3_live", token: r.token, audio_format: "pcm_16000", commit_strategy: "vad", vad_silence_threshold_secs: "0.7", filter_background_audio: "true" });
     const s = new WebSocket(`${LISTEN}?${q}`);
     ws = s;
+    sound.resend();
     s.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as { message_type: string; text?: string; error?: string };
       if (m.message_type === "session_started") {
@@ -56,9 +68,13 @@ function listen(room: Room, ctx: AudioContext, side: Side, api: string, on: { pa
         on.trouble(null);
       } else if (m.message_type === "partial_transcript") on.partial(m.text ?? "");
       else if (m.message_type === "committed_transcript") {
-        on.partial("");
+        sound.finished();
         if (m.text?.trim()) on.line(m.text.trim());
-      } else if (m.error) console.error("live transcription", m.message_type, m.error);
+        on.partial("");
+      } else if (m.error) {
+        console.error("live transcription", m.message_type, m.error);
+        if (m.message_type === "quota_exceeded") on.trouble("ElevenLabs is out of credits, so the coach can't hear the call.");
+      }
     };
     s.onclose = () => {
       if (ws !== s) return;
@@ -68,7 +84,9 @@ function listen(room: Room, ctx: AudioContext, side: Side, api: string, on: { pa
     };
   };
   tap.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ message_type: "input_audio_chunk", audio_base_64: base64(e.data), commit: false, sample_rate: 16000 }));
+    sound.add(e.data);
+    // A second at a time when there's some to catch up on, so it's soon back to live
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ message_type: "input_audio_chunk", audio_base_64: base64(sound.next(10)), commit: false, sample_rate: 16000 }));
   };
   void connect();
   return () => {
@@ -86,31 +104,33 @@ function listen(room: Room, ctx: AudioContext, side: Side, api: string, on: { pa
 
 export function useCoach(room: Room, meetingId: string, api: string, brief: Brief | null, on: boolean) {
   const key = `room-talk:${meetingId}`;
-  const [lines, setLines] = useState<Line[]>(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem(key) ?? "[]") as Line[]; // a refresh mid-call keeps the conversation
-    } catch {
-      return [];
-    }
-  });
-  const [partial, setPartial] = useState<Record<Side, string>>({ us: "", them: "" });
+  const noteKey = `room-notes:${meetingId}`;
+  const [lines, setLines] = useState<Line[]>(() => saved(key, []));
+  const [live, setLive] = useState<Live>({ us: null, them: null });
   const [tips, setTips] = useState<Told[]>([]); // newest first
+  const [notes, setNotes] = useState<string[]>(() => saved(noteKey, [])); // what we told the coach during the call
+  const [picked, setPicked] = useState<Stage | null>(null); // null = the coach works it out
   const [thinking, setThinking] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const talk = useRef(lines);
-  const given = useRef<string[]>([]);
+  // The same, for code that runs between redraws
+  const now = useRef({ lines, live, notes, picked, given: [] as string[], answered: "" });
   const job = useRef<{ stop: AbortController; spoke: boolean } | null>(null);
   const again = useRef(false);
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const think = useCallback(
-    async (asked: boolean) => {
+    async (why: Why) => {
       if (!brief) return;
       // Already showing words? Let them finish reading it, then look at what's new
-      if (job.current?.spoke && !asked) {
+      if (job.current?.spoke && why === "heard") {
         again.current = true;
         return;
       }
+      const { lines, live, notes, picked, given } = now.current;
+      const talk = heard(lines, live);
+      const latest = theirWords(talk);
+      if (why === "heard" && latest === now.current.answered) return; // the same words, now marked as finished
+      now.current.answered = latest;
       job.current?.stop.abort();
       const mine = { stop: new AbortController(), spoke: false };
       job.current = mine;
@@ -128,7 +148,7 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
         const res = await fetch(`/api/room/coach/${meetingId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pass: brief.pass, about: brief.about, lines: talk.current.slice(-80).map(({ who, text }) => ({ who, text })), given: given.current.slice(-5), asked }),
+          body: JSON.stringify({ ...brief, lines: talk.map(({ who, text }) => ({ who, text })), now: given.at(-1), given: given.slice(-7, -1), notes, stage: picked, why }),
           signal: mine.stop.signal,
         });
         if (!res.ok || !res.body) {
@@ -146,35 +166,62 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
           show(raw);
         }
         const tip = show(raw);
-        if (tip) given.current.push(tip.say);
+        if (tip) given.push(tip.say);
       } catch (e) {
         if ((e as Error).name !== "AbortError" && job.current === mine) setTrouble("The coach lost its connection. It'll try again on the next thing they say.");
       } finally {
         if (job.current === mine) {
           job.current = null;
           setThinking(false);
-          if (again.current) wait.current = setTimeout(() => void think(false), 300);
+          if (again.current) wait.current = setTimeout(() => void think("heard"), 300);
         }
       }
     },
     [brief, meetingId],
   );
 
+  const soon = useCallback(
+    (ms: number) => {
+      clearTimeout(wait.current);
+      wait.current = setTimeout(() => void think("heard"), ms);
+    },
+    [think],
+  );
+  const speaking = useCallback(
+    (who: Side, text: string) => {
+      const before = now.current.live[who];
+      if ((before?.text ?? "") === text) return;
+      now.current.live = { ...now.current.live, [who]: text ? { text, at: before?.at ?? Date.now() } : null };
+      setLive(now.current.live);
+      if (who === "them" && text) soon(PAUSE);
+    },
+    [soon],
+  );
   const add = useCallback(
     (who: Side, text: string) => {
-      talk.current = [...talk.current, { who, text, at: Date.now() }].slice(-400);
-      setLines(talk.current);
-      sessionStorage.setItem(key, JSON.stringify(talk.current));
-      if (who !== "them") return;
-      // They may only be taking a breath
-      clearTimeout(wait.current);
-      wait.current = setTimeout(() => void think(false), 500);
+      const line = { who, text, at: now.current.live[who]?.at ?? Date.now() };
+      now.current.lines = [...now.current.lines, line].sort((a, b) => a.at - b.at).slice(-400);
+      setLines(now.current.lines);
+      sessionStorage.setItem(key, JSON.stringify(now.current.lines));
+      if (who === "them") soon(300);
     },
-    [key, think],
+    [key, soon],
   );
-  const onLine = useRef(add);
+  const tell = (note: string) => {
+    now.current.notes = [...now.current.notes, note.trim().slice(0, 300)].slice(-6);
+    setNotes(now.current.notes);
+    sessionStorage.setItem(noteKey, JSON.stringify(now.current.notes));
+    void think("help");
+  };
+  const pick = (stage: Stage | null) => {
+    now.current.picked = isStage(stage) ? stage : null;
+    setPicked(now.current.picked);
+    void think("help");
+  };
+
+  const handlers = useRef({ speaking, add, think });
   useEffect(() => {
-    onLine.current = add;
+    handlers.current = { speaking, add, think };
   });
 
   useEffect(() => {
@@ -182,6 +229,8 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
     let gone = false;
     const stops: (() => void)[] = [];
     const ctx = new AudioContext();
+    const state = now.current;
+    if (!state.lines.length) void handlers.current.think("start"); // something to open with, before anyone speaks
     void (async () => {
       try {
         await ctx.audioWorklet.addModule("/room-pcm.js");
@@ -192,7 +241,7 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
       }
       if (gone) return;
       void ctx.resume();
-      for (const side of ["us", "them"] as const) stops.push(listen(room, ctx, side, api, { partial: (t) => setPartial((p) => ({ ...p, [side]: t })), line: (t) => onLine.current(side, t), trouble: setTrouble }));
+      for (const side of ["us", "them"] as const) stops.push(listen(room, ctx, side, api, { partial: (t) => handlers.current.speaking(side, t), line: (t) => handlers.current.add(side, t), trouble: setTrouble }));
     })();
     return () => {
       gone = true;
@@ -200,9 +249,10 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
       void ctx.close();
       clearTimeout(wait.current);
       job.current?.stop.abort();
-      setPartial({ us: "", them: "" });
+      state.live = { us: null, them: null };
+      setLive(state.live);
     };
   }, [on, brief, room, api]);
 
-  return { lines, partial, tips, thinking, trouble, help: () => void think(true) };
+  return { talk: heard(lines, live), tips, notes, picked, thinking, trouble, help: () => void think("help"), tell, pick };
 }
