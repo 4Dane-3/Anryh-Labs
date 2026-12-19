@@ -24,6 +24,7 @@ type Props = {
   clients?: ClientOption[]; // the picker; omit with `client` to fix the client
   client?: ClientOption;
   meeting?: CrmMeeting | null;
+  defaultRoom?: boolean; // a new meeting starts with the video room ticked
   defaultStart?: string; // ISO, for a slot clicked on the calendar
   appUrl: string;
 };
@@ -37,7 +38,7 @@ export function MeetingForm(props: Props) {
   );
 }
 
-function Form({ onClose, settings, zoom, room, clients, client, meeting, defaultStart, appUrl }: Props) {
+function Form({ onClose, settings, zoom, room, clients, client, meeting, defaultRoom = false, defaultStart, appUrl }: Props) {
   const router = useRouter();
   const tz = meeting?.timezone ?? settings.timezone;
   const start = meeting ? DateTime.fromISO(meeting.starts_at).setZone(tz) : defaultStart ? DateTime.fromISO(defaultStart).setZone(tz) : DateTime.now().setZone(tz).plus({ days: 1 }).set({ hour: 10, minute: 0 });
@@ -53,7 +54,7 @@ function Form({ onClose, settings, zoom, room, clients, client, meeting, default
     meetingDetails: meeting ? (meeting.meeting_details ?? "") : (settings.meeting_details ?? ""),
     description: meeting?.description ?? "",
     zoom: !!meeting?.zoom_meeting_id,
-    room: inRoom,
+    room: inRoom || (!meeting && room && defaultRoom),
   });
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);

@@ -3,7 +3,11 @@
 export const ROOM_MIGRATION = "20270114000000_crm_room.sql";
 
 /** What a guest agrees to when they press Join. Stored word for word with their name. */
-export const CONSENT_TEXT = "This call may be transcribed and analyzed by AI tools, including outside providers, to assist our team.";
+export const CONSENT_TEXT = "This call may be recorded, and may be transcribed and analyzed by AI tools, including outside providers, to assist our team.";
+/** Their own choice, off unless they tick it. Without it a recording is for us only. */
+export const shareText = (from: string) => `${from} may share this recording, or clips of it, with their community. (Optional)`;
+/** People who joined before the notice mentioned recording haven't agreed to it. */
+export const agreedToRecording = (consentText: string) => /\brecorded\b/.test(consentText);
 
 /** The guest's link for a meeting's room. */
 export const roomUrl = (appUrl: string, token: string) => `${appUrl.replace(/\/$/, "")}/meet/${token}/room`;
@@ -22,6 +26,7 @@ export const guestIdentity = (guestId: string) => `guest:${guestId.replace(/-/g,
 export const isHostIdentity = (identity: string) => identity.startsWith("host:");
 
 export type RoomFile = { id: string; name: string; mime: string; size_bytes: number; created_at: string };
+export type Recording = { id: string; title: string; client: string; seconds: number; size_bytes: number; created_at: string; share: "yes" | "no"; local: boolean /* the video is on the computer that recorded it */ };
 export type WaitingGuest = { id: string; name: string };
 
 export const MAX_FILE_BYTES = 40 * 1024 * 1024;
@@ -51,6 +56,9 @@ export type DocState = {
   free: boolean; // guests may turn pages themselves
 };
 export const DOC_ATTRIBUTE = "doc";
+/** Set to "1" on the host whose browser is recording, so everyone sees that the call is recorded. */
+export const REC_ATTRIBUTE = "rec";
+export const isRecording = (people: { identity: string; attributes: Readonly<Record<string, string>> }[]) => people.some((p) => isHostIdentity(p.identity) && p.attributes[REC_ATTRIBUTE] === "1");
 export const MAX_ZOOM = 4;
 
 const between = (v: unknown, min: number, max: number, or: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : or);
@@ -92,4 +100,72 @@ export function placePage(box: { w: number; h: number }, page: { w: number; h: n
   const h = page.h * scale;
   const axis = (b: number, size: number, c: number) => (size <= b ? (b - size) / 2 : Math.min(0, Math.max(b - size, b / 2 - c * size)));
   return { scale, w, h, left: axis(box.w, w, x), top: axis(box.h, h, y) };
+}
+
+// ---------- Recording ----------
+
+export const RECORDINGS_MIGRATION = "20270115000000_crm_room_recordings.sql";
+const REC_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
+/** The file's plain type and ending, from a recorder's "video/mp4;codecs=…". */
+export function recType(mime: string): { mime: string; ext: string } | null {
+  const plain = mime.split(";")[0].trim().toLowerCase();
+  return Object.hasOwn(REC_TYPES, plain) ? { mime: plain, ext: REC_TYPES[plain] } : null;
+}
+export const clock = (seconds: number) => {
+  const s = Math.max(0, Math.round(seconds));
+  const mm = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+};
+
+type Box = { x: number; y: number; w: number; h: number };
+/** Where things go in the recorded picture: what's being shown large with faces down the side, or just faces. */
+export function layoutFrame(w: number, h: number, people: number, showing: boolean): { main: Box | null; tiles: Box[] } {
+  const gap = 8;
+  if (showing) {
+    const side = Math.round(w * 0.2);
+    const tw = side - gap;
+    const th = Math.min(Math.round((tw * 9) / 16), (h - gap) / Math.max(1, people) - gap);
+    return { main: { x: gap, y: gap, w: w - side - gap * 2, h: h - gap * 2 }, tiles: Array.from({ length: people }, (_, i) => ({ x: w - side, y: gap + i * (th + gap), w: tw, h: th })) };
+  }
+  const cols = people <= 1 ? 1 : people <= 4 ? 2 : 3;
+  const rows = Math.max(1, Math.ceil(people / cols));
+  const tw = (w - gap * (cols + 1)) / cols;
+  const th = (h - gap * (rows + 1)) / rows;
+  return {
+    main: null,
+    tiles: Array.from({ length: people }, (_, i) => {
+      const row = Math.floor(i / cols);
+      const inRow = row === rows - 1 ? people - row * cols : cols; // a short last row sits in the middle
+      return { x: gap + (i % cols) * (tw + gap) + ((cols - inRow) * (tw + gap)) / 2, y: gap + row * (th + gap), w: tw, h: th };
+    }),
+  };
+}
+/** The part of a w×h picture that fills the box without stretching it. */
+export function cover(w: number, h: number, box: { w: number; h: number }): Box {
+  const s = Math.max(box.w / w, box.h / h);
+  return { x: (w - box.w / s) / 2, y: (h - box.h / s) / 2, w: box.w / s, h: box.h / s };
+}
+/** Where a w×h picture sits to be seen whole inside the box. */
+export function contain(w: number, h: number, box: Box): Box {
+  const s = Math.min(box.w / w, box.h / h);
+  return { x: box.x + (box.w - w * s) / 2, y: box.y + (box.h - h * s) / 2, w: w * s, h: h * s };
+}
+
+// ---------- The coach ----------
+
+export type Line = { who: "us" | "them"; text: string; at: number };
+export type TipKind = "objection" | "question" | "signal" | "tip";
+export type Tip = { kind: TipKind; say: string; why: string };
+const KINDS: TipKind[] = ["objection", "question", "signal", "tip"];
+
+/**
+ * Reads the coach's answer, also while it's still arriving: the kind on the first line, what to say on the second,
+ * why on the third. Null until there's something to show, and when there's nothing worth saying (NONE).
+ */
+export function parseTip(raw: string): Tip | null {
+  const [first = "", say = "", ...rest] = raw.trimStart().split("\n").map((l) => l.trim()).filter(Boolean);
+  const kind = KINDS.find((k) => k === first.toLowerCase().replace(/[^a-z]/g, ""));
+  if (!kind || !say) return null;
+  return { kind, say: say.replace(/^["“]|["”]$/g, ""), why: rest.join(" ") };
 }

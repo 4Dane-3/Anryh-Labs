@@ -25,8 +25,11 @@ export async function POST(req: Request) {
     const name = String(body.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
     if (!name) return no("Enter your name.");
     if (body.agreed !== true) return no("Please agree to the notice to join.");
-    const { data, error } = await supabaseAdmin.from("crm_room_guests").insert({ agency_id: m.agency_id, client_id: m.client_id, meeting_id: m.id, name, consent_text: CONSENT_TEXT }).select("id").single();
-    if (error) {
+    const row = { agency_id: m.agency_id, client_id: m.client_id, meeting_id: m.id, name, consent_text: CONSENT_TEXT };
+    const add = (r: object) => supabaseAdmin.from("crm_room_guests").insert(r).select("id").single();
+    let { data, error } = await add({ ...row, share_ok: body.share === true });
+    if (error?.code === "PGRST204") ({ data, error } = await add(row)); // before the recordings migration
+    if (error || !data) {
       console.error("room: knock failed", error);
       return no("Couldn't join right now. Try again in a moment.", 500);
     }

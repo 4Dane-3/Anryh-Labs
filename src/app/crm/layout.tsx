@@ -44,7 +44,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       <CrmFrame
         agencyName={ctx.agency.name}
         me={{ name: ctx.member.name, email: ctx.member.email, avatar: ctx.member.avatar_url ?? null }}
-        tabs={[...(ctx.access.clients || ctx.access.calendar ? ["/crm/dashboard"] : []), ...TABS.filter((t) => ctx.access[t.perm]).map((t) => t.href)]}
+        tabs={[...(ctx.access.clients || ctx.access.calendar ? ["/crm/dashboard"] : []), ...TABS.filter((t) => ctx.access[t.perm]).map((t) => t.href), ...(ctx.agency.is_home && (ctx.access.clients || ctx.access.calendar) ? ["/crm/meeting-room"] : [])]}
         admin={ctx.staff}
         omni={ctx.omni}
         demo={ctx.access.calls && !ctx.visiting ? await demoVoice(ctx.agency.id, ctx.agency.is_home) : null}

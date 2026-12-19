@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { motion } from "framer-motion";
-import { AudioLines, CalendarDays, Clapperboard, LayoutDashboard, LogOut, Settings, Shield, Users } from "lucide-react";
+import { AudioLines, CalendarDays, Clapperboard, LayoutDashboard, LogOut, Settings, Shield, Users, Video } from "lucide-react";
 import { OMNI_TITLE } from "@/lib/crm/access";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { AnryhMark } from "@/components/brand/AnryhMark";
@@ -16,6 +16,7 @@ const NAV = [
   { href: "/crm/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/crm/clients", label: "Clients", icon: Users },
   { href: "/crm/calendar", label: "Calendar", icon: CalendarDays },
+  { href: "/crm/meeting-room", label: "Meeting Room", icon: Video },
   { href: "/crm/content", label: "Content", icon: Clapperboard },
   { href: "/crm/settings", label: "Settings", icon: Settings },
 ];
