@@ -6,6 +6,7 @@ import { getCrm, need } from "@/lib/crm/agency";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { phoneDigits } from "@/lib/crm/csv";
 import { getSettings } from "@/lib/crm/data";
+import { phoneLink } from "@/lib/crm/phone-meeting";
 import { appUrl, describeOutcome, sendMeetingEmail } from "@/lib/crm/email";
 import { deleteZoomMeeting, upsertZoomMeeting, zoomReady } from "@/lib/crm/zoom";
 import { roomReady } from "@/lib/room/server";
@@ -501,6 +502,7 @@ export type MeetingInput = {
   description?: string;
   zoom?: boolean; // create a Zoom meeting for it (needs the Zoom env vars)
   room?: boolean; // hold it in our own video room (needs the LiveKit env vars)
+  phone?: string; // hold it over the phone: the number we'll call
   send: boolean; // email the invite (or the update) now
 };
 
@@ -518,8 +520,10 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
   if (!(minutes >= 5 && minutes <= 480)) return { ok: false, error: "Length must be 5 minutes to 8 hours." };
   const start = DateTime.fromISO(`${input.date}T${input.time}`, { zone: input.timezone });
   if (!start.isValid) return { ok: false, error: "Pick a date and time." };
-  let meetingUrl = clean(input.meetingUrl, 1000);
-  if (meetingUrl && !/^https?:\/\//i.test(meetingUrl)) meetingUrl = `https://${meetingUrl}`;
+  const tel = input.phone === undefined ? null : phoneLink(input.phone);
+  if (input.phone !== undefined && !tel) return { ok: false, error: input.phone.trim() ? "That phone number doesn't look right." : "Add the number to call." };
+  let meetingUrl = tel ?? clean(input.meetingUrl, 1000);
+  if (meetingUrl && !tel && !/^https?:\/\//i.test(meetingUrl)) meetingUrl = `https://${meetingUrl}`;
   if (meetingUrl) {
     try {
       new URL(meetingUrl);
@@ -538,7 +542,7 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
 
   const startsAt = start.toUTC().toISO()!;
   const endsAt = start.plus({ minutes }).toUTC().toISO()!;
-  let meetingDetails = clean(input.meetingDetails, 2000);
+  let meetingDetails = tel ? null : clean(input.meetingDetails, 2000); // a passcode means nothing on a phone call
   let zoomId = previous?.zoom_meeting_id ?? null;
   if (input.zoom) {
     if (!zoomReady() || !ctx.agency.is_home) return { ok: false, error: "Zoom isn't connected for your agency. Paste your meeting link instead." };
@@ -561,11 +565,12 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
     meetingDetails = null;
   }
   // Moved off Zoom: that meeting would otherwise sit on our Zoom calendar
-  if (input.room && zoomId) {
+  if ((input.room || tel) && zoomId) {
     if (zoomReady()) await deleteZoomMeeting(zoomId).catch(() => {});
     zoomId = null;
   }
 
+  const booked = !!tel && !client.email && previous?.status !== "cancelled";
   const timeChanged = !previous || previous.starts_at !== startsAt || previous.ends_at !== endsAt;
   const row = {
     client_id: client.id,
@@ -583,6 +588,8 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
     ...(previous && timeChanged ? { reminder_sent_at: null, hour_reminder_sent_at: null, nudge_sent_at: null, outcome: null, outcome_at: null, rebook_sent_at: null, reschedule_requested_at: null } : {}),
     // Each invite or update that goes out gets its own nudge if it sits unconfirmed
     ...(previous && input.send ? { sequence: previous.sequence + 1, nudge_sent_at: null } : {}),
+    // Agreed on the phone with someone who has no email: there's no invite to confirm, so it's booked as it is
+    ...(booked ? { status: "confirmed" as const, confirmed_at: previous?.confirmed_at ?? new Date().toISOString() } : {}),
   };
   const res = previous
     ? await supabaseAdmin.from("crm_meetings").update(row).eq("agency_id", ag).eq("id", previous.id).select("*").single()
@@ -593,7 +600,7 @@ export async function saveMeeting(input: MeetingInput): Promise<Result<{ id: str
   if (client.status === "lead" || client.status === "called" || client.status === "contacted") await supabaseAdmin.from("crm_clients").update({ status: "meeting" }).eq("agency_id", ag).eq("id", client.id);
   await stopFollowUps(ag, client.id, "They have a meeting coming up");
 
-  let message = previous ? "Meeting saved." : "Meeting saved as a draft.";
+  let message = previous || booked ? "Meeting saved." : "Meeting saved as a draft.";
   if (input.send) {
     try {
       const settings = await getSettings(ag);

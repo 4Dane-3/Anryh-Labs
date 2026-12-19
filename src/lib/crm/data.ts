@@ -154,7 +154,7 @@ export async function getClientDetail(agencyId: string, id: string) {
 export async function getMeetingsBetween(agencyId: string, fromIso: string, toIso: string): Promise<{ ready: boolean; meetings: CalendarMeeting[] }> {
   const { data, error } = await supabaseAdmin
     .from("crm_meetings")
-    .select("*, client:crm_clients(id, name, company, email)")
+    .select("*, client:crm_clients(id, name, company, email, phone)")
     .eq("agency_id", agencyId)
     .lt("starts_at", toIso)
     .gt("ends_at", fromIso)
@@ -181,7 +181,7 @@ export async function getCallbacksBetween(agencyId: string, fromIso: string, toI
 
 /** Name/email only, for the meeting form's client picker. */
 export async function getClientOptions(agencyId: string) {
-  const { data } = await supabaseAdmin.from("crm_clients").select("id, name, company, email").eq("agency_id", agencyId).order("name", { nullsFirst: false }).order("company").limit(5000);
+  const { data } = await supabaseAdmin.from("crm_clients").select("id, name, company, email, phone").eq("agency_id", agencyId).order("name", { nullsFirst: false }).order("company").limit(5000);
   return (data ?? []) as ClientRef[];
 }
 

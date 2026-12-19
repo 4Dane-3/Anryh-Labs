@@ -1,5 +1,6 @@
 import { DateTime } from "luxon";
 import { openWith, plainEmail, type PlainBlock } from "@/lib/crm/plain-email";
+import { meetingPhone } from "@/lib/crm/phone-meeting";
 import { clientFirstName } from "@/lib/crm/types";
 
 // The CRM's emails to a client: the meeting invite (with a confirm link), a nudge when it sits
@@ -27,6 +28,8 @@ export function inviteEmail(input: InviteInput) {
   const first = clientFirstName(input.client) ?? "there";
   const w = whenText(m);
   const confirmed = m.status === "confirmed";
+  const phone = meetingPhone(m.meeting_url); // we call them, so there's nothing to join
+  const meeting = phone ? "call" : "meeting";
   const startTime = DateTime.fromISO(m.starts_at).setZone(m.timezone).toFormat("h:mm a");
   const when = `${m.title} · ${w.short}`;
   const subject = {
@@ -40,15 +43,15 @@ export function inviteEmail(input: InviteInput) {
   }[kind];
 
   const lead = {
-    invite: confirmed ? `Hi ${first}, thanks for booking a time with ${input.from}. You're all set; the calendar invite is attached.` : `Hi ${first}, ${input.from} would like to meet with you. Please confirm below to lock in the time.`,
-    update: `Hi ${first}, the details of your meeting with ${input.from} have changed. Here's the latest.${confirmed ? "" : " Please confirm it still works for you."}`,
+    invite: confirmed ? `Hi ${first}, thanks for booking a time with ${input.from}. You're all set; the calendar invite is attached.` : `Hi ${first}, ${input.from} would like to ${phone ? "set up a call" : "meet"} with you. Please confirm below to lock in the time.`,
+    update: `Hi ${first}, the details of your ${meeting} with ${input.from} have changed. Here's the latest.${confirmed ? "" : " Please confirm it still works for you."}`,
     reminder: confirmed
-      ? `Hi ${first}, a reminder about your meeting with ${input.from}.`
-      : `Hi ${first}, your meeting with ${input.from} is coming up. Please confirm below so we know you'll be there.`,
+      ? `Hi ${first}, a reminder about your ${meeting} with ${input.from}.`
+      : `Hi ${first}, your ${meeting} with ${input.from} is coming up. Please confirm below so we know ${phone ? "you'll be free" : "you'll be there"}.`,
     nudge: `Hi ${first}, just checking this reached you. Please confirm below so ${input.from} knows ${w.day} at ${startTime} still works for you.`,
-    hour: `Hi ${first}, here's the link for your meeting with ${input.from}. Running late? Just reply to this email.`,
-    cancel: `Hi ${first}, ${input.from} cancelled the meeting below. Reply to this email if you'd like to find another time.`,
-    rebook: `Hi ${first}, we were set to meet ${w.short}. No worries, it happens. Ask for another time and ${input.from} will reach out to set it up.`,
+    hour: phone ? `Hi ${first}, ${input.from} will call you at ${startTime}. Bad time? Just reply to this email.` : `Hi ${first}, here's the link for your meeting with ${input.from}. Running late? Just reply to this email.`,
+    cancel: `Hi ${first}, ${input.from} cancelled the ${meeting} below. Reply to this email if you'd like to find another time.`,
+    rebook: `Hi ${first}, we were set to ${phone ? "talk" : "meet"} ${w.short}. No worries, it happens. Ask for another time and ${input.from} will reach out to set it up.`,
   }[kind];
   // Past the meeting (hour reminder, rebook) there's nothing to confirm; the other emails ask until they do
   const showConfirm = (kind === "invite" || kind === "update" || kind === "reminder" || kind === "nudge") && !confirmed;
@@ -57,10 +60,10 @@ export function inviteEmail(input: InviteInput) {
 
   const blocks: PlainBlock[] = [
     ...openWith(first, lead),
-    { p: [m.title, `When: ${w.day}, ${w.time}`, details && m.meeting_url ? `Join: ${m.meeting_url}` : "", details && m.meeting_details ? m.meeting_details : ""].filter(Boolean).join("\n") },
+    { p: [m.title, `When: ${w.day}, ${w.time}`, details && m.meeting_url ? (phone ? `Phone call: we'll call you at ${phone}` : `Join: ${m.meeting_url}`) : "", details && m.meeting_details ? m.meeting_details : ""].filter(Boolean).join("\n") },
     ...(details && m.description && kind !== "hour" ? [{ p: m.description }] : []),
     ...(showConfirm
-      ? [{ link: "Confirm I'll be there", url: input.confirmUrl }, { p: "Can't make it? Use the same link or reply to this email. The calendar invite is attached." }]
+      ? [{ link: phone ? "Confirm the call" : "Confirm I'll be there", url: input.confirmUrl }, { p: "Can't make it? Use the same link or reply to this email. The calendar invite is attached." }]
       : kind === "rebook"
         ? [{ link: "Ask for another time", url: input.confirmUrl }, { p: "Or just reply to this email with a few times that suit you." }]
         : kind === "cancel" || kind === "hour"

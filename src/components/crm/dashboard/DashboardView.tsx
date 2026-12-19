@@ -24,6 +24,7 @@ import {
   Users,
   Video,
 } from "lucide-react";
+import { meetingPhone } from "@/lib/crm/phone-meeting";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -380,12 +381,12 @@ function Upcoming({ data }: { data: DashboardData }) {
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button asChild size="icon" variant="ghost" className="size-8">
-                        <a href={m.url} target="_blank" rel="noreferrer" aria-label="Join the meeting">
-                          <Video />
+                        <a href={m.url} target="_blank" rel="noreferrer" aria-label={meetingPhone(m.url) ? "Call them" : "Join the meeting"}>
+                          {meetingPhone(m.url) ? <Phone /> : <Video />}
                         </a>
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Join the meeting</TooltipContent>
+                    <TooltipContent>{meetingPhone(m.url) ? `Call ${meetingPhone(m.url)}` : "Join the meeting"}</TooltipContent>
                   </Tooltip>
                 )}
               </div>

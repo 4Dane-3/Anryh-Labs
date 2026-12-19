@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { DateTime } from "luxon";
-import { CalendarPlus, ChevronLeft, ChevronRight, PhoneCall, Settings2 } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Phone, PhoneCall, Settings2 } from "lucide-react";
+import { meetingPhone } from "@/lib/crm/phone-meeting";
 import { clientLabel, meetingPhase, type CalendarCallback, type CalendarMeeting, type CrmSettings, type MeetingPhase } from "@/lib/crm/types";
 import { Button, Panel } from "@/components/dashboard/ui";
 import { MeetingForm, type ClientOption } from "@/components/admin/crm/MeetingForm";
@@ -117,11 +118,12 @@ function Chip({ m, tz, onOpen }: { m: Shown; tz: string; onOpen: (m: CalendarMee
         e.stopPropagation();
         onOpen(m);
       }}
-      title={`${m.title} · ${clientLabel(m.client)} · ${PHASE_LABEL[m.phase]}`}
+      title={`${m.title} · ${clientLabel(m.client)}${meetingPhone(m.meeting_url) ? ` · Phone call ${meetingPhone(m.meeting_url)}` : ""} · ${PHASE_LABEL[m.phase]}`}
       className={cn("flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[11px] hover:brightness-125", CHIP[PHASE_TONE[m.phase]])}
     >
       <span className={cn("size-1.5 shrink-0 rounded-full", TONE_DOT[PHASE_TONE[m.phase]])} />
       <span className="font-mono text-fg-faint no-underline">{s.toFormat(s.minute ? "h:mm" : "h")}{s.toFormat("a").toLowerCase()[0]}</span>
+      {meetingPhone(m.meeting_url) && <Phone aria-label="Phone call" className="size-2.5 shrink-0" />}
       <span className="truncate">{clientLabel(m.client)}</span>
     </button>
   );
@@ -252,7 +254,7 @@ function WeekGrid({ anchor, today, byDay, callsByDay, now, tz, onOpen, onNew }: 
                       style={{ top, height }}
                       className={cn("absolute inset-x-1 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight hover:brightness-125", CHIP[PHASE_TONE[m.phase]])}
                     >
-                      <p className="truncate font-medium">{clientLabel(m.client)}</p>
+                      <p className="flex items-center gap-1 font-medium">{meetingPhone(m.meeting_url) && <Phone aria-label="Phone call" className="size-2.5 shrink-0" />}<span className="truncate">{clientLabel(m.client)}</span></p>
                       <p className="truncate font-mono text-[10px] text-fg-faint">
                         {s.toFormat("h:mm")}–{e.toFormat("h:mm a")} · {PHASE_LABEL[m.phase]}
                       </p>

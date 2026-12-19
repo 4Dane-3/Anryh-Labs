@@ -1,6 +1,8 @@
 // The calendar file attached to a CRM meeting invite. The same UID with a higher SEQUENCE updates the
 // event in the client's calendar when the invite is re-sent; METHOD:CANCEL removes it. Pure.
 
+import { meetingPhone } from "@/lib/crm/phone-meeting";
+
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 const escapeIcs = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
 
@@ -21,7 +23,9 @@ export function meetingIcs(
   organizer: { name: string; email: string | null },
   method: "PUBLISH" | "CANCEL" = "PUBLISH",
 ) {
-  const description = [m.description, m.meeting_url && `Join: ${m.meeting_url}`, m.meeting_details].filter(Boolean).join("\n\n");
+  const phone = meetingPhone(m.meeting_url);
+  const where = phone ? `Phone call: ${phone}` : m.meeting_url;
+  const description = [m.description, m.meeting_url && (phone ? `We'll call you at ${phone}` : `Join: ${m.meeting_url}`), m.meeting_details].filter(Boolean).join("\n\n");
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -35,8 +39,8 @@ export function meetingIcs(
     `DTEND:${stamp(new Date(m.ends_at))}`,
     `SUMMARY:${escapeIcs(m.title)}`,
     description && `DESCRIPTION:${escapeIcs(description)}`,
-    m.meeting_url && `LOCATION:${escapeIcs(m.meeting_url)}`,
-    m.meeting_url && `URL:${m.meeting_url}`,
+    where && `LOCATION:${escapeIcs(where)}`,
+    m.meeting_url && !phone && `URL:${m.meeting_url}`,
     organizer.email && `ORGANIZER;CN=${escapeIcs(organizer.name)}:mailto:${organizer.email}`,
     `STATUS:${method === "CANCEL" ? "CANCELLED" : "CONFIRMED"}`,
     "END:VEVENT",

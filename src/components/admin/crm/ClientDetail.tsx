@@ -7,6 +7,7 @@ import { DateTime } from "luxon";
 import { ArrowLeft, AudioLines, CalendarPlus, Link2, Mail, Pencil, Phone, Send, Trash2, Video } from "lucide-react";
 import { addNote, deleteClient, deleteNote, setClientField } from "@/app/admin/crm/actions";
 import { ask, tell } from "@/components/crm/Dialogs";
+import { meetingPhone } from "@/lib/crm/phone-meeting";
 import { CLIENT_STATUSES, clientLabel, meetingPhase, STATUS_LABEL, type ClientStatus, type CrmClient, type CrmColumn, type CrmMeeting, type CrmNote, type CrmSettings, type CrmTask } from "@/lib/crm/types";
 import { Button, EmptyState, inputClass, Panel, PanelHeader } from "@/components/dashboard/ui";
 import { CustomCell } from "@/components/admin/crm/CustomCell";
@@ -42,7 +43,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
   const upcoming = meetings.filter((m) => Date.parse(m.ends_at) >= now).reverse();
   const past = meetings.filter((m) => Date.parse(m.ends_at) < now);
   const fmt = (iso: string, zone: string) => DateTime.fromISO(iso).setZone(zone);
-  const opt = { id: client.id, name: client.name, company: client.company, email: client.email };
+  const opt = { id: client.id, name: client.name, company: client.company, email: client.email, phone: client.phone };
   const label = clientLabel(client);
 
   return (
@@ -229,7 +230,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
                           <p className="truncate text-[13px] font-medium text-fg">{m.title}</p>
                           <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-fg-muted">
                             {s.toFormat("ccc h:mm a ZZZZ")}
-                            {m.meeting_url && <Video className="size-3" />}
+                            {meetingPhone(m.meeting_url) ? <><Phone aria-label="Phone call" className="size-3" /> {meetingPhone(m.meeting_url)}</> : m.meeting_url && <Video aria-label="Video call" className="size-3" />}
                           </p>
                         </div>
                         <MeetingBadge meeting={m} timezone={settings.timezone} now={now} />
