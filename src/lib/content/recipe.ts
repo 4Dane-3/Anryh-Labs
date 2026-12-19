@@ -2,6 +2,8 @@
 // Claude only ever fills in these settings. It never writes code that runs in the renderer, so an agency's notes
 // or a video's on-screen text can't make it do anything else.
 
+import type { BuiltInStyle } from "@/lib/content/types";
+
 export const FONTS = [
   "Inter", "Montserrat", "Poppins", "Roboto", "Open Sans", "DM Sans", "Outfit", "Figtree", "Plus Jakarta Sans", "Work Sans", "Nunito", "Rubik",
   "Space Grotesk", "League Spartan", "Archivo Black", "Anton", "Bebas Neue", "Oswald", "Barlow Condensed", "Bangers", "Permanent Marker", "Caveat",
@@ -51,15 +53,24 @@ export type Recipe = {
   sound: { effects: One<"some">; music: One<"music"> };
 };
 
-/** The built-in style: what a video gets with no example. */
-export const CLEAN: Recipe = {
-  captions: { show: true, y: 0.72, words: 3, font: "Inter", weight: 800, size: 72, case: "as_spoken", color: "#FFFFFF", highlight: "key_words", highlight_color: "#FFD84D", highlight_box: false, background: "none", background_color: "#000000", outline: "none", shadow: true, reveal: "phrase", animation: "pop" },
-  title: { show: true, y: 0.15, seconds: 3, font: "Inter", weight: 800, size: 64, case: "as_spoken", color: "#FFFFFF", background: "box", background_color: "#111111" },
-  cuts: { pace: "tight", punch_zoom: "some", zoom: 1.12, slow_push: true },
-  cards: { amount: "some", color: "#111111", background_color: "#FFFFFF" },
+/**
+ * The built-in styles (named in types.ts). They should look like a person cut them: clean cuts, room to breathe, and
+ * nothing on screen that pops, flashes or makes a noise.
+ */
+const NATURAL: Recipe = {
+  captions: { show: true, y: 0.74, words: 5, font: "Inter", weight: 600, size: 54, case: "as_spoken", color: "#FFFFFF", highlight: "none", highlight_color: "#FFFFFF", highlight_box: false, background: "none", background_color: "#000000", outline: "none", shadow: true, reveal: "phrase", animation: "none" },
+  title: { show: false, y: 0.15, seconds: 3, font: "Inter", weight: 700, size: 56, case: "as_spoken", color: "#FFFFFF", background: "none", background_color: "#111111" },
+  cuts: { pace: "natural", punch_zoom: "none", zoom: 1.06, slow_push: false },
+  cards: { amount: "none", color: "#111111", background_color: "#FFFFFF" },
   broll: { amount: "some", layout: "full" },
   look: "none",
-  sound: { effects: "some", music: "none" },
+  sound: { effects: "none", music: "none" },
+};
+export const BUILT_IN: Record<BuiltInStyle, Recipe> = {
+  natural: NATURAL,
+  // A small step closer on some cuts, the way an editor hides a jump
+  quick: { ...NATURAL, captions: { ...NATURAL.captions, words: 4, weight: 700, size: 68 }, title: { ...NATURAL.title, show: true }, cuts: { pace: "tight", punch_zoom: "some", zoom: 1.08, slow_push: false } },
+  trim: { ...NATURAL, captions: { ...NATURAL.captions, show: false }, cuts: { ...NATURAL.cuts, pace: "relaxed" } },
 };
 
 const str = { type: "string" } as const;
@@ -84,7 +95,7 @@ export const RECIPE_SCHEMA = obj({
 export const RECIPE_GUIDE = `The style settings:
 - captions: y is the middle of the caption as a fraction of the height (0 top, 1 bottom). words is the most shown at once. size is in pixels on a 1080x1920 frame (a small neat caption is about 44, a normal one 64-80, a huge one 110+). highlight "key_words" colours only important words, "spoken_word" colours each word as it's said. highlight_box puts the colour in a box behind the word. reveal "word_by_word" makes words appear one at a time; "phrase" shows the group together. Colours are #RRGGBB.
 - title: the hook text shown at the start. seconds is how long it stays, 0 means the whole video.
-- cuts: pace "tight" removes almost every pause, "natural" leaves short breaths, "relaxed" only takes out long gaps. punch_zoom is how often the framing jumps closer on a cut, zoom is how close (1.05 to 1.35). slow_push is a slow creep in.
+- cuts: pace "tight" keeps only a short beat between sentences, "natural" leaves a normal breath, "relaxed" only takes out long gaps. punch_zoom is how often the framing jumps closer on a cut, zoom is how close (1.05 to 1.35). slow_push is a slow creep in.
 - cards: short text callouts that pop up on a key point.
 - broll: other footage cut in. "full" covers the frame; "split" puts it in the top half with the speaker in the bottom half.
 - look: the colour grade.
@@ -97,7 +108,7 @@ const yes = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 const face = (v: unknown, d: string) => FONTS.find((f) => f.toLowerCase() === String(v).toLowerCase()) ?? d;
 
 /** Any value (Claude's answer, a stored row) as a recipe the editor can always draw. */
-export function clampRecipe(input: unknown, base: Recipe = CLEAN): Recipe {
+export function clampRecipe(input: unknown, base: Recipe = NATURAL): Recipe {
   const r = (input && typeof input === "object" ? input : {}) as { [K in keyof Recipe]?: Record<string, unknown> };
   const c = r.captions ?? {};
   const t = r.title ?? {};

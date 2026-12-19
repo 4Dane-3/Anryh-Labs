@@ -7,7 +7,7 @@ import { Composer } from "@/components/crm/content/Composer";
 import { KeysForm } from "@/components/crm/content/KeysForm";
 import { Rules } from "@/components/crm/content/Rules";
 import { VideoCard } from "@/components/crm/content/VideoCard";
-import type { ContentRule, ContentStatus, ContentStyle, ContentVideo } from "@/lib/content/types";
+import { BUILT_IN_STYLES, type ContentRule, type ContentStatus, type ContentStyle, type ContentVideo } from "@/lib/content/types";
 
 /** The Content tab: make a video at the top, everything you've made under it. */
 export function ContentView({ status, styles, videos, rules, staff, canManage }: { status: ContentStatus; styles: ContentStyle[]; videos: ContentVideo[]; rules: ContentRule[]; staff: boolean; canManage: boolean }) {
@@ -43,7 +43,7 @@ export function ContentView({ status, styles, videos, rules, staff, canManage }:
           <h2 className="text-lg font-semibold tracking-tight">Your videos</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((v) => (
-              <VideoCard key={v.id} video={v} style={v.styleId ? (styles.find((s) => s.id === v.styleId)?.name ?? "Deleted style") : "Clean"} rules={rules} />
+              <VideoCard key={v.id} video={v} style={v.styleId ? (styles.find((s) => s.id === v.styleId)?.name ?? "Deleted style") : BUILT_IN_STYLES.find((s) => s.id === v.builtIn)!.name} rules={rules} />
             ))}
           </div>
           {videos.length > shown.length && (

@@ -6,14 +6,17 @@ import { openSecret } from "@/lib/crm/secrets";
 import { editWorkerReady } from "@/lib/edit/dispatch";
 import type { CreateMessage } from "@/lib/migz/router";
 import { recipeTags, type Recipe } from "@/lib/content/recipe";
-import type { ContentStatus, ContentStyle, ContentVideo, ContentRule } from "@/lib/content/types";
+import { builtInStyle, type ContentStatus, type ContentStyle, type ContentVideo, type ContentRule } from "@/lib/content/types";
 
 // Reads for the Content tab, always for one agency, and whose keys its work runs on.
 
 export const BUCKET = "creatives";
 export const CONTENT_MIGRATION = "20270108000000_crm_content.sql";
+export const CLIPS_MIGRATION = "20270117000000_crm_content_clips.sql";
 export const contentFolder = (agencyId: string) => `crm-content/${agencyId}`;
 export const contentMissing = (e: { code?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205");
+/** The clip order and built-in style columns aren't there yet. One-clip Natural videos work without them. */
+export const clipsMissing = (e: { code?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204");
 
 /** Work that never came back (a function that was cut off, a renderer that restarted) is marked failed on the next look. */
 const STUCK_MS = { learning: 10 * 60_000, planning: 10 * 60_000, rendering: 90 * 60_000 } as const;
@@ -50,14 +53,18 @@ export async function signOne(path: string, seconds = 6 * 3600) {
   return data.signedUrl;
 }
 
+const VIDEO_COLUMNS = "id, style_id, parent_id, title, how, outcome, change, status, summary, couldnt, output_path, error, created_by, created_at, updated_at";
+type VideoRow = { id: string; style_id: string | null; parent_id: string | null; title: string; how: string | null; outcome: string | null; change: string | null; status: ContentVideo["status"]; summary: string | null; couldnt: string[] | null; output_path: string | null; error: string | null; created_by: string | null; created_at: string; updated_at: string; source_paths?: string[]; built_in?: string | null };
+
 export type ContentPageData = { ready: boolean; status: ContentStatus; styles: ContentStyle[]; videos: ContentVideo[]; rules: ContentRule[] };
 
 export async function getContentPage(agencyId: string, isHome: boolean): Promise<ContentPageData> {
   const status: ContentStatus = { keys: false, renderer: editWorkerReady() };
   const s = supabaseAdmin;
+  const videoRows = (columns: string) => s.from("crm_content_videos").select(columns).eq("agency_id", agencyId).order("created_at", { ascending: false }).limit(60).overrideTypes<VideoRow[], { merge: false }>();
   const [styles, videos, rules] = await Promise.all([
     s.from("crm_content_styles").select("id, name, source_url, status, recipe, summary, not_copied, thumb_path, error, updated_at").eq("agency_id", agencyId).order("created_at", { ascending: false }).limit(60),
-    s.from("crm_content_videos").select("id, style_id, parent_id, title, how, outcome, change, status, summary, couldnt, output_path, error, created_by, created_at, updated_at").eq("agency_id", agencyId).order("created_at", { ascending: false }).limit(60),
+    videoRows(`${VIDEO_COLUMNS}, source_paths, built_in`).then((r) => (clipsMissing(r.error) ? videoRows(VIDEO_COLUMNS) : r)),
     s.from("crm_content_rules").select("id, rule").eq("agency_id", agencyId).order("created_at").limit(50),
   ]);
   if ([styles, videos, rules].some((r) => contentMissing(r.error))) return { ready: false, status, styles: [], videos: [], rules: [] };
@@ -79,7 +86,7 @@ export async function getContentPage(agencyId: string, isHome: boolean): Promise
     ready: true,
     status,
     styles: (styles.data ?? []).map((x) => ({ id: x.id, name: x.name, sourceUrl: x.source_url, status: x.status, summary: x.summary, tags: x.recipe ? recipeTags(x.recipe as Recipe) : [], notCopied: x.not_copied ?? [], thumb: urls.get(x.thumb_path ?? "") ?? null, error: x.error })),
-    videos: (videos.data ?? []).map((v) => ({ id: v.id, styleId: v.style_id, parentId: v.parent_id, title: v.title, how: v.how, outcome: v.outcome, change: v.change, status: v.status, summary: v.summary, couldnt: v.couldnt ?? [], url: urls.get(v.output_path ?? "") ?? null, error: v.error, by: v.created_by, at: v.created_at })),
+    videos: (videos.data ?? []).map((v) => ({ id: v.id, styleId: v.style_id, builtIn: builtInStyle(v.built_in) ?? "natural", clips: v.source_paths?.length || 1, parentId: v.parent_id, title: v.title, how: v.how, outcome: v.outcome, change: v.change, status: v.status, summary: v.summary, couldnt: v.couldnt ?? [], url: urls.get(v.output_path ?? "") ?? null, error: v.error, by: v.created_by, at: v.created_at })),
     rules: (rules.data ?? []) as ContentRule[],
   };
 }

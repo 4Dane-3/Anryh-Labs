@@ -5,11 +5,12 @@ import { Check, Link2, Loader2, RotateCcw, Trash2, Upload, Wand2 } from "lucide-
 import { addStyle, removeStyle, retryStyle } from "@/app/crm/content/actions";
 import { uploadVideo } from "@/components/crm/content/upload";
 import { Button, inputClass } from "@/components/dashboard/ui";
-import { styleLink, type ContentStyle } from "@/lib/content/types";
+import { BUILT_IN_STYLES, styleLink, type ContentStyle } from "@/lib/content/types";
 import { cn } from "@/lib/utils";
 
-/** Pick a style, or paste a link to a video whose editing you like. */
-export function StylePicker({ styles, value, onChange, canLearn }: { styles: ContentStyle[]; value: string | null; onChange: (id: string | null) => void; canLearn: boolean }) {
+/** Pick how it should be cut, or copy the style of a video you like. `value` is a built-in style or a learned one's id. */
+export function StylePicker({ styles, value, onChange, canLearn }: { styles: ContentStyle[]; value: string; onChange: (id: string) => void; canLearn: boolean }) {
+  const [copying, setCopying] = useState(false);
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -23,6 +24,7 @@ export function StylePicker({ styles, value, onChange, canLearn }: { styles: Con
       const r = await addStyle(input).catch(() => ({ ok: false as const, error: "Couldn't reach the server. Try again." }));
       if (!r.ok) return setError(r.error);
       setUrl("");
+      setCopying(false);
       onChange(r.id);
     });
 
@@ -52,17 +54,30 @@ export function StylePicker({ styles, value, onChange, canLearn }: { styles: Con
   return (
     <div>
       <p id="content-style" className="mb-1.5 text-[13px] font-medium text-fg-muted">
-        Editing style
+        How should it feel?
       </p>
-      <div role="radiogroup" aria-labelledby="content-style" className="flex gap-2 overflow-x-auto pb-2">
-        <Tile name="Clean" on={value === null} onPick={() => onChange(null)} />
-        {styles.map((s) => (
-          <Tile key={s.id} name={s.status === "learning" ? "Learning…" : s.status === "failed" ? "Didn't work" : s.name} thumb={s.thumb} status={s.status} on={value === s.id} onPick={() => onChange(s.id)} />
-        ))}
+      <div role="radiogroup" aria-labelledby="content-style" className="space-y-2">
+        <div className="grid gap-2 sm:grid-cols-3">
+          {BUILT_IN_STYLES.map((s) => (
+            <button key={s.id} type="button" role="radio" aria-checked={value === s.id} onClick={() => onChange(s.id)} className={cn("flex flex-col justify-start rounded-xl border px-3.5 py-3 text-left transition-colors", value === s.id ? "border-brand ring-2 ring-brand/30" : "border-line hover:border-line-strong")}>
+              <span className="flex items-center justify-between text-sm font-medium">
+                {s.name}
+                {value === s.id && <Check className="size-4 text-brand" />}
+              </span>
+              <span className="mt-1 block text-[12px] leading-snug text-fg-muted">{s.about}</span>
+            </button>
+          ))}
+        </div>
+        {styles.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto p-1 pb-2">
+            {styles.map((s) => (
+              <Tile key={s.id} name={s.status === "learning" ? "Learning…" : s.status === "failed" ? "Didn't work" : s.name} thumb={s.thumb} status={s.status} on={value === s.id} onPick={() => onChange(s.id)} />
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="mt-1 text-[13px] text-fg-muted">
-        {!chosen && <p>Tight cuts, clear captions, nothing flashy.</p>}
         {chosen?.status === "learning" && <p role="status">Watching the video and writing down how it&apos;s edited. This takes a minute or two.</p>}
         {chosen?.status === "failed" && (
           <p className="text-bad">
@@ -86,7 +101,7 @@ export function StylePicker({ styles, value, onChange, canLearn }: { styles: Con
               if (!window.confirm(`Delete the style "${chosen.name}"? Videos you made with it stay.`)) return;
               run(async () => {
                 const r = await removeStyle(chosen.id);
-                if (r.ok) onChange(null);
+                if (r.ok) onChange("natural");
                 return r;
               });
             }}
@@ -97,12 +112,17 @@ export function StylePicker({ styles, value, onChange, canLearn }: { styles: Con
         )}
       </div>
 
+      {!copying && (
+        <Button type="button" size="sm" variant="ghost" className="mt-2" onClick={() => setCopying(true)}>
+          <Wand2 /> Copy the style of a video you like
+        </Button>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           fromLink();
         }}
-        className="mt-3 flex flex-wrap items-center gap-2"
+        className={cn("mt-3 flex-wrap items-center gap-2", copying ? "flex" : "hidden")}
       >
         <label className="relative min-w-[220px] flex-1">
           <span className="sr-only">Link to a video whose style you like</span>

@@ -2,10 +2,20 @@
 //   npx tsx --tsconfig ./tsconfig.json scripts/crm/content.test.mts
 import assert from "node:assert/strict";
 import { buildContentPage } from "@/lib/content/composition";
-import { buildContentPlan, cleanDirection, fitText, keptWords, segmentsFor, TEXT_WIDTH } from "@/lib/content/plan";
-import { clampRecipe, CLEAN, RECIPE_SCHEMA } from "@/lib/content/recipe";
-import { styleLink, videoProblem } from "@/lib/content/types";
+import { buildContentPlan, cleanDirection, fitText, joinClips, keptWords, segmentsFor, TEXT_WIDTH } from "@/lib/content/plan";
+import { BUILT_IN, clampRecipe, RECIPE_SCHEMA, type Recipe } from "@/lib/content/recipe";
+import { BUILT_IN_STYLES, builtInStyle, moved, styleLink, videoProblem } from "@/lib/content/types";
 import { H } from "@/lib/edit/plan";
+
+// A busy style, like one learned from a reel: the built-in ones leave most of this off
+const CLEAN: Recipe = {
+  ...BUILT_IN.natural,
+  captions: { ...BUILT_IN.natural.captions, y: 0.72, words: 3, weight: 800, size: 72, highlight: "key_words", highlight_color: "#FFD84D", animation: "pop" },
+  title: { ...BUILT_IN.natural.title, show: true, size: 64, background: "box" },
+  cuts: { pace: "tight", punch_zoom: "some", zoom: 1.12, slow_push: true },
+  cards: { ...BUILT_IN.natural.cards, amount: "some" },
+  sound: { effects: "some", music: "none" },
+};
 
 // Links
 assert.deepEqual(styleLink("https://www.instagram.com/reel/Dg6Mwjhx8v-/?knvt=abc"), { ok: true, kind: "instagram", url: "https://www.instagram.com/reel/Dg6Mwjhx8v-/" }, "the share code is dropped");
@@ -20,7 +30,7 @@ assert.equal(videoProblem({ type: "video/quicktime", size: 10 }), null);
 assert.match(videoProblem({ type: "image/png", size: 10 })!, /MP4/);
 
 // Settings: anything comes out drawable, and nothing but a colour gets into the CSS
-assert.deepEqual(clampRecipe(null), CLEAN);
+assert.deepEqual(clampRecipe(null), BUILT_IN.natural);
 assert.deepEqual(clampRecipe(CLEAN), CLEAN);
 const wild = clampRecipe({ captions: { y: 9, words: 900, font: "Comic Sans", color: "red;}</style><script>", size: NaN, highlight: "nope" }, cuts: { zoom: 50 }, look: "x" });
 assert.equal(wild.captions.y, 0.86);
@@ -58,7 +68,7 @@ for (const [i, s] of segs.entries()) {
 for (const i of kept) assert.ok(segs.some((s) => s.from <= words[i].start + 1e-6 && s.to >= words[i].end - 1e-6), `word ${i} is whole`);
 
 const face = { x: 340, y: 380, w: 400, h: 560 };
-const plan = buildContentPlan({ words, sourceSeconds: total, direction: d, face });
+const plan = buildContentPlan({ clips: [{ words, seconds: total }], direction: d, faces: [face] });
 assert.ok(plan.seconds < total - 2, "tighter than the footage");
 assert.equal(plan.captions.flatMap((c) => c.words).length, kept.length, "every word that's heard is captioned");
 assert.ok(plan.captions.every((c, i) => c.end > c.start && c.words.length <= 3 && (!i || c.start >= plan.captions[i - 1].end - 1e-6)));
@@ -69,12 +79,12 @@ assert.ok(plan.broll.every((b) => b.end <= plan.seconds));
 assert.ok(plan.title && plan.title.y * H < face.y, "title above the head");
 // A selfie that fills the frame still has room for a card, and the captions stay above the app's own buttons
 const selfie = { x: 194, y: 326, w: 692, h: 1000 };
-const close = buildContentPlan({ words, sourceSeconds: total, direction: d, face: selfie });
+const close = buildContentPlan({ clips: [{ words, seconds: total }], direction: d, faces: [selfie] });
 assert.equal(close.cards.length, 1, "the card finds a spot");
 assert.ok(close.captions.every((c) => c.y <= 0.78));
 
 // Split screen, all styles of caption, and text that tries to be code
-const split = buildContentPlan({ words, sourceSeconds: total, direction: { ...d, hook: `</div><script>alert("x")</script>`, recipe: clampRecipe({ ...CLEAN, broll: { amount: "lots", layout: "split" }, captions: { ...CLEAN.captions, highlight: "spoken_word", highlight_box: true, reveal: "word_by_word" } }) }, face });
+const split = buildContentPlan({ clips: [{ words, seconds: total }], direction: { ...d, hook: `</div><script>alert("x")</script>`, recipe: clampRecipe({ ...CLEAN, broll: { amount: "lots", layout: "split" }, captions: { ...CLEAN.captions, highlight: "spoken_word", highlight_box: true, reveal: "word_by_word" } }) }, faces: [face] });
 assert.ok(split.broll[0].split && split.splitShift > 0);
 assert.ok(split.captions.some((c) => c.y === 0.5) && split.captions.some((c) => c.y > 0.5), "captions move to the seam while split");
 const html = buildContentPage(split, CLEAN, { captions: [400, 700], title: [400] });
@@ -83,10 +93,58 @@ assert.match(wordwise, /\.cap span\{[^}]*opacity:0/, "a word is hidden until it'
 assert.ok(!html.includes("<script>alert"), "on-screen text is escaped");
 
 // Nobody talking: the whole video, no captions
-const quiet = buildContentPlan({ words: [], sourceSeconds: 12, direction: cleanDirection({}, 0, 0), face: null });
+const quiet = buildContentPlan({ clips: [{ words: [], seconds: 12 }], direction: cleanDirection({}, 0, 0), faces: [] });
 assert.equal(quiet.seconds, 12);
 assert.equal(quiet.captions.length, 0);
 
 const long = fitText("Supercalifragilisticexpialidocious", 150, TEXT_WIDTH, 2);
 assert.ok(long.px < 60, "one long word shrinks to fit");
-console.log("ok: content (links, settings, cuts on whole words, captions off the face, split, escaping)");
+// Several clips: they play in the order given, whatever was decided about each
+assert.deepEqual(moved(["a", "b", "c"], 2, -1), ["a", "c", "b"]);
+assert.deepEqual(moved(["a", "b", "c"], 0, 1), ["b", "a", "c"]);
+assert.deepEqual(moved(["a", "b"], 0, -1), ["a", "b"], "the first can't go earlier");
+const talk = (line: string) => line.split(" ").map((word, i) => ({ word, start: 0.5 + i * 0.4, end: 0.8 + i * 0.4 }));
+const one = { seconds: 4.017, words: talk("First we say hello um there.") };
+const silent = { seconds: 9, words: [] };
+const three = { seconds: 3.5, words: talk("Now this one is last.") };
+const order = (clips: (typeof one)[], decided: object) => buildContentPlan({ clips, direction: cleanDirection(decided, clips.reduce((n, c) => n + c.words.length, 0), 0, BUILT_IN.natural, clips.length), faces: [face, { ...face, y: 700 }] });
+const joined = order([one, silent, three], { quiet: [{ clip: 2, from: 2, to: 5 }, { clip: 9, from: 0, to: 3 }] });
+assert.deepEqual([...new Set(joined.cuts.map((c) => c.clip))], [0, 1, 2], "clip 1, then 2, then 3");
+assert.ok(joined.cuts.every((c, i) => !i || c.clip > joined.cuts[i - 1].clip || (c.clip === joined.cuts[i - 1].clip && c.from >= joined.cuts[i - 1].to - 1e-9)), "and never back again");
+assert.deepEqual(joined.cuts.filter((c) => c.clip === 1), [{ clip: 1, from: 2, to: 5 }], "the part picked from a clip nobody talks in");
+for (const c of joined.cuts) for (const v of [c.from, c.to]) assert.ok(Math.abs(v * 30 - Math.round(v * 30)) < 1e-6, "on a whole frame");
+assert.ok(Math.abs(joined.cuts.reduce((n, c) => n + c.to - c.from, 0) - joined.seconds) < 1e-6);
+assert.equal(joined.captions.flatMap((c) => c.words.map((w) => w.text)).join(" "), "First we say hello there. Now this one is last.");
+assert.deepEqual(order([{ seconds: 3.5, words: talk("And this is the last clip.") }], {}).captions.map((c) => c.words.length), [3, 3], "a long phrase splits evenly, with no word left on its own");
+const quietAt = joined.cuts.filter((c) => c.clip === 0).reduce((n, c) => n + c.to - c.from, 0);
+assert.ok(joined.captions.every((c) => c.end <= quietAt + 0.3 || c.start >= quietAt + 3 - 0.01), "no captions over the quiet clip");
+assert.ok(joined.captions.every((c) => c.y * H - 54 * 1.15 > 700 + face.h * 0.85), "captions clear the face in every clip");
+assert.deepEqual([...new Set(order([three, silent, one], {}).cuts.map((c) => c.clip))], [0, 1, 2]);
+assert.match(order([three, silent, one], {}).captions[0].words[0].text, /Now/, "swapped clips swap in the video");
+// Cutting everything in a clip doesn't lose it; being asked to leave one out does
+const all = { cut: [{ from: 6, to: 10, why: "repeat" }] };
+assert.deepEqual([...new Set(order([one, three], all).cuts.map((c) => c.clip))], [0, 1]);
+assert.deepEqual([...new Set(order([one, silent, three], { leave_out: [2, 2, 7] }).cuts.map((c) => c.clip))], [0, 2]);
+assert.equal(new Set(order([one, three], { leave_out: [1, 2] }).cuts.map((c) => c.clip)).size, 2, "never leaves out everything");
+assert.equal(joinClips([one, three]).words[6].word, "Now", "words are numbered across the clips");
+// A zoomed-in shot never carries into the next clip
+const zoomed = buildContentPlan({ clips: [{ words, seconds: total }, three], direction: { ...d, recipe: CLEAN }, faces: [face] });
+const second = zoomed.cuts.filter((c) => c.clip === 0).reduce((n, c) => n + c.to - c.from, 0);
+assert.ok(zoomed.shots.some((s) => Math.abs(s.start - second) < 1e-6 && s.scale === 1));
+
+// The built-in styles: plain, and nothing that pops, flashes or makes a noise
+assert.deepEqual(BUILT_IN_STYLES.map((s) => s.id), Object.keys(BUILT_IN));
+assert.equal(builtInStyle("nope"), null);
+for (const s of Object.values(BUILT_IN)) {
+  assert.deepEqual(clampRecipe(s), s);
+  assert.ok(s.captions.animation === "none" && s.captions.highlight === "none" && s.cards.amount === "none" && s.sound.effects === "none" && s.sound.music === "none" && !s.cuts.slow_push && s.cuts.zoom <= 1.08);
+}
+// A shortened pause still has a breath in it
+const breath = (id: keyof typeof BUILT_IN) => {
+  const pause = [...talk("One two three."), ...talk("Four five six.").map((w) => ({ ...w, start: w.start + 4, end: w.end + 4 }))];
+  const p = buildContentPlan({ clips: [{ words: pause, seconds: 7 }], direction: cleanDirection({}, 6, 0, BUILT_IN[id]), faces: [] });
+  return p.cuts[0].to - pause[2].end + (pause[3].start - p.cuts[1].from);
+};
+assert.ok(breath("quick") > 0.15 && breath("quick") < breath("natural") && breath("natural") > 0.35 && breath("natural") < breath("trim") && breath("trim") < 0.8);
+
+console.log("ok: content (links, settings, cuts on whole words, captions off the face, split, escaping, clips in order, built-in styles)");

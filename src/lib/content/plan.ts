@@ -12,6 +12,8 @@ export type Direction = {
   title: string; // what to call the video in the list
   hook: string; // the on-screen title
   cut: { from: number; to: number; why: string }[]; // word numbers, both included
+  quiet: { clip: number; from: number; to: number }[]; // the part to show of a clip nobody talks in (clips count from 1)
+  leave_out: number[]; // clips they asked not to use, counted from 1
   emphasis: number[];
   zooms: number[];
   cards: { word: number; text: string; sub: string }[];
@@ -29,6 +31,8 @@ export const DIRECTION_SCHEMA = obj({
   title: str,
   hook: str,
   cut: list(obj({ from: int, to: int, why: str })),
+  quiet: list(obj({ clip: int, from: { type: "number" }, to: { type: "number" } })),
+  leave_out: list(int),
   emphasis: list(int),
   zooms: list(int),
   cards: list(obj({ word: int, text: str, sub: str })),
@@ -41,20 +45,25 @@ export const DIRECTION_SCHEMA = obj({
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 /** Claude's answer with every number in range. */
-export function cleanDirection(raw: unknown, wordCount: number, clips: number, base?: Recipe): Direction {
+export function cleanDirection(raw: unknown, wordCount: number, cutaways: number, base?: Recipe, clips = 1): Direction {
   const d = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const arr = (v: unknown) => (Array.isArray(v) ? v : []) as Record<string, unknown>[];
   const ok = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < wordCount;
   const nums = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).filter(ok))].sort((a, b) => a - b);
+  const isClip = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= clips;
   return {
     title: text(d.title, 80) || "Untitled video",
     hook: text(d.hook, 90),
     cut: arr(d.cut).filter((c) => ok(c.from) && ok(c.to) && c.from <= c.to).map((c) => ({ from: c.from as number, to: c.to as number, why: text(c.why, 160) })),
+    quiet: arr(d.quiet)
+      .filter((q) => isClip(q.clip) && typeof q.from === "number" && typeof q.to === "number" && q.from >= 0 && q.to > q.from)
+      .map((q) => ({ clip: q.clip as number, from: q.from as number, to: q.to as number })),
+    leave_out: [...new Set((Array.isArray(d.leave_out) ? d.leave_out : []).filter(isClip))],
     emphasis: nums(d.emphasis),
     zooms: nums(d.zooms),
     cards: arr(d.cards).filter((c) => ok(c.word) && text(c.text, 60)).map((c) => ({ word: c.word as number, text: text(c.text, 60), sub: text(c.sub, 80) })),
     broll: arr(d.broll)
-      .filter((b) => ok(b.word) && Number.isInteger(b.clip) && (b.clip as number) >= 0 && (b.clip as number) < clips)
+      .filter((b) => ok(b.word) && Number.isInteger(b.clip) && (b.clip as number) >= 0 && (b.clip as number) < cutaways)
       .map((b) => ({ word: b.word as number, clip: b.clip as number, seconds: Math.min(CLIP_SECONDS, Math.max(1, Number(b.seconds) || 2.5)) })),
     recipe: clampRecipe(d.recipe, base),
     summary: text(d.summary, 600),
@@ -66,7 +75,8 @@ export type Caption = { start: number; end: number; y: number; words: { text: st
 export type ContentPlan = {
   fps: number;
   seconds: number;
-  segments: Segment[];
+  segments: Segment[]; // the kept stretches, as if the clips were one long video
+  cuts: { clip: number; from: number; to: number }[]; // the same stretches in each clip's own time (clips from 0)
   eye: { x: number; y: number };
   captions: Caption[];
   title: { text: string; y: number; end: number } | null;
@@ -79,19 +89,20 @@ export type ContentPlan = {
 };
 
 const FILLER = /^(um+|uh+|erm+|hmm+|mm+|uh-huh)[.,!?]*$/i;
-const PAUSE = { tight: 0.15, natural: 0.35, relaxed: 0.8 } as const;
+// A pause longer than `over` is shortened to about `before` + `after`, so what's left still sounds like a breath
+const PAUSE = { tight: { over: 0.25, before: 2 / FPS, after: 4 / FPS }, natural: { over: 0.45, before: 4 / FPS, after: 8 / FPS }, relaxed: { over: 0.9, before: 6 / FPS, after: 14 / FPS } } as const;
 const NUMBER = /\d|[$%]/;
 
-/** The words that stay: Claude's cuts and the ums taken out. If that would leave nothing, everything stays. */
-export function keptWords(words: Word[], cut: Direction["cut"]): number[] {
+/** The words that stay: Claude's cuts and the ums taken out. If that would leave fewer than `least`, everything stays. */
+export function keptWords(words: Word[], cut: Direction["cut"], least = 3): number[] {
   const gone = new Set<number>();
   for (const c of cut) for (let i = c.from; i <= c.to; i++) gone.add(i);
   const kept = words.map((_, i) => i).filter((i) => !gone.has(i) && !FILLER.test(words[i].word.trim()));
-  return kept.length >= Math.min(3, words.length) ? kept : words.map((_, i) => i);
+  return kept.length >= Math.min(least, words.length) ? kept : words.map((_, i) => i);
 }
 
 /** The stretches of the source to keep, on whole frames so sound, picture and captions can't drift apart. */
-export function segmentsFor(words: Word[], kept: number[], maxPause: number, fps: number, sourceSeconds: number): Segment[] {
+export function segmentsFor(words: Word[], kept: number[], maxPause: number, fps: number, sourceSeconds: number, room = { before: 2 / fps, after: 2 / fps }): Segment[] {
   if (!kept.length) return [{ from: 0, to: sourceSeconds }];
   const runs: { first: number; last: number }[] = [];
   for (const i of kept) {
@@ -99,19 +110,69 @@ export function segmentsFor(words: Word[], kept: number[], maxPause: number, fps
     if (run && i === run.last + 1 && words[i].start - words[run.last].end <= maxPause) run.last = i;
     else runs.push({ first: i, last: i });
   }
-  const handle = 2 / fps;
   const out: Segment[] = [];
   for (const r of runs) {
     // Breathing room on each side, never reaching into the word next door (it may be one that was cut)
     const before = r.first > 0 ? words[r.first - 1].end : 0;
     const after = r.last < words.length - 1 ? words[r.last + 1].start : sourceSeconds;
-    let from = Math.floor(Math.max(words[r.first].start - handle, Math.min(before, words[r.first].start), 0) * fps) / fps;
-    const to = Math.min(sourceSeconds, Math.ceil(Math.min(words[r.last].end + handle, Math.max(after, words[r.last].end)) * fps) / fps);
+    let from = Math.floor(Math.max(words[r.first].start - room.before, Math.min(before, words[r.first].start), 0) * fps) / fps;
+    const to = Math.min(sourceSeconds, Math.ceil(Math.min(words[r.last].end + room.after, Math.max(after, words[r.last].end)) * fps) / fps);
     const prev = out.at(-1);
     if (prev && from < prev.to) from = prev.to;
     if (to - from >= 3 / fps) out.push({ from, to });
   }
   return out.length ? out : [{ from: 0, to: sourceSeconds }];
+}
+
+export type SourceClip = { seconds: number; words: Word[] }; // one uploaded clip, with word times from its own start
+
+/**
+ * The clips laid end to end in the order they were given, which is the order they play. Every word gets one number
+ * across all of them, and a time on that one long video. Offsets sit on whole frames.
+ */
+export function joinClips(clips: SourceClip[]) {
+  let offset = 0;
+  let first = 0;
+  const parts = clips.map((c) => {
+    const seconds = clips.length > 1 ? Math.max(1, Math.floor(c.seconds * FPS + 1e-6)) / FPS : c.seconds;
+    const part = { offset, first, seconds, words: c.words.map((w) => ({ ...w, start: Math.min(w.start, seconds), end: Math.min(w.end, seconds) })) };
+    offset += seconds;
+    first += c.words.length;
+    return part;
+  });
+  return { parts, seconds: offset, words: parts.flatMap((p) => p.words.map((w) => ({ word: w.word, start: w.start + p.offset, end: w.end + p.offset }))) };
+}
+
+/** What stays of each clip, in order. Every clip is in the video unless they asked to leave it out. */
+function keepFrom(joined: ReturnType<typeof joinClips>, d: Direction) {
+  const { parts } = joined;
+  const pace = PAUSE[d.recipe.cuts.pace];
+  const some = parts.some((_, i) => !d.leave_out.includes(i + 1)); // leaving out everything means nothing was meant
+  const kept: number[] = [];
+  const cuts: ContentPlan["cuts"] = [];
+  const segments: Segment[] = [];
+  parts.forEach((p, clip) => {
+    if (some && d.leave_out.includes(clip + 1)) return;
+    let mine: number[];
+    let keep: Segment[];
+    if (p.words.length >= 3) {
+      mine = keptWords(p.words, d.cut.map((c) => ({ ...c, from: c.from - p.first, to: c.to - p.first })), parts.length > 1 ? 1 : 3);
+      keep = segmentsFor(p.words, mine, pace.over, FPS, p.seconds, pace);
+    } else {
+      // Nobody talks in it: all of it, or the part Claude picked
+      const q = d.quiet.find((x) => x.clip === clip + 1);
+      const from = q ? Math.floor(q.from * FPS) / FPS : 0;
+      const to = q ? Math.min(p.seconds, Math.ceil(q.to * FPS) / FPS) : p.seconds;
+      keep = [to - from >= 1 ? { from, to } : { from: 0, to: p.seconds }];
+      mine = p.words.map((_, i) => i).filter((i) => p.words[i].start >= keep[0].from && p.words[i].end <= keep[0].to);
+    }
+    kept.push(...mine.map((i) => i + p.first));
+    for (const s of keep) {
+      cuts.push({ clip, ...s });
+      segments.push({ from: s.from + p.offset, to: s.to + p.offset });
+    }
+  });
+  return { kept, cuts, segments };
 }
 
 export function cased(s: string, c: Recipe["captions"]["case"]) {
@@ -129,11 +190,14 @@ export function fitText(s: string, size: number, width: number, lines: number) {
 
 export const TEXT_WIDTH = W * 0.86;
 
-export function buildContentPlan(input: { words: Word[]; sourceSeconds: number; direction: Direction; face: Box | null }): ContentPlan {
-  const { words, sourceSeconds, direction: d, face } = input;
+export function buildContentPlan(input: { clips: SourceClip[]; direction: Direction; faces: Box[] }): ContentPlan {
+  const { direction: d, faces } = input;
+  const joined = joinClips(input.clips);
+  const { words } = joined;
+  const clipOf = (i: number) => joined.parts.findLastIndex((p) => p.first <= i && p.words.length > 0);
+  const face = faces[0] ?? null; // the framing follows the first clip with someone in it
   const r = d.recipe;
-  const kept = keptWords(words, d.cut);
-  const segments = segmentsFor(words, words.length >= 3 ? kept : [], PAUSE[r.cuts.pace], FPS, sourceSeconds);
+  const { kept, cuts, segments } = keepFrom(joined, d);
   const seconds = Math.max(1, Math.round(editedLength(segments) * FPS) / FPS);
   const at = (i: number) => Math.min(seconds, toEdited(segments, words[i].start));
   const isKept = new Set(kept);
@@ -141,9 +205,10 @@ export function buildContentPlan(input: { words: Word[]; sourceSeconds: number; 
   const biggest = r.cuts.punch_zoom === "none" && !d.zooms.length ? 1.05 : Math.max(1.05, r.cuts.zoom);
   // Where the face can be at the closest zoom: text stays off it. The box runs from the top of the hair to just
   // under the chin, so a title may sit on the hair and a caption may touch the chin, never the eyes or mouth.
-  const whole = face ? scaleBox(face, eye, biggest) : null;
-  const faceBox = whole ? { ...whole, y: whole.y + whole.h * 0.22, h: whole.h * 0.7 } : null;
-  const clearOfFace = (y: number, height: number) => !faceBox || !overlaps({ x: W * 0.07, y: y * H - height / 2, w: TEXT_WIDTH, h: height }, faceBox);
+  // With several clips the text keeps one place, so it has to clear the face in all of them.
+  const faceBoxes = faces.map((f) => scaleBox(f, eye, biggest)).map((b) => ({ ...b, y: b.y + b.h * 0.22, h: b.h * 0.7 }));
+  const chin = Math.max(0, ...faceBoxes.map((b) => b.y + b.h));
+  const clearOfFace = (y: number, height: number) => !faceBoxes.some((b) => overlaps({ x: W * 0.07, y: y * H - height / 2, w: TEXT_WIDTH, h: height }, b));
 
   // Cut-aways first: captions move for a split screen
   const broll: ContentPlan["broll"] = [];
@@ -165,20 +230,22 @@ export function buildContentPlan(input: { words: Word[]; sourceSeconds: number; 
   if (r.captions.show && words.length >= 3) {
     const size = r.captions.size;
     const room = (TEXT_WIDTH / (size * 0.56)) * 2;
-    let cur: number[] = [];
-    const groups: number[][] = [];
+    // Phrases end where a sentence, a breath or a clip does; a long one is split evenly, so no word is left on its own
+    const phrases: number[][] = [[]];
     kept.forEach((i, k) => {
-      cur.push(i);
+      phrases.at(-1)!.push(i);
       const next = kept[k + 1];
-      const chars = cur.reduce((n, j) => n + words[j].word.length + 1, 0);
-      if (next === undefined || cur.length >= r.captions.words || /[.!?]["')]?$/.test(words[i].word) || at(next) - toEdited(segments, words[i].end) > 0.45 || chars + words[next].word.length > room) {
-        groups.push(cur);
-        cur = [];
+      if (next !== undefined && (clipOf(next) !== clipOf(i) || /[.!?]["')]?$/.test(words[i].word) || at(next) - toEdited(segments, words[i].end) > 0.45)) phrases.push([]);
+    });
+    const groups = phrases.flatMap((p) => {
+      for (let n = Math.ceil(p.length / r.captions.words); ; n++) {
+        const parts = Array.from({ length: n }, (_, k) => p.slice(Math.round((k * p.length) / n), Math.round(((k + 1) * p.length) / n)));
+        if (n >= p.length || parts.every((g) => g.length <= r.captions.words && g.reduce((c, j) => c + words[j].word.length + 1, 0) <= room)) return parts;
       }
     });
     let y = r.captions.y;
     const height = size * 1.15 * 2;
-    if (!clearOfFace(y, height)) y = [...[0.02, 0.05, 0.08].map((n) => (faceBox!.y + faceBox!.h + height / 2) / H + n), 0.84, 0.8].find((v) => v <= 0.86 && clearOfFace(v, height)) ?? 0.84;
+    if (!clearOfFace(y, height)) y = [...[0.02, 0.05, 0.08].map((n) => (chin + height / 2) / H + n), 0.84, 0.8].find((v) => v <= 0.86 && clearOfFace(v, height)) ?? 0.84;
     const hot = new Set(d.emphasis);
     groups.forEach((g, k) => {
       const start = at(g[0]);
@@ -207,17 +274,19 @@ export function buildContentPlan(input: { words: Word[]; sourceSeconds: number; 
   }
 
   // Framing: a jump closer on cuts, and a smooth move in on the words Claude picked
-  const starts: number[] = [];
+  const starts: { t: number; newClip: boolean }[] = [];
   let t = 0;
-  for (const s of segments) {
-    starts.push(t);
-    t += s.to - s.from;
+  for (const [i, c] of cuts.entries()) {
+    starts.push({ t, newClip: i > 0 && cuts[i - 1].clip !== c.clip });
+    t += c.to - c.from;
   }
   const shots: ContentPlan["shots"] = [{ start: 0, scale: 1 }];
-  if (r.cuts.punch_zoom !== "none") {
-    const gap = r.cuts.punch_zoom === "lots" ? 0.9 : 2.6;
-    for (const s of starts.slice(1)) {
-      const last = shots.at(-1)!;
+  const gap = r.cuts.punch_zoom === "lots" ? 0.9 : 2.6;
+  for (const { t: s, newClip } of starts.slice(1)) {
+    const last = shots.at(-1)!;
+    // A new clip always opens on its own framing
+    if (newClip) shots.push({ start: s, scale: 1 });
+    else if (r.cuts.punch_zoom !== "none") {
       if (s - last.start >= gap && seconds - s > 0.5) shots.push({ start: s, scale: last.scale === 1 ? r.cuts.zoom : 1 });
     }
   }
@@ -256,5 +325,5 @@ export function buildContentPlan(input: { words: Word[]; sourceSeconds: number; 
   const sfx: ContentPlan["sfx"] = [];
   for (const s of wanted.sort((a, b) => a.at - b.at)) if (!sfx.length || s.at - sfx.at(-1)!.at > 0.4) sfx.push(s);
 
-  return { fps: FPS, seconds, segments, eye, captions, title, shots, pushes, cards, broll, splitShift, sfx };
+  return { fps: FPS, seconds, segments, cuts, eye, captions, title, shots, pushes, cards, broll, splitShift, sfx };
 }

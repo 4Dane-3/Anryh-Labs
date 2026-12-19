@@ -1,16 +1,18 @@
 # CRM: the Content tab
 
-Drop in a raw video, pick an editing style, say what you want, and get back a vertical video that's ready to post.
+Add your clips in order, pick a style, say what you want, and get back one vertical video that's ready to post.
 It's at `/crm/content`, for Anryh Labs and for every agency on the CRM. Each agency only sees its own videos,
 styles and rules.
 
 ## Using it
 
-1. **Drop your video.** MP4, MOV or WebM, up to 500 MB and 15 minutes. Someone has to be talking in it.
-2. **Pick a style.** "Clean" is built in. To copy one, paste an Instagram reel link, or upload an example video.
-   Claude watches it once and saves the style, so you can use it on every video after that.
+1. **Add your clips.** One or up to 10: MP4, MOV or WebM, up to 500 MB each and 15 minutes together. They're numbered,
+   and the finished video plays them in that order. Move them with the arrows. Someone has to be talking in at least one.
+2. **Pick a style.** Three are built in: **Natural** (the one you get if you don't choose), **Quick** and **Just trim**.
+   To copy another one, press **Copy the style of a video you like** and paste an Instagram reel link, or upload an
+   example. Claude watches it once and saves the style, so you can use it on every video after that.
 3. **Say what you want** in the two boxes: how to edit it, and how it should turn out. Both are optional.
-4. Add up to 6 clips to cut to, if you have them.
+4. Add up to 6 pieces of other footage to show while you talk, if you have them.
 5. **Edit my video.** You can close the page while it works.
 
 When it's done, download it or press **Change it** and say what's wrong. That makes a new version and keeps the old
@@ -27,6 +29,20 @@ one. Each card lists anything you asked for that the editor couldn't do.
 | `heygen-com/hyperframes`, to edit and render | The renderer Migz's ads already use (`render-worker/`) |
 | `NiazMorshed2007/reanimate`, to copy a style from a video | Its method, not its code: measure the cuts, read frames close together, write the style down (`src/lib/content/learn.ts`). reanimate is a Claude Code skill that rebuilds one animation over 30 to 90 minutes on a computer, so it can't run inside a web app |
 | A rules file where notes become rules only when you approve them | "Always do this" |
+
+## Clip order
+
+The order is saved in `source_paths` (`source_path` is always the first clip, and a one-clip video only uses that). Words
+are numbered across all the clips, `joinClips` in `plan.ts` lays the clips end to end, and the renderer gets the kept
+stretches in that order. Claude can trim inside a clip but can't move one. If it cuts everything in a clip, the clip goes
+back in, unless you asked to leave it out. A clip nobody talks in shows its best few seconds. Quieter clips are turned up
+to match the loudest.
+
+## The built-in styles
+
+They're meant to look like a person cut them: clean cuts, a breath left between sentences, small plain captions. No
+pop-ups, sound effects or moving text. The settings are in `BUILT_IN` in `src/lib/content/recipe.ts`, the names in
+`types.ts`.
 
 ## What a style covers
 
@@ -51,8 +67,10 @@ a video or a note can't make it do anything else.
 
 ## Turning it on
 
-1. Run `supabase/migrations/20270108000000_crm_content.sql`.
-2. The render worker has to be online, on the version in this repo (it gained the colour looks). See
+1. Run `supabase/migrations/20270108000000_crm_content.sql`, then `20270117000000_crm_content_clips.sql`. Without the second
+   one, only one-clip videos in the Natural style or a learned one work.
+2. The render worker has to be online, on the version in this repo (it gained the colour looks, then joining clips; an older one
+   turns down videos with several clips). See
    [render-worker/README.md](../render-worker/README.md). The app needs `RENDER_WORKER_URL`, `RENDER_WORKER_SECRET`
    and `APP_URL`.
 3. `ANTHROPIC_API_KEY` and `ELEVENLABS_API_KEY` have to be valid. For Instagram links, so does the Apify key.
