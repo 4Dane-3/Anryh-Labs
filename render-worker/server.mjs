@@ -57,7 +57,7 @@ async function work() {
 createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ok: true, running: running?.jobId ?? null, queued: queue.length }));
+    return res.end(JSON.stringify({ ok: true, can: ["sounds"], running: running?.jobId ?? null, queued: queue.length }));
   }
   if (req.method !== "POST" || req.url !== "/render") return res.writeHead(404).end();
   if (!authorized(req)) return res.writeHead(401).end();

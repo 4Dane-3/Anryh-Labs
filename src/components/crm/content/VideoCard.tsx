@@ -3,16 +3,21 @@
 import { useState, useTransition } from "react";
 import { Download, Loader2, PencilLine, RotateCcw, Trash2 } from "lucide-react";
 import { addRule, changeVideo, removeVideo, retryVideo } from "@/app/crm/content/actions";
+import { SoundPicker } from "@/components/crm/content/SoundPicker";
 import { Badge, Button, inputClass, Panel } from "@/components/dashboard/ui";
-import type { ContentRule, ContentVideo } from "@/lib/content/types";
+import type { ContentRule, ContentSound, ContentVideo } from "@/lib/content/types";
 import { cn } from "@/lib/utils";
 
 const STATUS = { planning: "Planning the edit", rendering: "Making the video", done: "Ready", failed: "Didn't work" } as const;
 
 /** One version of a video: watch it, download it, or say what to change. */
-export function VideoCard({ video: v, style, rules }: { video: ContentVideo; style: string; rules: ContentRule[] }) {
+export function VideoCard({ video: v, style, rules, sounds }: { video: ContentVideo; style: string; rules: ContentRule[]; sounds: ContentSound[] | null }) {
   const [changing, setChanging] = useState(false);
   const [change, setChange] = useState("");
+  const has = (sounds ?? []).filter((s) => v.sounds.includes(s.id)).map((s) => s.id); // the sounds it may use now
+  const [picked, setPicked] = useState(has);
+  const [addingSound, setAddingSound] = useState(false);
+  const soundsChanged = picked.length !== has.length || picked.some((id) => !has.includes(id));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const working = v.status === "planning" || v.status === "rendering";
@@ -90,13 +95,14 @@ export function VideoCard({ video: v, style, rules }: { video: ContentVideo; sty
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              run(() => changeVideo(v.id, change), () => (setChanging(false), setChange("")));
+              run(() => changeVideo(v.id, change, { sounds: picked }), () => (setChanging(false), setChange("")));
             }}
             className="space-y-2"
           >
             <textarea autoFocus aria-label="What to change" value={change} onChange={(e) => setChange(e.target.value)} rows={3} maxLength={2000} placeholder="Make the captions smaller and cut the last sentence." className={inputClass} />
+            {sounds && <SoundPicker sounds={sounds} value={picked} onChange={setPicked} onOpen={setAddingSound} />}
             <div className="flex gap-2">
-              <Button type="submit" size="sm" variant="primary" disabled={pending || !change.trim()}>
+              <Button type="submit" size="sm" variant="primary" disabled={pending || addingSound || (!change.trim() && !soundsChanged)}>
                 {pending && <Loader2 className="animate-spin" />} Make a new version
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setChanging(false)}>
@@ -117,7 +123,7 @@ export function VideoCard({ video: v, style, rules }: { video: ContentVideo; sty
                 <Button size="sm" variant="primary" onClick={download}>
                   <Download /> Download
                 </Button>
-                <Button size="sm" onClick={() => setChanging(true)}>
+                <Button size="sm" onClick={() => (setPicked(has), setChanging(true))}>
                   <PencilLine /> Change it
                 </Button>
               </>

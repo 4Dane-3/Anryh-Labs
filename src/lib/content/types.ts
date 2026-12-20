@@ -6,6 +6,7 @@ export type ContentVideo = {
   styleId: string | null;
   builtIn: BuiltInStyle; // the style when styleId is null
   clips: number; // how many clips play in it
+  sounds: string[]; // ids of their own sounds it may use
   parentId: string | null;
   title: string;
   how: string | null;
@@ -20,12 +21,19 @@ export type ContentVideo = {
   at: string;
 };
 export type ContentRule = { id: string; rule: string };
+/** One of their own sound effects. useWhen is what Claude goes by. */
+export type ContentSound = { id: string; name: string; useWhen: string; seconds: number; url: string | null };
 
 export const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 export const STORAGE_BYTES = 50 * 1024 * 1024; // the most storage takes per file (Supabase free plan); bigger videos are shrunk in the browser first
 export const MAX_CLIPS = 10; // clips that play one after the other
 export const MAX_CUTAWAYS = 6; // footage shown over the talking
+export const SOUNDS_MIGRATION = "20270118000000_crm_content_sounds.sql";
+export const SOUND_TYPES: Record<string, string> = { "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mp4": "m4a", "audio/x-m4a": "m4a" };
+export const MAX_SOUND_BYTES = 10 * 1024 * 1024;
+export const MAX_SOUND_SECONDS = 15;
+export const MAX_SOUNDS = 30; // in an agency's library
 
 /** The styles everyone has, in plain words. Their settings are in recipe.ts. The first one is used unless they pick another. */
 export const BUILT_IN_STYLES = [
@@ -50,6 +58,14 @@ export function videoProblem(file: { type: string; size: number }): string | nul
   if (!VIDEO_TYPES.includes(file.type)) return "Use an MP4, MOV or WebM video.";
   if (!(file.size > 0)) return "That file is empty.";
   if (file.size > MAX_VIDEO_BYTES) return "Videos must be under 500 MB.";
+  return null;
+}
+
+/** Why a sound file can't be used, or null. */
+export function soundProblem(file: { type: string; size: number }): string | null {
+  if (!Object.hasOwn(SOUND_TYPES, file.type)) return "Use an MP3, WAV or M4A sound.";
+  if (!(file.size > 0)) return "That file is empty.";
+  if (file.size > MAX_SOUND_BYTES) return "Sounds must be under 10 MB.";
   return null;
 }
 

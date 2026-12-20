@@ -8,10 +8,11 @@ import { checkAnthropic, checkElevenLabs } from "@/lib/crm/calling";
 import { sealSecret } from "@/lib/crm/secrets";
 import { allowWithin } from "@/lib/rate-limit";
 import { editWorkerReady } from "@/lib/edit/dispatch";
-import { BUCKET, CLIPS_MIGRATION, clipsMissing, CONTENT_MIGRATION, contentFolder, contentKeys, contentMissing } from "@/lib/content/data";
+import { BUCKET, CLIPS_MIGRATION, clipsMissing, CONTENT_MIGRATION, contentFolder, contentKeys, contentMissing, signOne, soundRows } from "@/lib/content/data";
 import { runContentEdit } from "@/lib/content/edit";
 import { learnStyle } from "@/lib/content/learn";
-import { builtInStyle, MAX_CLIPS, MAX_CUTAWAYS, styleLink, videoProblem } from "@/lib/content/types";
+import { ffmpegPath, probe } from "@/lib/migz/narration";
+import { builtInStyle, MAX_CLIPS, MAX_CUTAWAYS, MAX_SOUND_SECONDS, MAX_SOUNDS, SOUND_TYPES, soundProblem, SOUNDS_MIGRATION, styleLink, videoProblem } from "@/lib/content/types";
 
 // The Content tab's buttons. Every read and write is scoped to the signed-in person's agency.
 
@@ -26,6 +27,8 @@ const refresh = () => revalidatePath("/crm/content");
 const crm = () => getCrm().catch(() => null);
 /** Only files this agency uploaded here. */
 const ownFile = (ctx: CrmContext, path: unknown): path is string => typeof path === "string" && new RegExp(`^${contentFolder(ctx.agency.id)}/uploads/[0-9a-f-]{36}\\.(mp4|mov|webm)$`).test(path);
+
+const ownSound = (ctx: CrmContext, path: unknown): path is string => typeof path === "string" && new RegExp(`^${contentFolder(ctx.agency.id)}/sounds/[0-9a-f-]{36}\\.(mp3|wav|m4a)$`).test(path);
 
 async function notReady(ctx: CrmContext): Promise<string | null> {
   if (!(await contentKeys(ctx.agency.id, ctx.agency.is_home))) return "Connect your AI keys first.";
@@ -48,6 +51,86 @@ export async function startUpload(file: { type: string; size: number }): Promise
   if (error || !data) return { ok: false, error: "Couldn't start the upload." };
   return { ok: true, path, signedUrl: data.signedUrl };
 }
+
+/** A one-time link for a sound effect. */
+export async function startSoundUpload(file: { type: string; size: number }): Promise<Result<{ path: string; signedUrl: string }>> {
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
+  const problem = soundProblem(file);
+  if (problem) return { ok: false, error: problem };
+  if (!(await allowWithin(`content-upload:${ctx.agency.id}`, DAY, 300))) return { ok: false, error: "That's a lot of uploads for one day. Try again tomorrow." };
+  const path = `${contentFolder(ctx.agency.id)}/sounds/${crypto.randomUUID()}.${SOUND_TYPES[file.type]}`;
+  const { data, error } = await supabaseAdmin.storage.from(BUCKET).createSignedUploadUrl(path);
+  if (error || !data) return { ok: false, error: "Couldn't start the upload." };
+  return { ok: true, path, signedUrl: data.signedUrl };
+}
+
+const soundText = (input: { name: string; useWhen: string }) => {
+  const name = note(input.name, 60);
+  const use_when = note(input.useWhen, 300);
+  return !name ? "Give the sound a name." : !use_when ? "Say when it should play." : { name, use_when };
+};
+
+/** Saves an uploaded sound effect with the note that says when to play it. */
+export async function addSound(input: { path: string; name: string; useWhen: string }): Promise<Result<{ id: string }>> {
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
+  if (!ownSound(ctx, input.path)) return { ok: false, error: "Upload that sound again." };
+  const text = soundText(input);
+  const refuse = async (error: string) => {
+    await supabaseAdmin.storage.from(BUCKET).remove([input.path]);
+    return { ok: false as const, error };
+  };
+  if (typeof text === "string") return refuse(text);
+  const have = await soundRows(ctx.agency.id).catch(() => []);
+  if (!have) return refuse(`Run migration ${SOUNDS_MIGRATION} first.`);
+  if (have.length >= MAX_SOUNDS) return refuse(`You have ${MAX_SOUNDS} sounds. Delete one first.`);
+  const bin = await ffmpegPath();
+  const url = await signOne(input.path, 300).catch(() => null);
+  if (!bin || !url) return refuse("Couldn't read that sound. Upload it again.");
+  const { seconds, hasAudio } = await probe(bin, url);
+  if (!seconds || !hasAudio) return refuse("That file isn't a sound we can read.");
+  if (seconds > MAX_SOUND_SECONDS) return refuse(`That sound is ${Math.round(seconds)} seconds long. Use one under ${MAX_SOUND_SECONDS} seconds.`);
+  const { data, error } = await supabaseAdmin.from("crm_content_sounds").insert({ agency_id: ctx.agency.id, ...text, path: input.path, seconds, created_by: ctx.member.email }).select("id").single();
+  if (error || !data) return refuse("Couldn't save the sound.");
+  refresh();
+  return { ok: true, id: data.id };
+}
+
+export async function updateSound(id: string, input: { name: string; useWhen: string }): Promise<Result> {
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
+  if (!isUuid(id)) return { ok: false, error: "Couldn't find that sound." };
+  const text = soundText(input);
+  if (typeof text === "string") return { ok: false, error: text };
+  const { data, error } = await supabaseAdmin.from("crm_content_sounds").update(text).eq("id", id).eq("agency_id", ctx.agency.id).select("id").maybeSingle();
+  if (error || !data) return { ok: false, error: "Couldn't save that." };
+  refresh();
+  return { ok: true };
+}
+
+/** Deletes a sound. Finished videos keep it; new versions of them won't have it. */
+export async function removeSound(id: string): Promise<Result> {
+  const ctx = await crm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  const denied = need(ctx, "content");
+  if (denied) return { ok: false, error: denied };
+  if (!isUuid(id)) return { ok: false, error: "Couldn't find that sound." };
+  const { data } = await supabaseAdmin.from("crm_content_sounds").delete().eq("id", id).eq("agency_id", ctx.agency.id).select("path").maybeSingle();
+  if (!data) return { ok: false, error: "Couldn't find that sound." };
+  await supabaseAdmin.storage.from(BUCKET).remove([data.path]);
+  refresh();
+  return { ok: true };
+}
+
+/** The picked sounds that are still in this agency's library. */
+const pickedSounds = async (ctx: CrmContext, ids: unknown) => (await soundRows(ctx.agency.id, Array.isArray(ids) ? ids.filter(isUuid).slice(0, MAX_SOUNDS) : [])) ?? [];
 
 /** Learns a style from a link or an uploaded example. */
 export async function addStyle(input: { url?: string; path?: string }): Promise<Result<{ id: string }>> {
@@ -123,7 +206,7 @@ async function ownStyle(ctx: CrmContext, id: string | null | undefined) {
 }
 
 /** Starts editing. `clips` play in the order given; `style` is a built-in style or the id of a learned one. */
-export async function makeVideo(input: { clips: string[]; cutaways: string[]; style: string; how: string; outcome: string; name: string }): Promise<Result> {
+export async function makeVideo(input: { clips: string[]; cutaways: string[]; sounds: string[]; style: string; how: string; outcome: string; name: string }): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const denied = need(ctx, "content");
@@ -138,6 +221,7 @@ export async function makeVideo(input: { clips: string[]; cutaways: string[]; st
   const problem = (await notReady(ctx)) ?? noRenderer();
   if (problem) return { ok: false, error: problem };
   if (!(await allowWithin(`content-video:${ctx.agency.id}`, DAY, 40))) return { ok: false, error: "That's 40 videos today. Try again tomorrow." };
+  const sounds = await pickedSounds(ctx, input.sounds);
   const { data, error } = await supabaseAdmin
     .from("crm_content_videos")
     .insert({
@@ -152,6 +236,7 @@ export async function makeVideo(input: { clips: string[]; cutaways: string[]; st
       // Left out when they'd be the default, so a plain one-clip video never needs the newer columns
       ...(clips.length > 1 ? { source_paths: clips } : {}),
       ...(builtIn && builtIn !== "natural" ? { built_in: builtIn } : {}),
+      ...(sounds.length ? { sound_ids: sounds.map((s) => s.id) } : {}),
     })
     .select("id")
     .single();
@@ -161,17 +246,20 @@ export async function makeVideo(input: { clips: string[]; cutaways: string[]; st
   return { ok: true };
 }
 
-/** A new version with one thing changed. The old one stays. */
-export async function changeVideo(id: string, change: string, styleId?: string | null): Promise<Result> {
+/** A new version with something changed: what they wrote, the sounds it uses, or both. The old one stays. */
+export async function changeVideo(id: string, change: string, { styleId, sounds: picked }: { styleId?: string | null; sounds?: string[] } = {}): Promise<Result> {
   const ctx = await crm();
   if (!ctx) return { ok: false, error: SIGNED_OUT };
   const denied = need(ctx, "content");
   if (denied) return { ok: false, error: denied };
-  const clean = note(change);
-  if (!clean) return { ok: false, error: "Say what to change." };
   if (!isUuid(id)) return { ok: false, error: "Couldn't find that video." };
   const { data: v } = await supabaseAdmin.from("crm_content_videos").select("*").eq("id", id).eq("agency_id", ctx.agency.id).maybeSingle();
   if (!v) return { ok: false, error: "Couldn't find that video." };
+  const [before, sounds] = await Promise.all([pickedSounds(ctx, v.sound_ids), pickedSounds(ctx, picked ?? v.sound_ids)]);
+  const named = (list: typeof sounds, not: typeof sounds) => list.filter((s) => !not.some((x) => x.id === s.id)).map((s) => `“${s.name}”`).join(", ");
+  const [added, dropped] = [named(sounds, before), named(before, sounds)];
+  const clean = [note(change), added && `Add the sound ${added}.`, dropped && `Take out the sound ${dropped}.`].filter(Boolean).join(" ");
+  if (!clean) return { ok: false, error: "Say what to change, or pick a sound." };
   const style = styleId === undefined ? v.style_id : styleId;
   if (styleId !== undefined && !(await ownStyle(ctx, styleId))) return { ok: false, error: "That style isn't ready. Pick another one." };
   const problem = (await notReady(ctx)) ?? noRenderer();
@@ -179,7 +267,7 @@ export async function changeVideo(id: string, change: string, styleId?: string |
   if (!(await allowWithin(`content-video:${ctx.agency.id}`, DAY, 40))) return { ok: false, error: "That's 40 videos today. Try again tomorrow." };
   const { data, error } = await supabaseAdmin
     .from("crm_content_videos")
-    .insert({ agency_id: ctx.agency.id, style_id: style, parent_id: v.id, title: v.title, source_path: v.source_path, clip_paths: v.clip_paths, how: v.how, outcome: v.outcome, words: v.words, change: clean, created_by: ctx.member.email, ...(v.source_paths?.length ? { source_paths: v.source_paths } : {}), ...(v.built_in && !style ? { built_in: v.built_in } : {}) })
+    .insert({ agency_id: ctx.agency.id, style_id: style, parent_id: v.id, title: v.title, source_path: v.source_path, clip_paths: v.clip_paths, how: v.how, outcome: v.outcome, words: v.words, change: clean, created_by: ctx.member.email, ...(v.source_paths?.length ? { source_paths: v.source_paths } : {}), ...(v.built_in && !style ? { built_in: v.built_in } : {}), ...(sounds.length ? { sound_ids: sounds.map((s) => s.id) } : {}) })
     .select("id")
     .single();
   if (error || !data) return failed(error, "Couldn't start the edit.");

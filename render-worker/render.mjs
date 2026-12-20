@@ -76,6 +76,7 @@ const WHOLE = (fps, { w, h }) =>
 const framed = (fps, whole) => (whole ? WHOLE(fps, whole) : FRAME(fps));
 
 const SFX_VOLUME = { hit: 0.5, click: 0.3, whoosh: 0.32, pop: 0.22, swoosh: 0.3, riser: 0.35, ding: 0.26 };
+const SOUND_VOLUME = { quiet: 0.28, normal: 0.5, loud: 0.85 }; // a person's own sounds, after they're all brought to the same peak
 
 /** The gain (dB) that brings a sound's peak to -1 dBFS, so a library's files sit at one level before SFX_VOLUME. */
 async function peakGain(file) {
@@ -230,6 +231,19 @@ export async function render(job, outFile, log = console.log) {
       mix.push("[music]");
       n++;
     } else chains.push("[key]anullsink");
+    const play = async (url, name, uses) => {
+      const f = join(dir, `sfx-${name}`);
+      await download(url, f);
+      const gain = await peakGain(f);
+      inputs.push("-i", f);
+      chains.push(`[${n}:a]${fmt},volume=${gain.toFixed(2)}dB${uses.length > 1 ? `,asplit=${uses.length}` : ""}${uses.map((_, i) => `[${name}_${i}]`).join("")}`);
+      uses.forEach((s, i) => {
+        const ms = Math.max(0, Math.round(s.at * 1000));
+        chains.push(`[${name}_${i}]volume=${s.volume},adelay=${ms}|${ms}[${name}d${i}]`);
+        mix.push(`[${name}d${i}]`);
+      });
+      n++;
+    };
     for (const kind of Object.keys(SFX_VOLUME)) {
       const at = job.sfx.filter((s) => s.kind === kind && s.at < seconds - 0.15);
       // One URL, or a library's several files of this kind that take turns (the 1st use plays the 1st file...)
@@ -240,19 +254,13 @@ export async function render(job, outFile, log = console.log) {
       for (let v = 0; v < urls.length; v++) {
         const uses = byFile[v];
         if (!uses.length) continue;
-        const f = join(dir, `sfx-${kind}-${v}`);
-        await download(urls[v], f);
-        const gain = await peakGain(f);
-        inputs.push("-i", f);
-        const labels = uses.map((_, i) => `[${kind}${v}_${i}]`);
-        chains.push(`[${n}:a]${fmt},volume=${gain.toFixed(2)}dB,volume=${SFX_VOLUME[kind]}${uses.length > 1 ? `,asplit=${uses.length}` : ""}${labels.join("")}`);
-        uses.forEach((s, i) => {
-          const ms = Math.max(0, Math.round(s.at * 1000));
-          chains.push(`${labels[i]}adelay=${ms}|${ms}[${kind}${v}d${i}]`);
-          mix.push(`[${kind}${v}d${i}]`);
-        });
-        n++;
+        await play(urls[v], `${kind}${v}`, uses.map((s) => ({ at: s.at, volume: SFX_VOLUME[kind] })));
       }
+    }
+    // Their own sounds (the Content tab): each file with the times it plays and how loud
+    for (const [i, s] of (job.sounds ?? []).entries()) {
+      const plays = s.plays.filter((p) => p.at < seconds - 0.15);
+      if (plays.length) await play(s.url, `own${i}`, plays.map((p) => ({ at: p.at, volume: SOUND_VOLUME[p.volume] ?? SOUND_VOLUME.normal })));
     }
     chains.push(`${mix.join("")}amix=inputs=${mix.length}:normalize=0:duration=first,atrim=duration=${seconds.toFixed(3)}[pre]`);
     const premix = join(dir, "premix.wav");

@@ -13,10 +13,12 @@ styles and rules.
    example. Claude watches it once and saves the style, so you can use it on every video after that.
 3. **Say what you want** in the two boxes: how to edit it, and how it should turn out. Both are optional.
 4. Add up to 6 pieces of other footage to show while you talk, if you have them.
-5. **Edit my video.** You can close the page while it works.
+5. **Add your own sound effects**, if you want them. Upload an MP3, WAV or M4A (up to 15 seconds), name it, and say when it
+   should play, like "when I make a mistake on the call". Sounds are saved for next time. Tick the ones to use in this video.
+6. **Edit my video.** You can close the page while it works.
 
 When it's done, download it or press **Change it** and say what's wrong. That makes a new version and keeps the old
-one. Each card lists anything you asked for that the editor couldn't do.
+one. You can add, tick or untick sounds there too, with or without a note. Each card lists anything you asked for that the editor couldn't do.
 
 **Always do this** turns a note into a rule for every later video. Nothing becomes a rule unless someone presses it.
 
@@ -51,6 +53,17 @@ itself. Nothing is cropped off. The same goes for cut-aways.
 - It can't make a wide video. The page, text sizes, face checks and renderer are all built for 1080x1920. If someone asks
   for the original dimensions, the card says the video is still vertical with the wide clip shown whole.
 
+## Your own sounds
+
+Each sound has a note that says when to play it. Claude reads the notes next to the transcript and picks the words: on the
+word, or right as it ends (better for reacting to a mistake). It only goes by what's said. It can't hear a tone of voice or
+see a moment nobody talks about, so a note like "when I say the wrong name" works better than "when it feels awkward".
+
+- A sound plays even in the styles with no effects, because someone picked it. A built-in effect at the same moment gives way.
+- If Claude cuts the words, the sound goes with them. The card says when a ticked sound had no place.
+- Every file is brought to the same peak, so a quiet one is still heard. "Make the buzzer louder" works as a change.
+- Up to 30 sounds per agency, in `crm_content_sounds`. A video keeps the ids it may use in `sound_ids`.
+
 ## The built-in styles
 
 They're meant to look like a person cut them: clean cuts, a breath left between sentences, small plain captions. No
@@ -80,10 +93,11 @@ a video or a note can't make it do anything else.
 
 ## Turning it on
 
-1. Run `supabase/migrations/20270108000000_crm_content.sql`, then `20270117000000_crm_content_clips.sql`. Without the second
-   one, only one-clip videos in the Natural style or a learned one work.
+1. Run `supabase/migrations/20270108000000_crm_content.sql`, then `20270117000000_crm_content_clips.sql`, then
+   `20270118000000_crm_content_sounds.sql`. Without the second one, only one-clip videos in the Natural style or a learned
+   one work. Without the third, everything works except your own sounds.
 2. The render worker has to be online, on the version in this repo (it gained the colour looks, then joining clips, then showing
-   wide clips whole; an older one turns down videos it can't make, and the card says the renderer needs its update). See
+   wide clips whole, then playing your own sounds; an older one turns down videos it can't make, and the card says the renderer needs its update). See
    [render-worker/README.md](../render-worker/README.md). The app needs `RENDER_WORKER_URL`, `RENDER_WORKER_SECRET`
    and `APP_URL`.
 3. `ANTHROPIC_API_KEY` and `ELEVENLABS_API_KEY` have to be valid. For Instagram links, so does the Apify key.
