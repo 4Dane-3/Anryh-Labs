@@ -19,6 +19,9 @@ When a clip is wide it sends `media.parts` instead: `{ url, whole }` for each fi
 (`{ w, h }`, in the middle over a blur of itself) or null to fill the frame. `media.broll` can hold the same. A worker from
 before this answers 400 to `media.parts`, so it never crops a wide clip by accident: deploy this version to use them.
 
+`job.sounds` holds a person's own sound effects: `[{ url, plays: [{ at, volume }] }]`, `volume` being `quiet`, `normal` or
+`loud`. `/health` lists `"sounds"` under `can`, and the app checks that before it sends any.
+
 The rules are in [docs/migz-video-edit.md](../docs/migz-video-edit.md). The plan and the HTML are built in the app
 (`src/lib/edit/`). This service only executes them, so it holds no API keys and no database access.
 

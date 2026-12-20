@@ -1,6 +1,6 @@
-import { startUpload } from "@/app/crm/content/actions";
+import { startSoundUpload, startUpload } from "@/app/crm/content/actions";
 import { shrinkVideo } from "@/components/crm/content/shrink";
-import { STORAGE_BYTES, videoProblem } from "@/lib/content/types";
+import { soundProblem, STORAGE_BYTES, videoProblem } from "@/lib/content/types";
 import { uploadToSignedUrl } from "@/lib/dashboard/upload";
 
 export type UploadStep = "shrinking" | "uploading";
@@ -20,6 +20,20 @@ export async function uploadVideo(original: File, onProgress: (fraction: number,
     const started = await startUpload({ type: file.type, size: file.size });
     if (!started.ok) return started;
     await uploadToSignedUrl(started.signedUrl, file, (f) => onProgress(f, "uploading"));
+    return { ok: true, path: started.path };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Upload failed." };
+  }
+}
+
+/** Sends a sound effect straight to storage. */
+export async function uploadSound(file: File): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  const problem = soundProblem(file);
+  if (problem) return { ok: false, error: problem };
+  try {
+    const started = await startSoundUpload({ type: file.type, size: file.size });
+    if (!started.ok) return started;
+    await uploadToSignedUrl(started.signedUrl, file, () => {});
     return { ok: true, path: started.path };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Upload failed." };

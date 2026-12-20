@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { buildContentPage } from "@/lib/content/composition";
 import { buildContentPlan, cleanDirection, DIRECTION_SCHEMA, fitText, joinClips, keptWords, segmentsFor, TEXT_WIDTH } from "@/lib/content/plan";
 import { applySettings, BUILT_IN, clampRecipe, SETTINGS_LIST, type Recipe } from "@/lib/content/recipe";
-import { BUILT_IN_STYLES, builtInStyle, moved, shrinkTo, STORAGE_BYTES, styleLink, videoProblem } from "@/lib/content/types";
+import { BUILT_IN_STYLES, builtInStyle, moved, shrinkTo, soundProblem, STORAGE_BYTES, styleLink, videoProblem } from "@/lib/content/types";
 import { H, W } from "@/lib/edit/plan";
 import { wholeSize } from "@/lib/content/plan";
 
@@ -183,6 +183,32 @@ assert.ok(buildContentPage(mixed([{ words, seconds: total, whole: screen }], hal
 const shared = mixed([{ words, seconds: total }], halves, [screen]);
 assert.ok(shared.title!.end <= shared.broll[0].start + 1e-6, "the title is gone before a wide cut-away takes the top half");
 
+// Their own sounds: on the words picked, in the built-in styles too
+assert.equal(soundProblem({ type: "audio/mpeg", size: 10 }), null);
+assert.ok(soundProblem({ type: "video/mp4", size: 10 }) && soundProblem({ type: "toString", size: 10 }) && soundProblem({ type: "audio/wav", size: 0 }) && soundProblem({ type: "audio/wav", size: 11 * 1024 * 1024 }));
+const spoken = [...talk("I spoken um the wrong name there."), ...talk("Then I fixed it.").map((w) => ({ ...w, start: w.start + 4, end: w.end + 4 }))];
+const buzz = [{ id: "buzzer", seconds: 1 }, { id: "ding", seconds: 0.5 }];
+const play = (sounds: unknown[], more = {}, clips = [{ words: spoken, seconds: 7 }]) => {
+  const direction = cleanDirection({ sounds, ...more }, joinClips(clips).words.length, 0, BUILT_IN.natural, clips.length, buzz.map((b) => b.id));
+  return { direction, plan: buildContentPlan({ clips, direction, faces: [], sounds: buzz }) };
+};
+const s1 = (word: number, sound = 1, after = true, volume = "normal") => ({ word, sound, after, volume });
+assert.deepEqual(play([s1(5), s1(5, 3), s1(5, 0), s1(99), s1(-1), { word: 5 }]).direction.sounds, [{ word: 5, sound: "buzzer", after: true, volume: "normal" }], "only sounds and words that exist");
+assert.equal(play([s1(5, 1, true, "deafening")]).direction.sounds[0].volume, "normal");
+const onWord = play([s1(5, 1, false)]).plan.sounds[0].at;
+const afterWord = play([s1(5)]).plan.sounds[0].at;
+assert.ok(Math.abs(afterWord - onWord - (spoken[5].end - spoken[5].start)) < 1e-6, "after plays it as the word ends");
+assert.equal(play([s1(5)], { cut: [{ from: 4, to: 6, why: "" }] }).plan.sounds.length, 0, "a cut moment takes its sound with it");
+assert.ok(Math.abs(play([s1(2)]).plan.sounds[0].at - play([s1(3, 1, false)]).plan.sounds[0].at) < 1e-6, "an um is taken out, its sound isn't");
+const atEnd = play([s1(spoken.length - 1)]).plan;
+assert.ok(atEnd.sounds[0].at <= atEnd.seconds - 1 + 1e-6, "a sound on the last word is heard before the end");
+assert.deepEqual(play([s1(6, 2), s1(0, 1, false), s1(6, 1)]).plan.sounds.map((s) => s.id), ["buzzer", "ding"], "in order, never two at once");
+assert.equal(play([s1(2)], { leave_out: [1] }, [{ words: spoken.slice(0, 3), seconds: 3 }, { words: spoken, seconds: 7 }]).plan.sounds.length, 0, "a clip left out takes its sounds too");
+// A built-in effect gives way to theirs
+const noisy = cleanDirection({ broll: [{ word: 14, clip: 0, seconds: 2 }], sounds: [s1(14, 1, false)] }, words.length, 1, CLEAN, 1, ["buzzer"]);
+const quieter = buildContentPlan({ clips: [{ words, seconds: total }], direction: noisy, faces: [face], sounds: buzz });
+assert.ok(quieter.sounds.length === 1 && quieter.broll.length === 1 && !quieter.sfx.some((s) => Math.abs(s.at - quieter.sounds[0].at) <= 0.4));
+
 // The built-in styles: plain, and nothing that pops, flashes or makes a noise
 assert.deepEqual(BUILT_IN_STYLES.map((s) => s.id), Object.keys(BUILT_IN));
 assert.equal(builtInStyle("nope"), null);
@@ -198,4 +224,4 @@ const breath = (id: keyof typeof BUILT_IN) => {
 };
 assert.ok(breath("quick") > 0.15 && breath("quick") < breath("natural") && breath("natural") > 0.35 && breath("natural") < breath("trim") && breath("trim") < 0.8);
 
-console.log("ok: content (links, settings, cuts on whole words, captions off the face, split, escaping, clips in order, wide clips whole, built-in styles)");
+console.log("ok: content (links, settings, cuts on whole words, captions off the face, split, escaping, clips in order, wide clips whole, their own sounds, built-in styles)");

@@ -8,6 +8,9 @@ import { applySettings, SETTINGS_SCHEMA, type Recipe } from "@/lib/content/recip
 export const MAX_FINISHED_SECONDS = 180;
 const CLIP_SECONDS = 3.8; // the renderer keeps 4 seconds of a long clip
 
+export const SOUND_VOLUMES = ["quiet", "normal", "loud"] as const;
+export type SoundVolume = (typeof SOUND_VOLUMES)[number];
+
 export type Direction = {
   title: string; // what to call the video in the list
   hook: string; // the on-screen title
@@ -18,6 +21,7 @@ export type Direction = {
   zooms: number[];
   cards: { word: number; text: string; sub: string }[];
   broll: { word: number; clip: number; seconds: number }[];
+  sounds: { word: number; sound: string; after: boolean; volume: SoundVolume }[]; // their own sounds, by id
   recipe: Recipe;
   summary: string;
   couldnt: string[];
@@ -37,6 +41,7 @@ export const DIRECTION_SCHEMA = obj({
   zooms: list(int),
   cards: list(obj({ word: int, text: str, sub: str })),
   broll: list(obj({ word: int, clip: int, seconds: { type: "number" } })),
+  sounds: list(obj({ word: int, sound: int, after: { type: "boolean" }, volume: str })),
   settings: SETTINGS_SCHEMA,
   summary: str,
   couldnt: list(str),
@@ -44,8 +49,8 @@ export const DIRECTION_SCHEMA = obj({
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
-/** Claude's answer with every number in range. */
-export function cleanDirection(raw: unknown, wordCount: number, cutaways: number, base?: Recipe, clips = 1): Direction {
+/** Claude's answer with every number in range. `sounds` are the ids of the sounds it was shown, which it counts from 1. */
+export function cleanDirection(raw: unknown, wordCount: number, cutaways: number, base?: Recipe, clips = 1, sounds: string[] = []): Direction {
   const d = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const arr = (v: unknown) => (Array.isArray(v) ? v : []) as Record<string, unknown>[];
   const ok = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < wordCount;
@@ -65,6 +70,9 @@ export function cleanDirection(raw: unknown, wordCount: number, cutaways: number
     broll: arr(d.broll)
       .filter((b) => ok(b.word) && Number.isInteger(b.clip) && (b.clip as number) >= 0 && (b.clip as number) < cutaways)
       .map((b) => ({ word: b.word as number, clip: b.clip as number, seconds: Math.min(CLIP_SECONDS, Math.max(1, Number(b.seconds) || 2.5)) })),
+    sounds: arr(d.sounds)
+      .filter((s) => ok(s.word) && Number.isInteger(s.sound) && !!sounds[(s.sound as number) - 1])
+      .map((s) => ({ word: s.word as number, sound: sounds[(s.sound as number) - 1], after: s.after === true, volume: SOUND_VOLUMES.find((v) => v === s.volume) ?? "normal" })),
     recipe: applySettings(d.settings, base),
     summary: text(d.summary, 600),
     couldnt: (Array.isArray(d.couldnt) ? d.couldnt : []).map((s) => text(s, 200)).filter(Boolean).slice(0, 6),
@@ -86,6 +94,7 @@ export type ContentPlan = {
   broll: { index: number; clip: number; start: number; end: number; split: boolean; whole: boolean; overWide: boolean }[]; // whole: a wide cut-away. overWide: it plays over a wide clip
   splitShift: number; // how far the speaker moves down in a split (a wide clip moves to the middle of the bottom half)
   sfx: { kind: SfxKind; at: number }[];
+  sounds: { id: string; at: number; volume: SoundVolume }[]; // their own sounds
 };
 
 const FILLER = /^(um+|uh+|erm+|hmm+|mm+|uh-huh)[.,!?]*$/i;
@@ -202,7 +211,7 @@ export function fitText(s: string, size: number, width: number, lines: number) {
 
 export const TEXT_WIDTH = W * 0.86;
 
-export function buildContentPlan(input: { clips: SourceClip[]; direction: Direction; faces: Box[]; cutaways?: (Size | null)[] }): ContentPlan {
+export function buildContentPlan(input: { clips: SourceClip[]; direction: Direction; faces: Box[]; cutaways?: (Size | null)[]; sounds?: { id: string; seconds: number }[] }): ContentPlan {
   const { direction: d, faces } = input;
   const joined = joinClips(input.clips);
   const { words } = joined;
@@ -347,7 +356,24 @@ export function buildContentPlan(input: { clips: SourceClip[]; direction: Direct
     }
   }
 
-  // Sounds sit on something you can see, and never pile up
+  // Their own sounds, on the words Claude picked. A word that was cut takes its sound with it, but an um is always
+  // taken out, so a sound meant for one plays where it was.
+  const sounds: ContentPlan["sounds"] = [];
+  for (const s of d.sounds.map((s) => ({ ...s, at: soundAt(s) })).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
+    if (s.at === null) continue;
+    // Early enough to be heard before the video ends
+    const heard = Math.min(1.5, input.sounds?.find((x) => x.id === s.sound)?.seconds ?? 0.6);
+    const start = Math.max(0, Math.min(s.at, seconds - heard));
+    if (!sounds.length || start - sounds.at(-1)!.at >= 0.3) sounds.push({ id: s.sound, at: start, volume: s.volume });
+  }
+  function soundAt(s: Direction["sounds"][number]): number | null {
+    if (isKept.has(s.word)) return s.after ? Math.min(seconds, toEdited(segments, words[s.word].end)) : at(s.word);
+    if (d.cut.some((c) => s.word >= c.from && s.word <= c.to)) return null;
+    const next = kept.find((i) => i > s.word);
+    return next !== undefined && clipOf(next) === clipOf(s.word) ? at(next) : null;
+  }
+
+  // Sounds sit on something you can see, and never pile up (theirs go first)
   const wanted: ContentPlan["sfx"] = [];
   if (r.sound.effects !== "none") {
     broll.forEach((b) => wanted.push({ kind: "swoosh", at: Math.max(0, b.start - 0.08) }));
@@ -356,7 +382,7 @@ export function buildContentPlan(input: { clips: SourceClip[]; direction: Direct
     if (r.sound.effects === "lots") shots.slice(1).forEach((s) => wanted.push({ kind: "click", at: s.start }));
   }
   const sfx: ContentPlan["sfx"] = [];
-  for (const s of wanted.sort((a, b) => a.at - b.at)) if (!sfx.length || s.at - sfx.at(-1)!.at > 0.4) sfx.push(s);
+  for (const s of wanted.sort((a, b) => a.at - b.at)) if ((!sfx.length || s.at - sfx.at(-1)!.at > 0.4) && !sounds.some((x) => Math.abs(x.at - s.at) <= 0.4)) sfx.push(s);
 
-  return { fps: FPS, seconds, segments, cuts, eye, captions, title, shots, pushes, cards, broll, splitShift, sfx };
+  return { fps: FPS, seconds, segments, cuts, eye, captions, title, shots, pushes, cards, broll, splitShift, sfx, sounds };
 }

@@ -4,17 +4,20 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Film, Loader2, Plus, Sparkles, Upload, X } from "lucide-react";
 import { makeVideo } from "@/app/crm/content/actions";
 import { ClipList, type Up } from "@/components/crm/content/ClipList";
+import { SoundPicker } from "@/components/crm/content/SoundPicker";
 import { StylePicker } from "@/components/crm/content/StylePicker";
 import { uploadVideo } from "@/components/crm/content/upload";
 import { Button, inputClass, Label, Panel } from "@/components/dashboard/ui";
-import { MAX_CLIPS, MAX_CUTAWAYS, moved, type ContentStyle } from "@/lib/content/types";
+import { MAX_CLIPS, MAX_CUTAWAYS, moved, type ContentSound, type ContentStyle } from "@/lib/content/types";
 import { cn } from "@/lib/utils";
 
-/** Make a video: add the clips in order, pick a style, say what you want, go. */
-export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]; canMake: boolean; canLearn: boolean }) {
+/** Make a video: add the clips in order, pick a style, say what you want, pick your sounds, go. */
+export function Composer({ styles, sounds, canMake, canLearn }: { styles: ContentStyle[]; sounds: ContentSound[] | null; canMake: boolean; canLearn: boolean }) {
   const [clips, setClips] = useState<Up[]>([]); // in the order they play
   const [watching, setWatching] = useState<string | null>(null);
   const [cutaways, setCutaways] = useState<Up[]>([]);
+  const [picked, setPicked] = useState<string[]>([]); // their own sounds, for this video
+  const [addingSound, setAddingSound] = useState(false);
   const [style, setStyle] = useState("natural");
   const [how, setHow] = useState("");
   const [outcome, setOutcome] = useState("");
@@ -53,15 +56,16 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
   const goodCutaways = cutaways.filter((c) => !c.error);
   const uploading = [...clips, ...goodCutaways].some((c) => !c.path && !c.error);
   // A clip that didn't upload has to be removed first, so the video never quietly skips one
-  const ready = clips.length > 0 && clips.every((c) => c.path) && !uploading && canMake;
+  const ready = clips.length > 0 && clips.every((c) => c.path) && !uploading && !addingSound && canMake;
 
   function go() {
     if (!ready) return;
     start(async () => {
-      const r = await makeVideo({ clips: clips.map((c) => c.path!), cutaways: goodCutaways.map((c) => c.path!), style, how, outcome, name: clips[0].name.replace(/\.[^.]+$/, "") }).catch(() => ({ ok: false as const, error: "Couldn't reach the server. Try again." }));
+      const r = await makeVideo({ clips: clips.map((c) => c.path!), cutaways: goodCutaways.map((c) => c.path!), sounds: picked, style, how, outcome, name: clips[0].name.replace(/\.[^.]+$/, "") }).catch(() => ({ ok: false as const, error: "Couldn't reach the server. Try again." }));
       if (!r.ok) return setSaid({ ok: false, text: r.error });
       setClips([]);
       setCutaways([]);
+      setPicked([]);
       setHow("");
       setOutcome("");
       setSaid({ ok: true, text: "On it. Your video shows up below when it's ready. You can close this page." });
@@ -120,6 +124,8 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
           </div>
         </div>
 
+        {sounds && <SoundPicker sounds={sounds} value={picked} onChange={setPicked} onOpen={setAddingSound} />}
+
         <div>
           <input ref={pickCutaways} type="file" multiple accept="video/mp4,video/quicktime,video/webm" className="sr-only" tabIndex={-1} aria-label="Choose footage to show while you talk" onChange={(e) => (add([...(e.target.files ?? [])], setCutaways, MAX_CUTAWAYS - cutaways.length), (e.target.value = ""))} />
           <div className="flex flex-wrap items-center gap-2">
@@ -144,7 +150,7 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
         <div className="flex flex-wrap items-center gap-4">
           <Button variant="primary" onClick={go} disabled={!ready || pending} className="h-11 px-6">
             {pending ? <Loader2 className="animate-spin" /> : <Sparkles />}
-            {uploading ? "Getting your clips ready…" : "Edit my video"}
+            {uploading ? "Getting your clips ready…" : addingSound ? "Finish your sound first" : "Edit my video"}
           </Button>
           {said && (
             <p role="status" className={cn("text-[13px]", said.ok ? "text-good" : "text-bad")}>

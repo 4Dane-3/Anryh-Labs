@@ -7,10 +7,10 @@ import { Composer } from "@/components/crm/content/Composer";
 import { KeysForm } from "@/components/crm/content/KeysForm";
 import { Rules } from "@/components/crm/content/Rules";
 import { VideoCard } from "@/components/crm/content/VideoCard";
-import { BUILT_IN_STYLES, type ContentRule, type ContentStatus, type ContentStyle, type ContentVideo } from "@/lib/content/types";
+import { BUILT_IN_STYLES, SOUNDS_MIGRATION, type ContentRule, type ContentSound, type ContentStatus, type ContentStyle, type ContentVideo } from "@/lib/content/types";
 
 /** The Content tab: make a video at the top, everything you've made under it. */
-export function ContentView({ status, styles, videos, rules, staff, canManage }: { status: ContentStatus; styles: ContentStyle[]; videos: ContentVideo[]; rules: ContentRule[]; staff: boolean; canManage: boolean }) {
+export function ContentView({ status, styles, videos, rules, sounds, staff, canManage }: { status: ContentStatus; styles: ContentStyle[]; videos: ContentVideo[]; rules: ContentRule[]; sounds: ContentSound[] | null; staff: boolean; canManage: boolean }) {
   const router = useRouter();
   const [showAll, setShowAll] = useState(false);
   // While Claude is learning or a video is being made, look again every few seconds
@@ -37,13 +37,18 @@ export function ContentView({ status, styles, videos, rules, staff, canManage }:
           )}
         </Panel>
       )}
-      <Composer styles={styles} canMake={status.keys && status.renderer} canLearn={status.keys} />
+      {staff && !sounds && (
+        <Panel className="px-5 py-4 text-[13px] text-fg-muted">
+          To add your own sound effects, run <code className="font-mono text-[12px]">{SOUNDS_MIGRATION}</code> in Supabase.
+        </Panel>
+      )}
+      <Composer styles={styles} sounds={sounds} canMake={status.keys && status.renderer} canLearn={status.keys} />
       {videos.length > 0 && (
         <section aria-label="Your videos" className="space-y-3">
           <h2 className="text-lg font-semibold tracking-tight">Your videos</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((v) => (
-              <VideoCard key={v.id} video={v} style={v.styleId ? (styles.find((s) => s.id === v.styleId)?.name ?? "Deleted style") : BUILT_IN_STYLES.find((s) => s.id === v.builtIn)!.name} rules={rules} />
+              <VideoCard key={v.id} video={v} style={v.styleId ? (styles.find((s) => s.id === v.styleId)?.name ?? "Deleted style") : BUILT_IN_STYLES.find((s) => s.id === v.builtIn)!.name} rules={rules} sounds={sounds} />
             ))}
           </div>
           {videos.length > shown.length && (
