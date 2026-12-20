@@ -2,8 +2,8 @@
 //   npx tsx --tsconfig ./tsconfig.json scripts/crm/content.test.mts
 import assert from "node:assert/strict";
 import { buildContentPage } from "@/lib/content/composition";
-import { buildContentPlan, cleanDirection, fitText, joinClips, keptWords, segmentsFor, TEXT_WIDTH } from "@/lib/content/plan";
-import { BUILT_IN, clampRecipe, RECIPE_SCHEMA, type Recipe } from "@/lib/content/recipe";
+import { buildContentPlan, cleanDirection, DIRECTION_SCHEMA, fitText, joinClips, keptWords, segmentsFor, TEXT_WIDTH } from "@/lib/content/plan";
+import { applySettings, BUILT_IN, clampRecipe, SETTINGS_LIST, type Recipe } from "@/lib/content/recipe";
 import { BUILT_IN_STYLES, builtInStyle, moved, shrinkTo, STORAGE_BYTES, styleLink, videoProblem } from "@/lib/content/types";
 import { H } from "@/lib/edit/plan";
 
@@ -45,7 +45,16 @@ assert.equal(wild.captions.font, "Inter");
 assert.equal(wild.captions.color, "#FFFFFF");
 assert.equal(wild.cuts.zoom, 1.4);
 assert.equal(wild.look, "none");
-assert.deepEqual(Object.keys((RECIPE_SCHEMA as unknown as { properties: object }).properties), Object.keys(CLEAN), "the schema asks for every setting");
+// Claude's changes: only what's named moves, in the right type, and nonsense is left out
+const set = (...c: [string, unknown][]) => applySettings(c.map(([setting, value]) => ({ setting, value })), CLEAN);
+assert.deepEqual(set(), CLEAN);
+assert.deepEqual(applySettings("nope", CLEAN), CLEAN);
+assert.deepEqual(set(["captions.size", "90"], ["title.show", "true"], ["look", "Moody"], ["captions.font", "poppins"], ["cuts.zoom", "9"]), { ...CLEAN, captions: { ...CLEAN.captions, size: 90, font: "Poppins" }, title: { ...CLEAN.title, show: true }, look: "moody", cuts: { ...CLEAN.cuts, zoom: 1.4 } });
+assert.deepEqual(set(["captions", "x"], ["captions.nope", "1"], ["__proto__.x", "1"], ["captions.__proto__", "1"], ["look.x", "1"], ["captions.size", "big"], ["captions.size", ""], ["captions.show", "maybe"], ["captions.color", "red;}"], ["sound.music", "techno"], ["captions.words", 3]), CLEAN);
+assert.equal(SETTINGS_LIST.split("\n").length, Object.values(CLEAN).reduce((n, g) => n + (typeof g === "object" ? Object.keys(g).length : 1), 0), "every setting is named for Claude");
+assert.match(SETTINGS_LIST, /^captions\.case: as_spoken \| upper \| lower$/m);
+// The answer format stays small: a big one is turned down by the API, and then nothing gets edited
+assert.ok(JSON.stringify(DIRECTION_SCHEMA).length < 2200 && !JSON.stringify(DIRECTION_SCHEMA).includes("enum"));
 
 // A transcript: one word every 0.4s (0.3s long), an "um", a retake, and a 1s pause
 const said = "So today um I want I want to show you our new clinic. It has 3 rooms. Come and see us.".split(" ");
@@ -56,7 +65,7 @@ const words = said.map((word) => {
   return w;
 });
 const total = t + 0.5;
-const raw = { title: "Clinic tour", hook: "See our new clinic", cut: [{ from: 3, to: 4, why: "retake" }, { from: 99, to: 120, why: "not there" }], emphasis: [11, 400, -1, 1.5], zooms: [14], cards: [{ word: 14, text: "3 rooms", sub: "" }, { word: 2, text: "on a cut word", sub: "" }], broll: [{ word: 10, clip: 0, seconds: 99 }, { word: 16, clip: 7, seconds: 2 }], recipe: CLEAN, summary: "s", couldnt: ["Add a logo"] };
+const raw = { title: "Clinic tour", hook: "See our new clinic", cut: [{ from: 3, to: 4, why: "retake" }, { from: 99, to: 120, why: "not there" }], emphasis: [11, 400, -1, 1.5], zooms: [14], cards: [{ word: 14, text: "3 rooms", sub: "" }, { word: 2, text: "on a cut word", sub: "" }], broll: [{ word: 10, clip: 0, seconds: 99 }, { word: 16, clip: 7, seconds: 2 }], settings: [], summary: "s", couldnt: ["Add a logo"] };
 const d = cleanDirection(raw, words.length, 1, CLEAN);
 assert.equal(d.cut.length, 1, "a cut outside the transcript is dropped");
 assert.deepEqual(d.emphasis, [11]);

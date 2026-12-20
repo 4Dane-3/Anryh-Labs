@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { ffmpegPath, probe } from "@/lib/migz/narration";
-import { callModel, jsonOf } from "@/lib/migz/router";
+import { askShaped } from "@/lib/content/ask";
 import { BUCKET, contentFolder, contentKeys, signOne } from "@/lib/content/data";
 import { downloadVideo, frameAt, image, instagramVideoUrl, shotChanges, strip, tmpFile } from "@/lib/content/media";
-import { clampRecipe, RECIPE_GUIDE, RECIPE_SCHEMA } from "@/lib/content/recipe";
+import { applySettings, RECIPE_GUIDE, SETTINGS_SCHEMA } from "@/lib/content/recipe";
 import { styleLink } from "@/lib/content/types";
 
 // Learns an editing style from an example video: measures the cuts, looks at frames (close together at the start,
@@ -22,9 +22,10 @@ You get measurements, frames with their times, and strips (frames close together
 ${RECIPE_GUIDE}
 
 Rules:
+- settings: give every setting you can tell from the example, once each.
 - Set what you can see. Compare neighbouring frames in the strips to tell whether captions appear as a phrase or word by word, and whether the spoken word is highlighted.
 - Pick the closest font in the list to the one on screen.
-- If it has no captions, or no title, set show to false (still fill in the rest).
+- If it has no captions, or no title, set its show to false.
 - You can't hear it. Set music to "none" and effects to what suits the pace.
 - name: 2 to 4 plain words for the style, like "Calm talking head" or "Fast bold captions". Not the creator's name.
 - summary: one or two plain sentences on what makes the style.
@@ -34,8 +35,8 @@ Rules:
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["name", "summary", "not_copied", "recipe"],
-  properties: { name: { type: "string" }, summary: { type: "string" }, not_copied: { type: "array", items: { type: "string" } }, recipe: RECIPE_SCHEMA },
+  required: ["name", "summary", "not_copied", "settings"],
+  properties: { name: { type: "string" }, summary: { type: "string" }, not_copied: { type: "array", items: { type: "string" } }, settings: SETTINGS_SCHEMA },
 };
 
 export async function learnStyle(styleId: string, isHome: boolean) {
@@ -74,30 +75,19 @@ export async function learnStyle(styleId: string, isHome: boolean) {
       if (jpg) strips.push({ from, jpg });
     }
 
-    const res = await callModel({
+    const out = await askShaped<{ name?: string; summary?: string; not_copied?: string[]; settings?: unknown }>({
       task: "content_style",
-      tier: "opus",
-      agentId: null,
-      runId: null,
       createMessage: keys.createMessage,
-      params: {
-        max_tokens: 8000,
-        output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
-        system: SYSTEM,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: `Length: ${info.seconds.toFixed(1)}s. Frame: ${info.width}x${info.height}. Shot changes found: ${cuts.length}${cuts.length ? ` at ${cuts.slice(0, 60).map((t) => t.toFixed(1)).join(", ")}s` : ""}. Small jump cuts in the same framing may not be counted.` },
-              ...frames.flatMap((f) => [{ type: "text" as const, text: `${f.t}s` }, image(f.jpg)]),
-              ...strips.flatMap((s) => [{ type: "text" as const, text: `Strip from ${s.from.toFixed(1)}s, 8 frames a second, left to right then down` }, image(s.jpg)]),
-              { type: "text", text: "Write down this editing style." },
-            ],
-          },
-        ],
-      },
+      maxTokens: 8000,
+      system: SYSTEM,
+      content: [
+        { type: "text", text: `Length: ${info.seconds.toFixed(1)}s. Frame: ${info.width}x${info.height}. Shot changes found: ${cuts.length}${cuts.length ? ` at ${cuts.slice(0, 60).map((t) => t.toFixed(1)).join(", ")}s` : ""}. Small jump cuts in the same framing may not be counted.` },
+        ...frames.flatMap((f) => [{ type: "text" as const, text: `${f.t}s` }, image(f.jpg)]),
+        ...strips.flatMap((s) => [{ type: "text" as const, text: `Strip from ${s.from.toFixed(1)}s, 8 frames a second, left to right then down` }, image(s.jpg)]),
+        { type: "text", text: "Write down this editing style." },
+      ],
+      schema: SCHEMA,
     });
-    const out = jsonOf<{ name: string; summary: string; not_copied: string[]; recipe: unknown }>(res.message);
     if (!out) throw new Error("Couldn't work out that style. Try another example.");
 
     const thumbPath = `${contentFolder(row.agency_id)}/styles/${row.id}.jpg`;
@@ -105,10 +95,10 @@ export async function learnStyle(styleId: string, isHome: boolean) {
     const { error: thumbError } = await supabaseAdmin.storage.from(BUCKET).upload(thumbPath, still, { contentType: "image/jpeg", upsert: true });
     const { error } = await save({
       status: "ready",
-      recipe: clampRecipe(out.recipe),
-      name: out.name.trim().slice(0, 80) || "New style",
-      summary: out.summary.trim().slice(0, 500),
-      not_copied: out.not_copied.map((s) => s.trim().slice(0, 160)).filter(Boolean).slice(0, 5),
+      recipe: applySettings(out.settings),
+      name: (out.name ?? "").trim().slice(0, 80) || "New style",
+      summary: (out.summary ?? "").trim().slice(0, 500),
+      not_copied: (out.not_copied ?? []).map((s) => String(s).trim().slice(0, 160)).filter(Boolean).slice(0, 5),
       thumb_path: thumbError ? null : thumbPath,
       source_path: null,
       error: null,
@@ -127,6 +117,10 @@ export async function learnStyle(styleId: string, isHome: boolean) {
 export function plainError(e: unknown) {
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return "Claude didn't accept the key. Check it, then try again.";
   if (e instanceof Anthropic.APIError && (e.status === 429 || (e.status ?? 0) >= 500)) return "Claude is busy right now. Try again in a few minutes.";
+  if (e instanceof Anthropic.BadRequestError) {
+    const why = (e.error as { error?: { message?: string } } | undefined)?.error?.message ?? "";
+    return /credit balance/i.test(why) ? "Claude is out of credit. Add some, then try again." : `Claude turned this down${why ? `: ${why.slice(0, 160)}` : "."}`;
+  }
   const m = e instanceof Error ? e.message : "";
   return /^(Connect|Couldn't|That|Instagram|ElevenLabs|The video|The renderer|This|Save|Paste)\b/.test(m) && m.length < 220 ? m : "Something went wrong. Try again.";
 }
