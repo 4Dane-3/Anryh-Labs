@@ -5,7 +5,8 @@ import { buildContentPage } from "@/lib/content/composition";
 import { buildContentPlan, cleanDirection, DIRECTION_SCHEMA, fitText, joinClips, keptWords, segmentsFor, TEXT_WIDTH } from "@/lib/content/plan";
 import { applySettings, BUILT_IN, clampRecipe, SETTINGS_LIST, type Recipe } from "@/lib/content/recipe";
 import { BUILT_IN_STYLES, builtInStyle, moved, shrinkTo, STORAGE_BYTES, styleLink, videoProblem } from "@/lib/content/types";
-import { H } from "@/lib/edit/plan";
+import { H, W } from "@/lib/edit/plan";
+import { wholeSize } from "@/lib/content/plan";
 
 // A busy style, like one learned from a reel: the built-in ones leave most of this off
 const CLEAN: Recipe = {
@@ -147,6 +148,41 @@ const zoomed = buildContentPlan({ clips: [{ words, seconds: total }, three], dir
 const second = zoomed.cuts.filter((c) => c.clip === 0).reduce((n, c) => n + c.to - c.from, 0);
 assert.ok(zoomed.shots.some((s) => Math.abs(s.start - second) < 1e-6 && s.scale === 1));
 
+// Wide clips: shown whole in the middle, with the text off them and no zoom. Vertical and square ones fill the frame
+assert.equal(wholeSize(2160, 3840), null);
+assert.equal(wholeSize(1080, 1080), null);
+assert.deepEqual(wholeSize(1920, 1080), { w: 1080, h: 608 });
+for (const [w, h] of [[2482, 1530], [1920, 1080], [1024, 768], [1100, 1080], [3440, 1440], [640, 360]]) {
+  const s = wholeSize(w, h)!;
+  assert.ok(s.w <= W && s.h <= 820 && s.w % 2 === 0 && s.h % 2 === 0 && Math.abs(s.w / s.h - w / h) < 0.01, `${w}x${h} keeps its shape and fits`);
+}
+const screen = wholeSize(2482, 1530)!;
+const offPicture = (y: number, height: number, p = screen) => y * H - height / 2 >= (H + p.h) / 2 || y * H + height / 2 <= (H - p.h) / 2;
+const busy: Recipe = { ...CLEAN, cuts: { ...CLEAN.cuts, punch_zoom: "lots" }, captions: { ...CLEAN.captions, y: 0.5 } };
+const mixed = (clips: Parameters<typeof buildContentPlan>[0]["clips"], recipe = busy, cutaways?: ReturnType<typeof wholeSize>[]) => buildContentPlan({ clips, direction: { ...d, recipe }, faces: [face], cutaways });
+const wideFirst = mixed([{ words, seconds: total, whole: screen }, three]);
+assert.deepEqual([...new Set(wideFirst.cuts.map((c) => c.clip))], [0, 1]);
+const swap = wideFirst.cuts.filter((c) => c.clip === 0).reduce((n, c) => n + c.to - c.from, 0);
+assert.ok(wideFirst.shots[0].still && wideFirst.shots.filter((s) => s.start < swap - 1e-6).length === 1 && !wideFirst.pushes.length, "a wide clip never zooms");
+assert.ok(wideFirst.shots.some((s) => Math.abs(s.start - swap) < 1e-6 && !s.still), "the vertical clip after it can");
+assert.ok(wideFirst.captions.length && wideFirst.captions.every((c) => offPicture(c.y, CLEAN.captions.size * 2.3)), "captions off the wide picture");
+assert.ok(wideFirst.cards.every((c) => offPicture(c.y, 150)) && offPicture(wideFirst.title!.y, 80));
+assert.ok(buildContentPage(wideFirst, busy, { captions: [700], title: [700] }).includes('tl.set("#creep",{scale:1},0)'), "no slow push either");
+assert.ok(mixed([{ words, seconds: total }, three]).captions.every((c) => c.y === mixed([{ words, seconds: total }]).captions[0].y), "vertical clips are as before");
+// Wide cut-aways: whole too, with no creep in and the captions below
+const cutaway = mixed([{ words, seconds: total }], busy, [screen]);
+assert.ok(cutaway.broll[0].whole && cutaway.captions.every((c) => offPicture(c.y, CLEAN.captions.size * 2.3)));
+assert.ok(!buildContentPage(cutaway, busy, { captions: [700], title: [700] }).includes("scale:1.07"));
+// A split over a wide clip moves it to the middle of the bottom half, and stops where a vertical one starts
+const halves = clampRecipe({ ...busy, broll: { amount: "lots", layout: "split" } });
+const late = { ...d, recipe: halves, broll: [{ word: 18, clip: 0, seconds: 3.8 }] };
+const splitWide = buildContentPlan({ clips: [{ words, seconds: total, whole: screen }, three], direction: late, faces: [face] });
+assert.ok(splitWide.broll.length === 1 && splitWide.broll[0].overWide !== splitWide.broll[0].start >= swap - 1e-6);
+assert.ok(splitWide.broll.every((b) => b.start >= swap - 1e-6 || b.end <= swap + 1e-6));
+assert.ok(buildContentPage(mixed([{ words, seconds: total, whole: screen }], halves), halves, { captions: [700], title: [700] }).includes(`"#stage",{y:${H / 4},`));
+const shared = mixed([{ words, seconds: total }], halves, [screen]);
+assert.ok(shared.title!.end <= shared.broll[0].start + 1e-6, "the title is gone before a wide cut-away takes the top half");
+
 // The built-in styles: plain, and nothing that pops, flashes or makes a noise
 assert.deepEqual(BUILT_IN_STYLES.map((s) => s.id), Object.keys(BUILT_IN));
 assert.equal(builtInStyle("nope"), null);
@@ -162,4 +198,4 @@ const breath = (id: keyof typeof BUILT_IN) => {
 };
 assert.ok(breath("quick") > 0.15 && breath("quick") < breath("natural") && breath("natural") > 0.35 && breath("natural") < breath("trim") && breath("trim") < 0.8);
 
-console.log("ok: content (links, settings, cuts on whole words, captions off the face, split, escaping, clips in order, built-in styles)");
+console.log("ok: content (links, settings, cuts on whole words, captions off the face, split, escaping, clips in order, wide clips whole, built-in styles)");

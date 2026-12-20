@@ -133,7 +133,9 @@ export async function probe(bin: string, file: string) {
   const m = report.match(/Duration: (\d+):(\d+):([\d.]+)/);
   const seconds = m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
   const size = report.match(/Stream #\S+.*Video:.*?[\s,](\d{2,5})x(\d{2,5})[\s,\[]/);
-  return { seconds, hasAudio: /Stream #\S+.*Audio:/.test(report), width: size ? Number(size[1]) : null, height: size ? Number(size[2]) : null };
+  // Phones often store a vertical video lying down, with a note to turn it when it plays
+  const sideways = /rotation of -?(90|270)\b/.test(report);
+  return { seconds, hasAudio: /Stream #\S+.*Audio:/.test(report), width: size ? Number(size[1]) : null, height: size ? Number(size[2]) : null, sideways };
 }
 
 /**

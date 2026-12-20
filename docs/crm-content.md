@@ -38,6 +38,19 @@ stretches in that order. Claude can trim inside a clip but can't move one. If it
 back in, unless you asked to leave it out. A clip nobody talks in shows its best few seconds. Quieter clips are turned up
 to match the loudest.
 
+## Wide clips
+
+The finished video is always vertical (1080x1920). A vertical or square clip fills it, so a square one still loses its
+sides. A clip that's wider than tall, like a screen recording, is shown whole in the middle, over a soft dark blur of
+itself. Nothing is cropped off. The same goes for cut-aways.
+
+- Titles, captions and callouts stay off the whole wide picture, and off faces in the vertical clips. They keep one place
+  for the whole video.
+- A wide clip never zooms, because that would push its sides out of view.
+- The size comes from `wholeSize` in `plan.ts`: full width, or at most 820 px tall, so there's room for text.
+- It can't make a wide video. The page, text sizes, face checks and renderer are all built for 1080x1920. If someone asks
+  for the original dimensions, the card says the video is still vertical with the wide clip shown whole.
+
 ## The built-in styles
 
 They're meant to look like a person cut them: clean cuts, a breath left between sentences, small plain captions. No
@@ -69,8 +82,8 @@ a video or a note can't make it do anything else.
 
 1. Run `supabase/migrations/20270108000000_crm_content.sql`, then `20270117000000_crm_content_clips.sql`. Without the second
    one, only one-clip videos in the Natural style or a learned one work.
-2. The render worker has to be online, on the version in this repo (it gained the colour looks, then joining clips; an older one
-   turns down videos with several clips). See
+2. The render worker has to be online, on the version in this repo (it gained the colour looks, then joining clips, then showing
+   wide clips whole; an older one turns down videos it can't make, and the card says the renderer needs its update). See
    [render-worker/README.md](../render-worker/README.md). The app needs `RENDER_WORKER_URL`, `RENDER_WORKER_SECRET`
    and `APP_URL`.
 3. `ANTHROPIC_API_KEY` and `ELEVENLABS_API_KEY` have to be valid. For Instagram links, so does the Apify key.

@@ -51,7 +51,8 @@ body{margin:0;background:#000}
   plan.shots.forEach((s, i) => {
     set("#cam", `scale:${n(s.scale)}`, s.start);
     const next = plan.shots[i + 1]?.start ?? D;
-    if (r.cuts.slow_push && next - s.start > 0.8) fromTo("#creep", "scale:1", `scale:1.045,duration:${n(next - s.start)},ease:"none"`, s.start);
+    if (s.still) set("#creep", "scale:1", s.start);
+    else if (r.cuts.slow_push && next - s.start > 0.8) fromTo("#creep", "scale:1", `scale:1.045,duration:${n(next - s.start)},ease:"none"`, s.start);
   });
   for (const p of plan.pushes) {
     fromTo("#push", "scale:1", `scale:${n(p.to)},duration:0.35,ease:"power3.out"`, p.start);
@@ -120,11 +121,11 @@ body{margin:0;background:#000}
       set(`#b${b.index}`, "autoAlpha:1", b.start);
       if (b.split) {
         // The speaker slides down, the clip slides in above
-        to("#stage", `y:${n(plan.splitShift)},duration:0.3,ease:"power3.out"`, b.start);
+        to("#stage", `y:${n(b.overWide ? H / 4 : plan.splitShift)},duration:0.3,ease:"power3.out"`, b.start);
         fromTo(`#bw${b.index}`, "yPercent:-100", `yPercent:0,duration:0.3,ease:"power3.out"`, b.start);
         to(`#bw${b.index}`, `yPercent:-100,duration:0.25,ease:"power2.in"`, b.end - 0.25);
         to("#stage", `y:0,duration:0.25,ease:"power2.in"`, b.end - 0.25);
-      } else fromTo(`#bw${b.index}`, "scale:1", `scale:1.07,duration:${n(d)},ease:"none"`, b.start);
+      } else if (!b.whole) fromTo(`#bw${b.index}`, "scale:1", `scale:1.07,duration:${n(d)},ease:"none"`, b.start);
       set(`#b${b.index}`, "autoAlpha:0", b.end);
       return `<div id="b${b.index}" class="broll" style="height:${b.split ? 50 : 100}%" data-start="${n(b.start)}" data-duration="${n(d)}"><div id="bw${b.index}" class="layer"><video id="bv${b.index}" src="./broll${b.index}.mp4" data-start="${n(b.start)}" data-duration="${n(d)}" data-media-start="0" muted playsinline></video></div></div>`;
     })
