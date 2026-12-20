@@ -73,26 +73,28 @@ export const BUILT_IN: Record<BuiltInStyle, Recipe> = {
   trim: { ...NATURAL, captions: { ...NATURAL.captions, show: false }, cuts: { ...NATURAL.cuts, pace: "relaxed" } },
 };
 
-const str = { type: "string" } as const;
-const num = { type: "number" } as const;
-const bool = { type: "boolean" } as const;
-const pick = (k: keyof typeof E) => ({ type: "string", enum: [...E[k]] });
-const font = { type: "string", enum: [...FONTS] };
-const obj = (properties: Record<string, unknown>) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
+/**
+ * How Claude hands settings back: a short list of changes, not the whole style. All ~35 settings with their choices made
+ * an answer format the API wouldn't take. applySettings checks every one.
+ */
+export const SETTINGS_SCHEMA = {
+  type: "array",
+  items: { type: "object", additionalProperties: false, required: ["setting", "value"], properties: { setting: { type: "string" }, value: { type: "string" } } },
+} as const;
 
-/** The JSON schema Claude answers in (the API enforces it; clampRecipe still checks every value). */
-export const RECIPE_SCHEMA = obj({
-  captions: obj({ show: bool, y: num, words: num, font, weight: num, size: num, case: pick("case"), color: str, highlight: pick("highlight"), highlight_color: str, highlight_box: bool, background: pick("box"), background_color: str, outline: pick("outline"), shadow: bool, reveal: pick("reveal"), animation: pick("animation") }),
-  title: obj({ show: bool, y: num, seconds: num, font, weight: num, size: num, case: pick("case"), color: str, background: pick("box"), background_color: str }),
-  cuts: obj({ pace: pick("pace"), punch_zoom: pick("some"), zoom: num, slow_push: bool }),
-  cards: obj({ amount: pick("some"), color: str, background_color: str }),
-  broll: obj({ amount: pick("some"), layout: pick("layout") }),
-  look: pick("grade"),
-  sound: obj({ effects: pick("some"), music: pick("music") }),
-});
+const CHOICES = { case: E.case, highlight: E.highlight, background: E.box, outline: E.outline, reveal: E.reveal, animation: E.animation, pace: E.pace, punch_zoom: E.some, amount: E.some, effects: E.some, layout: E.layout, look: E.grade, music: E.music, font: FONTS } as Record<string, readonly string[]>;
+
+/** Every setting by name, with what it can be. */
+export const SETTINGS_LIST = (Object.entries(NATURAL) as [string, unknown][])
+  .flatMap(([group, v]) => (v && typeof v === "object" ? (Object.entries(v) as [string, unknown][]).map(([key, d]) => ({ name: `${group}.${key}`, key, d })) : [{ name: group, key: group, d: v }]))
+  .map(({ name, key, d }) => `${name}: ${CHOICES[key]?.join(" | ") ?? (typeof d === "boolean" ? "true | false" : typeof d === "number" ? "number" : "#RRGGBB")}`)
+  .join("\n");
 
 /** What each setting means, for the prompts. */
-export const RECIPE_GUIDE = `The style settings:
+export const RECIPE_GUIDE = `The style settings. To set one, give its full name and its value as text, like {"setting": "captions.size", "value": "64"}:
+${SETTINGS_LIST}
+
+What they mean:
 - captions: y is the middle of the caption as a fraction of the height (0 top, 1 bottom). words is the most shown at once. size is in pixels on a 1080x1920 frame (a small neat caption is about 44, a normal one 64-80, a huge one 110+). highlight "key_words" colours only important words, "spoken_word" colours each word as it's said. highlight_box puts the colour in a box behind the word. reveal "word_by_word" makes words appear one at a time; "phrase" shows the group together. Colours are #RRGGBB.
 - title: the hook text shown at the start. seconds is how long it stays, 0 means the whole video.
 - cuts: pace "tight" keeps only a short beat between sentences, "natural" leaves a normal breath, "relaxed" only takes out long gaps. punch_zoom is how often the framing jumps closer on a cut, zoom is how close (1.05 to 1.35). slow_push is a slow creep in.
@@ -152,6 +154,25 @@ export function clampRecipe(input: unknown, base: Recipe = NATURAL): Recipe {
     look: one("grade", r.look, b.look),
     sound: { effects: one("some", r.sound?.effects, b.sound.effects), music: one("music", r.sound?.music, b.sound.music) },
   };
+}
+
+/** The style with Claude's changes made. Names it doesn't know and values that don't fit are left out. */
+export function applySettings(changes: unknown, base: Recipe = NATURAL): Recipe {
+  const next = structuredClone(base) as unknown as Record<string, unknown>;
+  for (const c of Array.isArray(changes) ? changes : []) {
+    if (typeof c?.setting !== "string" || typeof c.value !== "string") continue;
+    const [group, key] = c.setting.trim().split(".");
+    const inside = key !== undefined;
+    const holder = inside ? (Object.hasOwn(next, group) ? next[group] : null) : next;
+    const name = inside ? key : group;
+    if (!holder || typeof holder !== "object" || !Object.hasOwn(holder, name)) continue;
+    const at = holder as Record<string, unknown>;
+    const v = c.value.trim();
+    if (typeof at[name] === "boolean") at[name] = /^true$/i.test(v) ? true : /^false$/i.test(v) ? false : at[name];
+    else if (typeof at[name] === "number") at[name] = v && Number.isFinite(Number(v)) ? Number(v) : at[name];
+    else if (typeof at[name] === "string") at[name] = CHOICES[name] ? (CHOICES[name].find((o) => o.toLowerCase() === v.toLowerCase()) ?? at[name]) : v;
+  }
+  return clampRecipe(next, base);
 }
 
 /** The style in a few short tags, for its card. */

@@ -3,7 +3,7 @@
 // nothing can land at a made-up moment or cut a word in half.
 import { H, overlaps, scaleBox, W, FPS, type Box, type SfxKind } from "@/lib/edit/plan";
 import { editedLength, toEdited, type Segment, type Word } from "@/lib/edit/words";
-import { clampRecipe, RECIPE_SCHEMA, type Recipe } from "@/lib/content/recipe";
+import { applySettings, SETTINGS_SCHEMA, type Recipe } from "@/lib/content/recipe";
 
 export const MAX_FINISHED_SECONDS = 180;
 const CLIP_SECONDS = 3.8; // the renderer keeps 4 seconds of a long clip
@@ -37,7 +37,7 @@ export const DIRECTION_SCHEMA = obj({
   zooms: list(int),
   cards: list(obj({ word: int, text: str, sub: str })),
   broll: list(obj({ word: int, clip: int, seconds: { type: "number" } })),
-  recipe: RECIPE_SCHEMA,
+  settings: SETTINGS_SCHEMA,
   summary: str,
   couldnt: list(str),
 });
@@ -65,7 +65,7 @@ export function cleanDirection(raw: unknown, wordCount: number, cutaways: number
     broll: arr(d.broll)
       .filter((b) => ok(b.word) && Number.isInteger(b.clip) && (b.clip as number) >= 0 && (b.clip as number) < cutaways)
       .map((b) => ({ word: b.word as number, clip: b.clip as number, seconds: Math.min(CLIP_SECONDS, Math.max(1, Number(b.seconds) || 2.5)) })),
-    recipe: clampRecipe(d.recipe, base),
+    recipe: applySettings(d.settings, base),
     summary: text(d.summary, 600),
     couldnt: (Array.isArray(d.couldnt) ? d.couldnt : []).map((s) => text(s, 200)).filter(Boolean).slice(0, 6),
   };
