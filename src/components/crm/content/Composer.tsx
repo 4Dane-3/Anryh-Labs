@@ -34,7 +34,7 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
   function begin(file: File): Up {
     const preview = URL.createObjectURL(file);
     previews.current.add(preview);
-    return { id: crypto.randomUUID(), name: file.name, preview, progress: 0, path: null, error: null };
+    return { id: crypto.randomUUID(), name: file.name, preview, progress: 0, step: "uploading", path: null, error: null };
   }
 
   // New files go on the end, in the order they were picked
@@ -44,7 +44,7 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
       const up = begin(file);
       to((c) => [...c, up]);
       const patch = (p: Partial<Up>) => to((c) => c.map((x) => (x.id === up.id ? { ...x, ...p } : x)));
-      uploadVideo(file, (progress) => patch({ progress })).then((r) => patch(r.ok ? { path: r.path, progress: 1 } : { error: r.error }));
+      uploadVideo(file, (progress, step) => patch({ progress, step })).then((r) => patch(r.ok ? { path: r.path, progress: 1 } : { error: r.error }));
     }
   }
   const addClips = (files: File[]) => add(files, setClips, MAX_CLIPS - clips.length);
@@ -89,7 +89,7 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
                 <Upload className="size-5" />
               </span>
               <span className="text-sm font-medium">Drop your clips here</span>
-              <span className="text-[12px] text-fg-muted">or click to choose one or more. MP4, MOV or WebM, up to 500 MB each.</span>
+              <span className="text-[12px] text-fg-muted">or click to choose one or more. MP4, MOV or WebM, up to 500 MB each. Big ones are made smaller first.</span>
             </button>
           )}
         </div>
@@ -144,7 +144,7 @@ export function Composer({ styles, canMake, canLearn }: { styles: ContentStyle[]
         <div className="flex flex-wrap items-center gap-4">
           <Button variant="primary" onClick={go} disabled={!ready || pending} className="h-11 px-6">
             {pending ? <Loader2 className="animate-spin" /> : <Sparkles />}
-            {uploading ? "Uploading…" : "Edit my video"}
+            {uploading ? "Getting your clips ready…" : "Edit my video"}
           </Button>
           {said && (
             <p role="status" className={cn("text-[13px]", said.ok ? "text-good" : "text-bad")}>

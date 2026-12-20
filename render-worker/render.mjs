@@ -16,6 +16,15 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // The person cut-out (job.matte): MediaPipe's selfie segmenter, run by matte.py
 const PYTHON = process.env.MATTE_PYTHON || "python3";
 const MATTE_MODEL = process.env.MATTE_MODEL || join(HERE, "models", "selfie_segmenter.tflite");
+// The most storage takes per file (Supabase's free plan is 50 MB). Raise it with the plan
+const MAX_OUTPUT_MB = Number(process.env.MAX_OUTPUT_MB) || 50;
+
+/** Kilobits a second for the finished file: 18 Mbps, or less when that wouldn't fit in storage. Pure. */
+export function fileRate(seconds, maxMb = MAX_OUTPUT_MB) {
+  const fits = (maxMb * 0.9 * 1024 * 1024 * 8) / 1000 / seconds;
+  const audio = fits < 4000 ? 128 : 320;
+  return { video: Math.max(200, Math.min(18000, Math.floor(fits - audio))), audio };
+}
 
 const ff = (args, timeout = 600_000) => run(FFMPEG, ["-hide_banner", "-loglevel", "error", "-y", ...args], { timeout, maxBuffer: 64 * 1024 * 1024 });
 /** ffmpeg's report (stderr) for an analysis pass. */
@@ -250,9 +259,10 @@ export async function render(job, outFile, log = console.log) {
     const mastered = join(dir, "master.wav");
     await master(premix, mastered);
 
-    // 9. The file: 1080x1920, H.264 about 18 Mbps, AAC 320k
+    // 9. The file: 1080x1920, H.264 about 18 Mbps, AAC 320k. Longer videos get less, so storage takes them
     log("encoding");
-    await ff(["-i", picture, "-i", mastered, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "slow", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", "18M", "-maxrate", "20M", "-bufsize", "36M", "-r", String(fps), "-c:a", "aac", "-b:a", "320k", "-t", seconds.toFixed(3), "-movflags", "+faststart", outFile]);
+    const rate = fileRate(seconds);
+    await ff(["-i", picture, "-i", mastered, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "slow", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", `${rate.video}k`, "-maxrate", `${Math.round(rate.video * 1.11)}k`, "-bufsize", `${rate.video * 2}k`, "-r", String(fps), "-c:a", "aac", "-b:a", `${rate.audio}k`, "-t", seconds.toFixed(3), "-movflags", "+faststart", outFile]);
 
     // Checks on the finished file
     log("checking the file");
@@ -261,7 +271,7 @@ export async function render(job, outFile, log = console.log) {
       // Once more from the finished mix
       const again = join(dir, "master2.wav");
       await master(mastered, again);
-      await ff(["-i", picture, "-i", again, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "320k", "-t", seconds.toFixed(3), "-movflags", "+faststart", `${outFile}.tmp.mp4`]);
+      await ff(["-i", picture, "-i", again, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", `${rate.audio}k`, "-t", seconds.toFixed(3), "-movflags", "+faststart", `${outFile}.tmp.mp4`]);
       await copyFile(`${outFile}.tmp.mp4`, outFile);
       await rm(`${outFile}.tmp.mp4`, { force: true });
       Object.assign(stats, await measure(outFile, fps));

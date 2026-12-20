@@ -7,7 +7,8 @@ Turns an edit plan from the app into a finished ad. The steps:
 3. Render the HyperFrames composition (captions, cards, zooms, cut-aways, loop) at 1080x1920.
 4. Mix the sound: the voice cleaned, music ducked under it, sound effects on their beats, mastered to -14 LUFS
    and -1 dBTP.
-5. Encode at H.264 18 Mbps with AAC 320k.
+5. Encode at H.264 18 Mbps with AAC 320k. Videos past about 20 seconds get less, so the file stays under 50 MB, the most
+   Supabase takes on its free plan. On a bigger plan, set `MAX_OUTPUT_MB`.
 6. Check the file: loudness, peaks, black and frozen frames, and that the last frame matches frame 0.
 
 The CRM Content tab (`docs/crm-content.md`) uses it too, with its own page and a colour look per video (`job.look`).
