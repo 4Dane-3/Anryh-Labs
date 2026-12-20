@@ -80,11 +80,11 @@ export type ContentPlan = {
   eye: { x: number; y: number };
   captions: Caption[];
   title: { text: string; y: number; end: number } | null;
-  shots: { start: number; scale: number }[]; // the framing from each cut on
+  shots: { start: number; scale: number; still?: boolean }[]; // the framing from each cut on (still: a wide clip, which never zooms)
   pushes: { start: number; end: number; to: number }[]; // a smooth move in on a word, and back out
   cards: { start: number; end: number; y: number; text: string; sub: string }[];
-  broll: { index: number; clip: number; start: number; end: number; split: boolean }[];
-  splitShift: number; // how far the speaker moves down in a split
+  broll: { index: number; clip: number; start: number; end: number; split: boolean; whole: boolean; overWide: boolean }[]; // whole: a wide cut-away. overWide: it plays over a wide clip
+  splitShift: number; // how far the speaker moves down in a split (a wide clip moves to the middle of the bottom half)
   sfx: { kind: SfxKind; at: number }[];
 };
 
@@ -124,7 +124,19 @@ export function segmentsFor(words: Word[], kept: number[], maxPause: number, fps
   return out.length ? out : [{ from: 0, to: sourceSeconds }];
 }
 
-export type SourceClip = { seconds: number; words: Word[] }; // one uploaded clip, with word times from its own start
+export type Size = { w: number; h: number };
+// one uploaded clip, with word times from its own start. whole: the size a wide clip is shown at (null fills the frame)
+export type SourceClip = { seconds: number; words: Word[]; whole?: Size | null };
+
+// The most of the height a wide clip takes: it leaves room for a title above and captions below, and fits in half a split
+const WHOLE_HEIGHT = 820;
+/** A clip wider than tall is shown whole, in the middle of the frame over a blur of itself: its size there. Null for the rest, which fill the frame. */
+export function wholeSize(width: number, height: number): Size | null {
+  if (width <= height) return null;
+  const k = Math.min(W / width, WHOLE_HEIGHT / height);
+  const even = (n: number) => Math.max(2, Math.round((n * k) / 2) * 2);
+  return { w: even(width), h: even(height) };
+}
 
 /**
  * The clips laid end to end in the order they were given, which is the order they play. Every word gets one number
@@ -190,7 +202,7 @@ export function fitText(s: string, size: number, width: number, lines: number) {
 
 export const TEXT_WIDTH = W * 0.86;
 
-export function buildContentPlan(input: { clips: SourceClip[]; direction: Direction; faces: Box[] }): ContentPlan {
+export function buildContentPlan(input: { clips: SourceClip[]; direction: Direction; faces: Box[]; cutaways?: (Size | null)[] }): ContentPlan {
   const { direction: d, faces } = input;
   const joined = joinClips(input.clips);
   const { words } = joined;
@@ -207,23 +219,45 @@ export function buildContentPlan(input: { clips: SourceClip[]; direction: Direct
   // under the chin, so a title may sit on the hair and a caption may touch the chin, never the eyes or mouth.
   // With several clips the text keeps one place, so it has to clear the face in all of them.
   const faceBoxes = faces.map((f) => scaleBox(f, eye, biggest)).map((b) => ({ ...b, y: b.y + b.h * 0.22, h: b.h * 0.7 }));
-  const chin = Math.max(0, ...faceBoxes.map((b) => b.y + b.h));
-  const clearOfFace = (y: number, height: number) => !faceBoxes.some((b) => overlaps({ x: W * 0.07, y: y * H - height / 2, w: TEXT_WIDTH, h: height }, b));
+
+  // When each stretch starts in the finished video, and whether it's a wide clip
+  const starts: { t: number; newClip: boolean; wide: boolean }[] = [];
+  let t = 0;
+  for (const [i, c] of cuts.entries()) {
+    starts.push({ t, newClip: i > 0 && cuts[i - 1].clip !== c.clip, wide: !!input.clips[c.clip].whole });
+    t += c.to - c.from;
+  }
+  const swaps = starts.filter((s, i) => i && s.wide !== starts[i - 1].wide).map((s) => s.t);
 
   // Cut-aways first: captions move for a split screen
   const broll: ContentPlan["broll"] = [];
   if (r.broll.amount !== "none") {
     for (const b of [...d.broll].sort((x, y) => x.word - y.word)) {
       if (!isKept.has(b.word)) continue;
-      const start = Math.max(0.5, at(b.word));
-      const end = Math.min(seconds - 0.4, start + b.seconds);
+      const split = r.broll.layout === "split";
+      const whole = !!input.cutaways?.[b.clip];
+      let start = Math.max(0.5, at(b.word));
+      let end = Math.min(seconds - 0.4, start + b.seconds);
+      if (split) {
+        // Wide and vertical clips sit differently in the bottom half, so a split never runs from one into the other
+        const swap = swaps.find((s) => s > start);
+        if (swap !== undefined && swap - start < 0.8) start = swap;
+        end = Math.min(seconds - 0.4, start + b.seconds, swaps.find((s) => s > start) ?? Infinity);
+      }
       if (end - start < 0.8 || (broll.length && start < broll.at(-1)!.end + 0.2)) continue;
-      broll.push({ index: broll.length, clip: b.clip, start, end, split: r.broll.layout === "split" });
+      broll.push({ index: broll.length, clip: b.clip, start, end, split, whole, overWide: !!starts.findLast((s) => s.t <= start + 1e-6)?.wide });
     }
   }
   const inSplit = (t: number) => broll.some((b) => b.split && t >= b.start - 0.01 && t < b.end);
   // In a split the top of the head sits just under the middle of the frame
   const splitShift = Math.max(0, H * 0.56 - (face?.y ?? H * 0.22));
+
+  // Text also stays off a wide picture: all of it may matter, like a screen recording's small print
+  const used = new Set(cuts.map((c) => c.clip));
+  const pictures = [...input.clips.filter((_, i) => used.has(i)).map((c) => c.whole), ...broll.filter((b) => b.whole && !b.split).map((b) => input.cutaways![b.clip])].filter((p) => !!p);
+  const keepOff = [...faceBoxes, ...pictures.map((p) => ({ x: (W - p.w) / 2, y: (H - p.h) / 2 - 12, w: p.w, h: p.h + 24 }))];
+  const lowest = Math.max(0, ...keepOff.map((b) => b.y + b.h));
+  const isClear = (y: number, height: number) => !keepOff.some((b) => overlaps({ x: W * 0.07, y: y * H - height / 2, w: TEXT_WIDTH, h: height }, b));
 
   // Captions: a few words at a time, broken at the end of a sentence or a breath
   const captions: Caption[] = [];
@@ -245,7 +279,7 @@ export function buildContentPlan(input: { clips: SourceClip[]; direction: Direct
     });
     let y = r.captions.y;
     const height = size * 1.15 * 2;
-    if (!clearOfFace(y, height)) y = [...[0.02, 0.05, 0.08].map((n) => (chin + height / 2) / H + n), 0.84, 0.8].find((v) => v <= 0.86 && clearOfFace(v, height)) ?? 0.84;
+    if (!isClear(y, height)) y = [...[0.02, 0.05, 0.08].map((n) => (lowest + height / 2) / H + n), 0.84, 0.8].find((v) => v <= 0.86 && isClear(v, height)) ?? 0.84;
     const hot = new Set(d.emphasis);
     groups.forEach((g, k) => {
       const start = at(g[0]);
@@ -264,29 +298,28 @@ export function buildContentPlan(input: { clips: SourceClip[]; direction: Direct
 
   const capY = captions.find((c) => c.y !== 0.5)?.y ?? null;
   const spot = (wanted: number, height: number) => {
-    const clear = (y: number) => y * H - height / 2 >= H * 0.07 && y * H + height / 2 <= H * 0.92 && clearOfFace(y, height) && (capY === null || Math.abs(y - capY) * H > height / 2 + r.captions.size * 1.3);
+    const clear = (y: number) => y * H - height / 2 >= H * 0.07 && y * H + height / 2 <= H * 0.92 && isClear(y, height) && (capY === null || Math.abs(y - capY) * H > height / 2 + r.captions.size * 1.3);
     return [wanted, 0.15, 0.12, 0.2, 0.25, 0.82, 0.88, 0.6].find(clear) ?? null;
   };
   let title: ContentPlan["title"] = null;
   if (r.title.show && d.hook) {
     const h = fitText(d.hook, r.title.size, TEXT_WIDTH, 3).height + 40;
     title = { text: cased(d.hook, r.title.case), y: spot(r.title.y, h) ?? 0.13, end: r.title.seconds === 0 ? seconds : Math.min(seconds, Math.max(1.2, r.title.seconds)) };
+    // A wide cut-away in the top half sits where the title is: the title leaves as it comes in
+    const arrives = broll.find((b) => b.split && b.whole)?.start ?? seconds;
+    if (r.title.seconds !== 0 && arrives >= 1.2) title.end = Math.min(title.end, arrives);
   }
 
   // Framing: a jump closer on cuts, and a smooth move in on the words Claude picked
-  const starts: { t: number; newClip: boolean }[] = [];
-  let t = 0;
-  for (const [i, c] of cuts.entries()) {
-    starts.push({ t, newClip: i > 0 && cuts[i - 1].clip !== c.clip });
-    t += c.to - c.from;
-  }
-  const shots: ContentPlan["shots"] = [{ start: 0, scale: 1 }];
+  // (never in a wide clip: closer would push its sides out of view)
+  const opening = (start: number, wide: boolean) => ({ start, scale: 1, ...(wide ? { still: true } : {}) });
+  const shots: ContentPlan["shots"] = [opening(0, starts[0].wide)];
   const gap = r.cuts.punch_zoom === "lots" ? 0.9 : 2.6;
-  for (const { t: s, newClip } of starts.slice(1)) {
+  for (const { t: s, newClip, wide } of starts.slice(1)) {
     const last = shots.at(-1)!;
     // A new clip always opens on its own framing
-    if (newClip) shots.push({ start: s, scale: 1 });
-    else if (r.cuts.punch_zoom !== "none") {
+    if (newClip) shots.push(opening(s, wide));
+    else if (!wide && r.cuts.punch_zoom !== "none") {
       if (s - last.start >= gap && seconds - s > 0.5) shots.push({ start: s, scale: last.scale === 1 ? r.cuts.zoom : 1 });
     }
   }
@@ -296,8 +329,8 @@ export function buildContentPlan(input: { clips: SourceClip[]; direction: Direct
     const start = at(i);
     const shot = shots.findLast((s) => s.start <= start + 0.01)!;
     const nextShot = shots.find((s) => s.start > start + 0.01)?.start ?? seconds;
-    // Already close, too near the last one, or no time left in the shot
-    if (shot.scale > 1 || (pushes.length && start < pushes.at(-1)!.end + 0.8) || nextShot - start < 0.7) continue;
+    // A wide clip, already close, too near the last one, or no time left in the shot
+    if (shot.still || shot.scale > 1 || (pushes.length && start < pushes.at(-1)!.end + 0.8) || nextShot - start < 0.7) continue;
     pushes.push({ start, end: Math.min(nextShot, start + 1.8), to: r.cuts.zoom });
   }
 

@@ -70,6 +70,10 @@ const LOOKS = {
   black_and_white: "hue=s=0,curves=master='0/0 0.25/0.21 0.5/0.5 0.75/0.8 1/1'",
 };
 const FRAME = (fps) => `scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps=${fps},setsar=1`;
+// A wide clip shown whole: the picture at the size the app worked out, in the middle, over a soft dark blur of itself
+const WHOLE = (fps, { w, h }) =>
+  `fps=${fps},setsar=1,split[bg][fg];[bg]scale=108:192:force_original_aspect_ratio=increase,crop=108:192,gblur=sigma=5,colorchannelmixer=rr=0.45:gg=0.45:bb=0.45,scale=1080:1920:flags=bicubic[soft];[fg]scale=${Number(w)}:${Number(h)}:flags=lanczos[pic];[soft][pic]overlay=(W-w)/2:(H-h)/2,setsar=1`;
+const framed = (fps, whole) => (whole ? WHOLE(fps, whole) : FRAME(fps));
 
 const SFX_VOLUME = { hit: 0.5, click: 0.3, whoosh: 0.32, pop: 0.22, swoosh: 0.3, riser: 0.35, ding: 0.26 };
 
@@ -92,11 +96,11 @@ async function loudness(file) {
  * frame rate with exactly as much sound as picture (silence where a clip has none), so nothing drifts after a join
  * and phone, screen and camera clips can be mixed. One clip is opened at a time.
  */
-async function joinClips(job, dir, video, voice, grade) {
+async function joinClips(job, clips, dir, video, voice, grade) {
   const fps = job.fps;
   const runs = []; // neighbouring stretches of the same clip
   for (const s of job.segments) {
-    if (!job.media.clips[s.clip]) throw new Error("A stretch points at a clip that isn't there");
+    if (!clips[s.clip]) throw new Error("A stretch points at a clip that isn't there");
     if (runs.at(-1)?.clip === s.clip) runs.at(-1).stretches.push(s);
     else runs.push({ clip: s.clip, stretches: [s] });
   }
@@ -106,7 +110,7 @@ async function joinClips(job, dir, video, voice, grade) {
     const { hasAudio } = await info(src);
     const n = r.stretches.length;
     const each = (p) => r.stretches.map((_, k) => `[${p}${k}]`).join("");
-    const parts = [`[0:v]${FRAME(fps)},tpad=stop_mode=clone:stop_duration=1,split=${n}${each("s")}`, `[${hasAudio ? "0" : "1"}:a]aresample=48000,aformat=channel_layouts=stereo,apad,asplit=${n}${each("t")}`];
+    const parts = [`[0:v]${framed(fps, clips[r.clip].whole)},tpad=stop_mode=clone:stop_duration=1,split=${n}${each("s")}`, `[${hasAudio ? "0" : "1"}:a]aresample=48000,aformat=channel_layouts=stereo,apad,asplit=${n}${each("t")}`];
     r.stretches.forEach((s, k) => {
       const [a, b] = [Math.round(s.from * fps), Math.round(s.to * fps)];
       const d = (b - a) / fps;
@@ -132,13 +136,16 @@ export async function render(job, outFile, log = console.log) {
   try {
     // 1. Media in
     log("downloading media");
-    const clips = job.media.clips ?? null; // several clips that play one after the other; else one talking video
-    if (clips) for (const [i, u] of clips.entries()) await download(u, join(dir, `clip${i}-src.mp4`));
+    // Clips that play one after the other, else one talking video. `parts` says which to show whole ({ url, whole });
+    // it has its own name so a worker from before it turns the job down instead of cropping the sides off
+    const clips = job.media.parts ?? job.media.clips?.map((url) => ({ url })) ?? null;
+    const broll = job.media.broll.map((b) => (typeof b === "string" ? { url: b } : b));
+    if (clips) for (const [i, c] of clips.entries()) await download(c.url, join(dir, `clip${i}-src.mp4`));
     else {
       await download(job.media.talk, join(dir, "talk-src.mp4"));
       if (!(await info(join(dir, "talk-src.mp4"))).hasAudio) throw new Error("The talking video has no sound");
     }
-    await Promise.all(job.media.broll.map((u, i) => download(u, join(dir, `broll${i}-src.mp4`))));
+    await Promise.all(broll.map((b, i) => download(b.url, join(dir, `broll${i}-src.mp4`))));
     const fontFiles = await Promise.all(job.fonts.map((f) => download(f.url, join(project, "fonts", f.file)).then(() => true, () => false)));
     let logoName = null;
     if (job.media.logo) {
@@ -157,7 +164,7 @@ export async function render(job, outFile, log = console.log) {
 
     // 2-3. Tight cut and grade: the kept stretches joined, a 5ms audio fade at every cut so nothing clicks
     log(`cutting ${job.segments.length} stretches and grading`);
-    if (clips) await joinClips(job, dir, join(project, "talk.mp4"), join(dir, "voice.wav"), grade);
+    if (clips) await joinClips(job, clips, dir, join(project, "talk.mp4"), join(dir, "voice.wav"), grade);
     else {
       const parts = job.segments.map((s, i) => {
         const d = s.to - s.from;
@@ -178,12 +185,13 @@ export async function render(job, outFile, log = console.log) {
 
     // The job clips: same frame, same grade, exposure matched to the talking video so cuts don't flicker
     const talkY = await meanLuma(join(project, "talk.mp4"));
-    for (const [i] of job.media.broll.entries()) {
+    for (const [i, { whole }] of broll.entries()) {
       const y = await meanLuma(join(dir, `broll${i}-src.mp4`));
-      const lift = talkY !== null && y !== null ? Math.max(-0.08, Math.min(0.08, (talkY - y) / 255)) : 0;
+      // (a picture on a dark background can't be compared that way)
+      const lift = talkY !== null && y !== null && !whole && !clips?.some((c) => c.whole) ? Math.max(-0.08, Math.min(0.08, (talkY - y) / 255)) : 0;
       // A real clip from the roofer can be long: skip its shaky first second and keep 4 seconds
       const long = ((await info(join(dir, `broll${i}-src.mp4`))).seconds ?? 0) > 5;
-      await ff([...(long ? ["-ss", "1", "-t", "4"] : []), "-i", join(dir, `broll${i}-src.mp4`), "-vf", `${FRAME(fps)},eq=brightness=${lift.toFixed(3)},${grade},format=yuv420p`, "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "16", join(project, `broll${i}.mp4`)]);
+      await ff([...(long ? ["-ss", "1", "-t", "4"] : []), "-i", join(dir, `broll${i}-src.mp4`), "-vf", `${framed(fps, whole)},eq=brightness=${lift.toFixed(3)},${grade},format=yuv420p`, "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "16", join(project, `broll${i}.mp4`)]);
     }
 
     // 4-6. The composition

@@ -72,7 +72,7 @@ createServer(async (req, res) => {
   } catch {
     return res.writeHead(400).end();
   }
-  if (!job.jobId || !job.html || !(job.media?.talk || job.media?.clips?.length) || !job.upload || !job.callback || !Array.isArray(job.segments)) return res.writeHead(400).end();
+  if (!job.jobId || !job.html || !(job.media?.talk || job.media?.clips?.length || job.media?.parts?.length) || !job.upload || !job.callback || !Array.isArray(job.segments)) return res.writeHead(400).end();
   if (running?.jobId === job.jobId || queue.some((j) => j.jobId === job.jobId)) {
     res.writeHead(202, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ queued: true, duplicate: true }));
