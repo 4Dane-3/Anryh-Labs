@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RoomEvent, type Room } from "livekit-client";
-import { Backlog, heard, isStage, parseTip, theirWords, type Line, type Live, type Side, type Stage, type Tip } from "@/lib/room/core";
-import { AudioMix, soundOf } from "@/components/room/audio";
-import { roomApi } from "@/components/room/ui";
+import { Backlog, heard, isClear, isStage, parseTip, theirWords, type Line, type Live, type Side, type Stage, type Tip } from "@/lib/room/core";
+import { AudioMix, type Ears } from "@/components/room/mix";
 
-// The coach's ears and voice, in the host's browser only. Each side of the call is transcribed on its own, so it
+// The coach's ears and voice, in our browser only: in the video room, and on phone calls from the CRM. Each side of the call is transcribed on its own, so it
 // always knows who said what. When they pause, Claude gets the conversation and answers with a line to say.
 
 const LISTEN = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
-const EVENTS = [RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ParticipantDisconnected] as const;
 
 export type Brief = { pass: string; about: string; plan: string };
 export type Told = Tip & { id: number };
@@ -31,13 +28,11 @@ const base64 = (bufs: ArrayBuffer[]) => {
 };
 
 /** Streams one side of the call to live transcription, reconnecting if it drops. Returns how to stop. */
-function listen(room: Room, ctx: AudioContext, side: Side, api: string, on: { partial: (t: string) => void; line: (t: string) => void; trouble: (why: string | null) => void }) {
+function listen(ears: Ears, ctx: AudioContext, side: Side, on: { partial: (t: string) => void; line: (t: string) => void; trouble: (why: string | null) => void }) {
   const mix = new AudioMix(ctx);
   const tap = new AudioWorkletNode(ctx, "room-pcm", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
   mix.out.connect(tap);
-  const sync = () => mix.set(soundOf(room, side));
-  sync();
-  EVENTS.forEach((e) => room.on(e, sync));
+  const unfollow = ears.follow(side, (tracks) => mix.set(tracks));
 
   const sound = new Backlog<ArrayBuffer>(KEEP);
   let gone = false;
@@ -51,7 +46,7 @@ function listen(room: Room, ctx: AudioContext, side: Side, api: string, on: { pa
     timer = setTimeout(connect, Math.min(15_000, 1000 * 2 ** (fails - 1)));
   };
   const connect = async () => {
-    const r = await roomApi<{ token: string }>(api, { op: "listen" });
+    const r = await ears.token();
     if (gone) return;
     if (!r.ok) {
       on.trouble(r.error);
@@ -97,27 +92,36 @@ function listen(room: Room, ctx: AudioContext, side: Side, api: string, on: { pa
     s?.close();
     tap.port.onmessage = null;
     tap.disconnect();
+    unfollow();
     mix.close();
-    EVENTS.forEach((e) => void room.off(e, sync));
   };
 }
 
-export function useCoach(room: Room, meetingId: string, api: string, brief: Brief | null, on: boolean) {
-  const key = `room-talk:${meetingId}`;
-  const noteKey = `room-notes:${meetingId}`;
+/**
+ * id: the call, whose conversation survives a refresh. url: who answers. opens: also give an opening line, before
+ * anyone has spoken.
+ */
+export function useCoach({ id: callId, url, ears, brief, on, opens }: { id: string; url: string; ears: Ears; brief: Brief | null; on: boolean; opens: boolean }) {
+  const key = `room-talk:${callId}`;
+  const noteKey = `room-notes:${callId}`;
   const [lines, setLines] = useState<Line[]>(() => saved(key, []));
   const [live, setLive] = useState<Live>({ us: null, them: null });
   const [tips, setTips] = useState<Told[]>([]); // newest first
+  const [cleared, setCleared] = useState(false); // the newest tip has been dealt with
   const [notes, setNotes] = useState<string[]>(() => saved(noteKey, [])); // what we told the coach during the call
   const [picked, setPicked] = useState<Stage | null>(null); // null = the coach works it out
   const [thinking, setThinking] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
   // The same, for code that runs between redraws
-  const now = useRef({ lines, live, notes, picked, given: [] as string[], answered: "" });
+  const now = useRef({ lines, live, notes, picked, given: [] as string[], up: false, answered: "" });
   const job = useRef<{ stop: AbortController; spoke: boolean } | null>(null);
   const again = useRef(false);
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  const clear = useCallback(() => {
+    now.current.up = false;
+    setCleared(true);
+  }, []);
   const think = useCallback(
     async (why: Why) => {
       if (!brief) return;
@@ -126,7 +130,7 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
         again.current = true;
         return;
       }
-      const { lines, live, notes, picked, given } = now.current;
+      const { lines, live, notes, picked, given, up } = now.current;
       const talk = heard(lines, live);
       const latest = theirWords(talk);
       if (why === "heard" && latest === now.current.answered) return; // the same words, now marked as finished
@@ -141,14 +145,16 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
         const tip = parseTip(raw);
         if (!tip || job.current !== mine) return;
         mine.spoke = true;
+        now.current.up = true;
+        setCleared(false);
         setTips((all) => [{ ...tip, id }, ...all.filter((t) => t.id !== id)].slice(0, 20));
         return tip;
       };
       try {
-        const res = await fetch(`/api/room/coach/${meetingId}`, {
+        const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...brief, lines: talk.map(({ who, text }) => ({ who, text })), now: given.at(-1), given: given.slice(-7, -1), notes, stage: picked, why }),
+          body: JSON.stringify({ ...brief, lines: talk.map(({ who, text }) => ({ who, text })), now: up ? given.at(-1) : undefined, given: up ? given.slice(-7, -1) : given.slice(-6), notes, stage: picked, why }),
           signal: mine.stop.signal,
         });
         if (!res.ok || !res.body) {
@@ -167,6 +173,7 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
         }
         const tip = show(raw);
         if (tip) given.push(tip.say);
+        else if (job.current === mine && isClear(raw)) clear();
       } catch (e) {
         if ((e as Error).name !== "AbortError" && job.current === mine) setTrouble("The coach lost its connection. It'll try again on the next thing they say.");
       } finally {
@@ -177,7 +184,7 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
         }
       }
     },
-    [brief, meetingId],
+    [brief, url, clear],
   );
 
   const soon = useCallback(
@@ -230,7 +237,7 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
     const stops: (() => void)[] = [];
     const ctx = new AudioContext();
     const state = now.current;
-    if (!state.lines.length) void handlers.current.think("start"); // something to open with, before anyone speaks
+    if (opens && !state.lines.length) void handlers.current.think("start"); // something to open with, before anyone speaks
     void (async () => {
       try {
         await ctx.audioWorklet.addModule("/room-pcm.js");
@@ -241,7 +248,7 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
       }
       if (gone) return;
       void ctx.resume();
-      for (const side of ["us", "them"] as const) stops.push(listen(room, ctx, side, api, { partial: (t) => handlers.current.speaking(side, t), line: (t) => handlers.current.add(side, t), trouble: setTrouble }));
+      for (const side of ["us", "them"] as const) stops.push(listen(ears, ctx, side, { partial: (t) => handlers.current.speaking(side, t), line: (t) => handlers.current.add(side, t), trouble: setTrouble }));
     })();
     return () => {
       gone = true;
@@ -252,7 +259,7 @@ export function useCoach(room: Room, meetingId: string, api: string, brief: Brie
       state.live = { us: null, them: null };
       setLive(state.live);
     };
-  }, [on, brief, room, api]);
+  }, [on, brief, ears, opens]);
 
-  return { talk: heard(lines, live), tips, notes, picked, thinking, trouble, help: () => void think("help"), tell, pick };
+  return { talk: heard(lines, live), tips, cleared, clear, notes, picked, thinking, trouble, help: () => void think("help"), tell, pick };
 }

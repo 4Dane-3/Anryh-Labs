@@ -84,11 +84,11 @@ export function coachPassOk(meetingId: string, pass: unknown): boolean {
 /** The coach needs ears (ElevenLabs live transcription) and a brain (Claude). */
 export const coachReady = () => !!process.env.ELEVENLABS_API_KEY?.trim() && !!process.env.ANTHROPIC_API_KEY?.trim();
 
-/** A one-use key for the browser to stream one side of the call to ElevenLabs. Ours never leaves the server. */
-export async function listenToken(): Promise<string | null> {
-  const res = await fetch("https://api.elevenlabs.io/v1/single-use-token/realtime_scribe", { method: "POST", headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY!.trim() }, signal: AbortSignal.timeout(10_000) });
+/** A one-use key for the browser to stream one side of the call to ElevenLabs. The real key never leaves the server. */
+export async function listenToken(key = process.env.ELEVENLABS_API_KEY!.trim()): Promise<string | null> {
+  const res = await fetch("https://api.elevenlabs.io/v1/single-use-token/realtime_scribe", { method: "POST", headers: { "xi-api-key": key }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) {
-    console.error("room: no transcription token", res.status, (await res.text()).slice(0, 200));
+    console.error("coach: no transcription token", res.status, (await res.text()).slice(0, 200));
     return null;
   }
   return ((await res.json()) as { token?: string }).token ?? null;

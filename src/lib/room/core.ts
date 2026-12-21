@@ -161,8 +161,11 @@ export const STAGES = { discovery: "Discovery", process: "Our process", close: "
 export type Stage = keyof typeof STAGES;
 export const isStage = (v: unknown): v is Stage => typeof v === "string" && Object.hasOwn(STAGES, v);
 export type TipKind = "ask" | "objection" | "question" | "signal" | "tip";
-export type Tip = { kind: TipKind; stage: Stage | null; say: string; why: string };
+export type Tip = { kind: TipKind; stage: Stage | null; say: string; why: string; /** Which objection, when the coach names it */ name?: string };
 const KINDS: TipKind[] = ["ask", "objection", "question", "signal", "tip"];
+const isKind = (v: string): v is TipKind => (KINDS as string[]).includes(v);
+/** The coach says what was on screen has been dealt with. */
+export const isClear = (raw: string) => /^\W*clear\b/i.test(raw);
 
 /**
  * Reads the coach's answer, also while it's still arriving: the stage and kind on the first line, what to say on the
@@ -171,9 +174,10 @@ const KINDS: TipKind[] = ["ask", "objection", "question", "signal", "tip"];
 export function parseTip(raw: string): Tip | null {
   const [first = "", say = "", ...rest] = raw.trimStart().split("\n").map((l) => l.trim()).filter(Boolean);
   const words = first.toLowerCase().split(/[^a-z]+/);
-  const kind = KINDS.find((k) => words.includes(k));
+  const kind = words.find(isKind);
   if (!kind || !say) return null;
-  return { kind, stage: words.find(isStage) ?? null, say: say.replace(/^["“]|["”]$/g, ""), why: rest.join(" ") };
+  const name = first.match(new RegExp(`${kind}\\W*:\\W*(\\w.*)`, "i"))?.[1].replace(/[\s*.]+$/, "").slice(0, 60);
+  return { kind, stage: words.find(isStage) ?? null, say: say.replace(/^["“]|["”]$/g, ""), why: rest.join(" "), ...(name ? { name } : {}) };
 }
 
 export type Live = Record<Side, { text: string; at: number } | null>;

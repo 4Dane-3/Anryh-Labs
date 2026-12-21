@@ -1,5 +1,5 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 // Encrypts an agency's own API keys (its ElevenLabs key) before they're stored, so a database export alone
 // doesn't hand them out. AES-256-GCM with a key from CRM_SECRETS_KEY, else derived from the service role key
@@ -30,4 +30,17 @@ export function openSecret(sealed: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+const sign = (purpose: string, text: string) => createHmac("sha256", key()).update(`${purpose}:${text}`).digest("base64url");
+
+/** A signed pass the browser can hand back later, so we know we made it without asking the database. No spaces or "~" in the text. */
+export const signPass = (purpose: string, text: string) => `${text}~${sign(purpose, text)}`;
+/** What the pass says, or null if we didn't make it. */
+export function openPass(purpose: string, pass: unknown): string | null {
+  const [text, sig, more] = typeof pass === "string" ? pass.split("~") : [];
+  if (!text || !sig || more !== undefined) return null;
+  const want = Buffer.from(sign(purpose, text));
+  const got = Buffer.from(sig);
+  return want.length === got.length && timingSafeEqual(want, got) ? text : null;
 }

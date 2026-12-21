@@ -258,7 +258,7 @@ export function ClientDetail({ client, notes, meetings, tasks, columns, settings
         </div>
       </div>
 
-      <CallBar ctl={phoneCall} label={label} phone={client.phone} />
+      <CallBar ctl={phoneCall} label={label} phone={client.phone} coach={calling.coach} />
       {outcomeFor && <OutcomeDialog open meetingId={outcomeFor.id} label={clientLabel(client)} onClose={() => setOutcomeFor(null)} />}
       <ClientForm open={modal === "edit"} onClose={() => setModal(null)} client={client} timezone={settings.timezone} />
       <DemoCallDialog open={modal === "demo"} onClose={() => setModal(null)} client={client} voice={voice} />

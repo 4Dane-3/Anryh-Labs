@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { motion } from "framer-motion";
-import { AudioLines, CalendarDays, Clapperboard, LayoutDashboard, LogOut, Settings, Shield, Users, Video } from "lucide-react";
+import { AudioLines, CalendarDays, Clapperboard, LayoutDashboard, LogOut, MessageCircleQuestion, Settings, Shield, Users, Video } from "lucide-react";
 import { OMNI_TITLE } from "@/lib/crm/access";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { AnryhMark } from "@/components/brand/AnryhMark";
@@ -14,6 +14,7 @@ import { DemoCallDialog, type DemoVoice } from "@/components/admin/crm/DemoCallD
 
 const NAV = [
   { href: "/crm/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/crm/ask", label: "Ask Migz", icon: MessageCircleQuestion },
   { href: "/crm/clients", label: "Clients", icon: Users },
   { href: "/crm/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/crm/meeting-room", label: "Meeting Room", icon: Video },

@@ -24,21 +24,23 @@ const STUCK_MS = { learning: 10 * 60_000, planning: 10 * 60_000, rendering: 90 *
 export type ContentKeys = { eleven: string; createMessage: CreateMessage };
 
 /**
- * Whose ElevenLabs (transcript) and Anthropic (decisions) keys an agency's videos use: Anryh Labs' own for Anryh
- * Labs, else the agency's, from its Calling settings or the Content tab. Null while one is missing.
+ * Whose ElevenLabs (speech to text) and Anthropic keys an agency's work runs on: Anryh Labs' own for Anryh Labs, else
+ * the agency's, from its Calling settings or the Content tab. Each is null while it's missing.
  */
-export async function contentKeys(agencyId: string, isHome: boolean): Promise<ContentKeys | null> {
-  if (isHome) {
-    const eleven = process.env.ELEVENLABS_API_KEY?.trim();
-    return eleven && process.env.ANTHROPIC_API_KEY ? { eleven, createMessage: createMessageFor({ writeUp: "env" } as CallingConfig) } : null;
-  }
+export async function aiKeys(agencyId: string, isHome: boolean): Promise<{ eleven: string | null; createMessage: CreateMessage | null; /** Claude's key itself, "env" for ours */ claude: "env" | { apiKey: string } | null }> {
+  if (isHome) return { eleven: process.env.ELEVENLABS_API_KEY?.trim() || null, createMessage: process.env.ANTHROPIC_API_KEY ? createMessageFor({ writeUp: "env" } as CallingConfig) : null, claude: process.env.ANTHROPIC_API_KEY ? "env" : null };
   const [calling, { data }] = await Promise.all([callingForAgency(agencyId).catch(() => null), supabaseAdmin.from("crm_agency_content").select("elevenlabs_key_enc, anthropic_key_enc").eq("agency_id", agencyId).maybeSingle()]);
-  const eleven = openSecret(data?.elevenlabs_key_enc) ?? calling?.eleven ?? null;
   const own = openSecret(data?.anthropic_key_enc);
   const writeUp = own ? { apiKey: own } : (calling?.writeUp ?? null);
   // Never fall through to our key for another agency
-  if (!eleven || !writeUp || writeUp === "env") return null;
-  return { eleven, createMessage: createMessageFor({ writeUp } as CallingConfig) };
+  const claude = writeUp === "env" ? null : writeUp;
+  return { eleven: openSecret(data?.elevenlabs_key_enc) ?? calling?.eleven ?? null, createMessage: claude && createMessageFor({ writeUp: claude } as CallingConfig), claude };
+}
+
+/** Both keys, which a video needs (transcript and decisions). Null while one is missing. */
+export async function contentKeys(agencyId: string, isHome: boolean): Promise<ContentKeys | null> {
+  const { eleven, createMessage } = await aiKeys(agencyId, isHome);
+  return eleven && createMessage ? { eleven, createMessage } : null;
 }
 
 async function signed(paths: string[]): Promise<Map<string, string>> {
