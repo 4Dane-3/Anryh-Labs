@@ -64,6 +64,16 @@ The **Call** button appears once all of these are set. Then run migration `supab
 - While on a call: mute, a keypad for phone menus ("press 1 for the front desk"), and hang up.
 - The call shows in the Calls panel straight away. The recording lands a few seconds after you hang up.
 
+## Objection coach (live, during the call)
+
+While a call placed from the CRM is on, a card above the call bar listens for pushback. When the client objects, asks something hard or sounds ready, it shows what kind of moment it is, a line to say and how to handle it. Otherwise it stays quiet. Only the salesperson sees it.
+
+- **Needs** an ElevenLabs key and a Claude key: `ELEVENLABS_API_KEY` and `ANTHROPIC_API_KEY` for Anryh Labs, the agency's own from Settings → Calling for everyone else. Without both, the card doesn't show.
+- **The answers** are in CRM Settings → Objection coach; owners edit them. They're saved in `crm_settings.objection_playbook` (migration `20270119000000_crm_objection_playbook.sql`). Empty means the built-in ones in `src/lib/crm/call-coach-core.ts`: change those together with `docs/sales/clinic-cold-call-script.md`. They leave out our price on purpose.
+- **How it works:** the browser sends each side of the call to ElevenLabs live transcription with a one-use key. When the client pauses, `/api/crm/call/coach` streams Claude's answer. The rules are `CALL_COACH_SYSTEM` in `src/lib/crm/call-coach.ts`. The listening code is shared with the video room (`src/components/room/coach.ts`).
+- **Cost:** two live transcriptions for as long as the call is connected, voicemail and hold music included, plus a small Claude call each time the client pauses (logged in `model_calls` as `call_coach`). "Turn off" on the card stops both, and that browser remembers it.
+- Nothing it hears or suggests is saved. Call notes still come from the recording.
+
 ## Call notes (transcript, summary, tasks, Slack reminders)
 
 After each recorded call, within a minute or so:

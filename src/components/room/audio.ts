@@ -1,31 +1,7 @@
-import { Track, type Participant, type Room } from "livekit-client";
+import { RoomEvent, Track, type Participant, type Room } from "livekit-client";
 import { isHostIdentity } from "@/lib/room/core";
-
-/** Several people's sound as one, following them as they mute, unmute, join and leave. */
-export class AudioMix {
-  readonly out: GainNode;
-  private on = new Map<MediaStreamTrack, MediaStreamAudioSourceNode>();
-  constructor(readonly ctx: AudioContext) {
-    this.out = ctx.createGain();
-  }
-  set(tracks: MediaStreamTrack[]) {
-    for (const [t, node] of this.on) {
-      if (tracks.includes(t)) continue;
-      node.disconnect();
-      this.on.delete(t);
-    }
-    for (const t of tracks) {
-      if (this.on.has(t) || t.readyState === "ended") continue;
-      const node = this.ctx.createMediaStreamSource(new MediaStream([t]));
-      node.connect(this.out);
-      this.on.set(t, node);
-    }
-  }
-  close() {
-    this.set([]);
-    this.out.disconnect();
-  }
-}
+import type { Ears } from "@/components/room/mix";
+import { roomApi } from "@/components/room/ui";
 
 export const peopleIn = (room: Room): Participant[] => [...room.remoteParticipants.values(), room.localParticipant];
 
@@ -36,3 +12,16 @@ export function soundOf(room: Room, side: "all" | "us" | "them"): MediaStreamTra
     .flatMap((p) => [Track.Source.Microphone, ...(side === "all" ? [Track.Source.ScreenShareAudio] : [])].map((s) => p.getTrackPublication(s)))
     .flatMap((pub) => (pub?.track && !pub.isMuted ? [pub.track.mediaStreamTrack] : []));
 }
+
+const EVENTS = [RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ParticipantDisconnected] as const;
+
+/** What the coach hears in a video room. */
+export const roomEars = (room: Room, api: string): Ears => ({
+  follow(side, set) {
+    const sync = () => set(soundOf(room, side));
+    sync();
+    EVENTS.forEach((e) => room.on(e, sync));
+    return () => EVENTS.forEach((e) => void room.off(e, sync));
+  },
+  token: () => roomApi<{ token: string }>(api, { op: "listen" }),
+});

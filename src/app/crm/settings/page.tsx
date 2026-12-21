@@ -6,6 +6,8 @@ import { listMembers } from "@/lib/crm/team";
 import { actorOf, memberViews } from "@/lib/crm/access-view";
 import { getAgencyVoice } from "@/lib/crm/voice";
 import { getCallingStatus } from "@/lib/crm/calling";
+import { getPlaybook } from "@/lib/crm/call-coach";
+import { aiKeys } from "@/lib/content/data";
 import { getEmailStatus } from "@/lib/crm/email-sending";
 import { slackInvite } from "@/lib/crm/slack";
 import { CRM_PAGE } from "@/lib/crm/page-frame";
@@ -15,7 +17,7 @@ export const metadata = { title: "Settings · CRM" };
 
 export default async function CrmSettingsPage() {
   const ctx = await requireTab("settings");
-  const [members, settings, voice, calling, email] = await Promise.all([listMembers(ctx.agency.id), getSettings(ctx.agency.id), getAgencyVoice(ctx.agency.id), getCallingStatus(ctx.agency.id, ctx.agency.is_home), getEmailStatus(ctx.agency.id, ctx.agency.is_home)]);
+  const [members, settings, voice, calling, email, playbook, keys] = await Promise.all([listMembers(ctx.agency.id), getSettings(ctx.agency.id), getAgencyVoice(ctx.agency.id), getCallingStatus(ctx.agency.id, ctx.agency.is_home), getEmailStatus(ctx.agency.id, ctx.agency.is_home), getPlaybook(ctx.agency.id, ctx.agency.is_home), aiKeys(ctx.agency.id, ctx.agency.is_home)]);
   return (
     <div className={`${CRM_PAGE} space-y-6`}>
       <PageHead eyebrow="CRM" title="Settings" description={<>Your name signs the emails you send, and Migz pings you in Slack. Owners manage the agency, its team, email, calling and its voice agent.</>} />
@@ -28,6 +30,7 @@ export default async function CrmSettingsPage() {
         voice={voice}
         calling={calling}
         email={email}
+        playbook={{ ...playbook, keys: !!keys.eleven && !!keys.claude }}
         visiting={ctx.visiting}
         members={memberViews(actorOf(ctx), members)}
         omni={ctx.omni}

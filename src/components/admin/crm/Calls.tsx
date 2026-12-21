@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { AudioLines, Grid3x3, Loader2, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
@@ -9,6 +9,7 @@ import { Button, EmptyState, Panel, PanelHeader } from "@/components/dashboard/u
 import { callStatusLabel, clock, type CrmCall } from "@/lib/crm/calls-core";
 import { cn } from "@/lib/utils";
 import { createNoiseGate, gateSaved, saveGate, type NoiseGate } from "@/lib/crm/noise-gate";
+import { CallCoach } from "@/components/admin/crm/CallCoach";
 import { CallRecording } from "@/components/admin/crm/CallRecording";
 
 // Calling a client from the browser (Twilio Voice) and replaying past calls. The browser asks /api/crm/call/token
@@ -18,7 +19,7 @@ import { CallRecording } from "@/components/admin/crm/CallRecording";
 type Phase = "idle" | "connecting" | "ringing" | "live" | "ended";
 
 /** setup: calling isn't connected for this agency and the viewer is an owner, so point them at Settings → Calling */
-export type CallingView = { enabled: boolean; ready: boolean; calls: CrmCall[]; setup?: boolean };
+export type CallingView = { enabled: boolean; ready: boolean; calls: CrmCall[]; setup?: boolean; /** Both keys are there, so the objection coach can listen */ coach?: boolean };
 
 export function useCrmCall(clientId: string) {
   const router = useRouter();
@@ -31,6 +32,9 @@ export function useCrmCall(clientId: string) {
   const [gateOn, setGateOn] = useState<boolean | null>(true);
   const [since, setSince] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Counts calls, so each one gets a fresh coach
+  const [nth, setNth] = useState(0);
+  const current = useCallback(() => call.current, []);
 
   const cleanup = () => {
     call.current = null;
@@ -55,6 +59,7 @@ export function useCrmCall(clientId: string) {
     if (phase !== "idle" && phase !== "ended") return;
     setError(null);
     setPhase("connecting");
+    setNth((n) => n + 1);
     try {
       const res = await fetch("/api/crm/call/token", { method: "POST" });
       const body = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
@@ -112,7 +117,7 @@ export function useCrmCall(clientId: string) {
 
   useEffect(() => () => device.current?.destroy(), []);
 
-  return { phase, muted, since, error, gateOn, toggleGate, start, hangUp, toggleMute, digit, clearError: () => setError(null) };
+  return { clientId, nth, current, phase, muted, since, error, gateOn, toggleGate, start, hangUp, toggleMute, digit, clearError: () => setError(null) };
 }
 
 export type CrmCallControls = ReturnType<typeof useCrmCall>;
@@ -120,7 +125,7 @@ export type CrmCallControls = ReturnType<typeof useCrmCall>;
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
 
 /** The bar at the bottom of the screen while a call is on. */
-export function CallBar({ ctl, label, phone }: { ctl: CrmCallControls; label: string; phone: string | null }) {
+export function CallBar({ ctl, label, phone, coach = false }: { ctl: CrmCallControls; label: string; phone: string | null; coach?: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   const [keypad, setKeypad] = useState(false);
   useEffect(() => {
@@ -132,8 +137,9 @@ export function CallBar({ ctl, label, phone }: { ctl: CrmCallControls; label: st
   const words = { idle: "", connecting: "Connecting…", ringing: "Ringing…", live: ctl.since ? clock((now - ctl.since) / 1000) : "0:00", ended: "Call ended" }[ctl.phase];
   const onCall = ctl.phase === "connecting" || ctl.phase === "ringing" || ctl.phase === "live";
   return (
-    <div role="status" className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-ink p-4 shadow-2xl">
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 [&>*]:pointer-events-auto">
+      {coach && onCall && <CallCoach key={ctl.nth} clientId={ctl.clientId} live={ctl.phase === "live"} call={ctl.current} />}
+      <div role="status" className="w-full max-w-md rounded-2xl border border-line bg-ink p-4 shadow-2xl">
         <div className="flex items-center gap-3">
           <span className={cn("grid size-9 shrink-0 place-items-center rounded-full", ctl.phase === "live" ? "bg-good/20 text-good" : "bg-white/[0.06] text-fg-muted")}>
             <Phone className="size-4" />

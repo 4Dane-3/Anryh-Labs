@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Track, type Room } from "livekit-client";
 import { Check, Circle, Copy, Download, FileText, Loader2, MousePointer2, Sparkles, Square, Trash2, Upload, X } from "lucide-react";
 import { currentDoc, DOC_ATTRIBUTE, FILE_ACCEPT, fileProblem, isHostIdentity, isRecording, parseDoc, type DocState, type RoomFile, type WaitingGuest } from "@/lib/room/core";
@@ -10,6 +10,7 @@ import { DocView, type Point } from "@/components/room/DocView";
 import { Preview, type Devices } from "@/components/room/Prejoin";
 import { RoomNotice, RoundButton, roomApi } from "@/components/room/ui";
 import { useRemotePointer } from "@/components/room/GuestRoom";
+import { roomEars } from "@/components/room/audio";
 import { useCoach, type Brief } from "@/components/room/coach";
 import { CoachBar, CoachLog } from "@/components/room/CoachPanel";
 import { CallRecorder, canRecord } from "@/components/room/recorder";
@@ -274,7 +275,8 @@ export function HostCall({ room, api, meetingId, title, client, guestLink, files
   const guestHere = others.some((p) => !isHostIdentity(p.identity));
   const [recording, setRecording] = useState<"off" | "starting" | "on" | "stopping">("off");
   const [listening, setListening] = useState(false);
-  const coach = useCoach(room, meetingId, api, brief, listening);
+  const ears = useMemo(() => roomEars(room, api), [room, api]);
+  const coach = useCoach({ id: meetingId, url: `/api/room/coach/${meetingId}`, ears, brief, on: listening, opens: true });
 
   const startRecording = async () => {
     if (recorderRef.current || recording !== "off") return;

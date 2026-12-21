@@ -1,6 +1,7 @@
 import { RoomEvent, Track, type Participant, type Room } from "livekit-client";
 import { contain, cover, layoutFrame, REC_ATTRIBUTE } from "@/lib/room/core";
-import { AudioMix, peopleIn, soundOf } from "@/components/room/audio";
+import { peopleIn, soundOf } from "@/components/room/audio";
+import { AudioMix } from "@/components/room/mix";
 import { lockName, saveChunk, saveInfo, type LocalRecording } from "@/components/room/recordings-store";
 
 // Records the call in our own browser: everyone's video, the document or screen being shown, and all the sound, drawn

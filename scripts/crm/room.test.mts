@@ -1,6 +1,6 @@
 // The video room's rules: which meetings use it, what can be shown, whose document is on screen, where the page sits.
 import assert from "node:assert/strict";
-import { agreedToRecording, Backlog, clock, CONSENT_TEXT, contain, cover, currentDoc, DOC_ATTRIBUTE, fileProblem, guestIdentity, heard, hostIdentity, isRecording, layoutFrame, MAX_FILE_BYTES, parseDoc, parseTip, placePage, REC_ATTRIBUTE, recType, roomUrl, theirWords, usesRoom } from "../../src/lib/room/core.ts";
+import { agreedToRecording, Backlog, clock, CONSENT_TEXT, contain, cover, currentDoc, DOC_ATTRIBUTE, fileProblem, guestIdentity, heard, hostIdentity, isClear, isRecording, layoutFrame, MAX_FILE_BYTES, parseDoc, parseTip, placePage, REC_ATTRIBUTE, recType, roomUrl, theirWords, usesRoom } from "../../src/lib/room/core.ts";
 
 const token = "a".repeat(64);
 assert.equal(roomUrl("https://x.com/", token), `https://x.com/meet/${token}/room`);
@@ -61,6 +61,9 @@ for (const raw of ["", "NONE", "OBJEC", "PROCESS OBJECTION\n", "DISCOVERY\nWhat"
 assert.deepEqual(parseTip("DISCOVERY ASK\nGot it. What"), { kind: "ask", stage: "discovery", say: "Got it. What", why: "" });
 assert.deepEqual(parseTip('**Process: Question**\n\n"We can do that."\nThey want proof.'), { kind: "question", stage: "process", say: "We can do that.", why: "They want proof." });
 assert.equal(parseTip("OBJECTION\nFair enough.")?.stage, null);
+// On phone calls the coach also names the objection, whatever words are in the name
+assert.deepEqual(parseTip("**OBJECTION: Has to ask a partner**\nMakes sense.\nBook them both."), { kind: "objection", stage: null, say: "Makes sense.", why: "Book them both.", name: "Has to ask a partner" });
+assert.ok(isClear("CLEAR") && isClear("**Clear.**") && !isClear("NONE") && !isClear("OBJECTION: Not clear\nHm."));
 
 // ---------- What the coach hears ----------
 const said = [{ who: "us" as const, text: "What made you take this call?", at: 10 }];

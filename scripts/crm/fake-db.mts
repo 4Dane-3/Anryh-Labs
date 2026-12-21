@@ -55,7 +55,13 @@ export function rest(db: Db, method: string, url: URL, headers: Headers, body: s
   if (method === "POST") {
     const input = JSON.parse(body) as Row | Row[];
     const rows = (Array.isArray(input) ? input : [input]).map((r) => ({ id: name === "crm_notes" ? Date.now() + Math.floor(Math.random() * 1e6) : randomUUID(), created_at: new Date().toISOString(), ...r }));
-    table.push(...rows);
+    // An upsert of a one-row-per-agency table changes the row that's there
+    const one = url.pathname.endsWith("/crm_settings") && /merge-duplicates/.test(headers.get("prefer") ?? "");
+    for (const row of rows) {
+      const had = one && table.find((r) => r.agency_id === row.agency_id);
+      if (had) Object.assign(had, row);
+      else table.push(row);
+    }
     return { ...send(rows), status: 201 };
   }
   const hits = table.filter((r) => [...url.searchParams].every(([k, v]) => NOT_FILTERS.has(k) || passes(r, k, v)));

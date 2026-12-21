@@ -8,6 +8,7 @@ import { isOmniEmail } from "@/lib/crm/access";
 import { cleanSlackId, crmSlackReady, slackHello } from "@/lib/crm/slack";
 import { connectAgencyVoice, disconnectAgencyVoice } from "@/lib/crm/voice";
 import { checkCalling, connectTwilio, disconnectTwilio, lookupTwilio, saveCallNotesKeys, saveGreeting, type TwilioNumber } from "@/lib/crm/calling";
+import { builtInPlaybook, MAX_PLAYBOOK, PLAYBOOK_MIGRATION } from "@/lib/crm/call-coach-core";
 import { allowWithin } from "@/lib/rate-limit";
 import { connectResend, disconnectResend, saveFromChoice } from "@/lib/crm/email-sending";
 
@@ -197,6 +198,23 @@ export async function saveCallingGreeting(text: string): Promise<Result> {
   if (!r.ok) return r;
   refresh();
   return { ok: true, message: text?.trim() ? "Saved. Callers hear it from the next call." : "Back to the standard greeting." };
+}
+
+/** How the live coach answers objections on this agency's calls. Empty, or unchanged from ours, goes back to the built-in answers. */
+export async function saveObjectionPlaybook(text: string): Promise<Result> {
+  const ctx = await getCrm();
+  if (!ctx) return { ok: false, error: SIGNED_OUT };
+  if (!ctx.canManage) return { ok: false, error: "Only the agency's owners can change how the coach answers objections." };
+  const { agency } = ctx;
+  const own = String(text ?? "").replace(/\r\n/g, "\n").trim();
+  if (own.length > MAX_PLAYBOOK) return { ok: false, error: `That's too long for the coach to use during a call. Keep it under ${MAX_PLAYBOOK.toLocaleString("en-US")} characters.` };
+  const { error } = await supabaseAdmin.from("crm_settings").upsert({ agency_id: agency.id, objection_playbook: own && own !== builtInPlaybook(agency.is_home) ? own : null, updated_at: new Date().toISOString() });
+  if (error) {
+    console.error("objection playbook didn't save", error);
+    return { ok: false, error: /objection_playbook/.test(error.message) ? `Run migration ${PLAYBOOK_MIGRATION} first.` : "Couldn't save it. Try again." };
+  }
+  refresh();
+  return { ok: true };
 }
 
 /** Checks the whole setup with Twilio (read-only). */
