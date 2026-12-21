@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { callModel, defaultCreateMessage, type CreateMessage } from "@/lib/migz/router";
 import { getSettings } from "@/lib/crm/data";
 import { callingForAgency, type CallingConfig } from "@/lib/crm/calling";
+import { reviewCall } from "@/lib/crm/call-review";
 import { callNotesText, crmSlackReady, tellAgency } from "@/lib/crm/slack";
 import { answerColumn, emailSettles, type CallDetails } from "@/lib/crm/auto-core";
 import { applyCallDetails, getColumns } from "@/lib/crm/auto-update";
@@ -15,6 +16,7 @@ import { clock, decodeWav, markBackground, resolveDue, transcriptLines, transcri
 // writes a short summary and the next steps it heard ("send them the pricing", "call back Thursday afternoon"),
 // the summary goes in the client's Notes and each step becomes a Task with a Slack reminder when it's due.
 // It also fills in the client from what was said: their answer, blank details, Lost after a clear no (auto-core.ts).
+// At the same time the coach looks back at the call: what went well and what could have been done (call-review.ts).
 // Each agency brings its own keys (CRM Settings → Calling): ElevenLabs for the transcript, Anthropic for the
 // write-up. With only ElevenLabs the transcript is kept and nothing is written up. Anryh Labs uses ours.
 // Runs right after Twilio delivers the recording, and the crm-reminders cron retries anything that failed.
@@ -220,7 +222,10 @@ export async function processCallNotes(callId: string): Promise<string> {
     const caller = call.caller?.trim() || "Caller";
     const clientName = client.name?.trim() || client.company?.trim() || "Client";
     const answer = answerColumn(columns);
-    const { summary, steps, details } = await writeUp({ lines, caller, client: clientName, company: client.company, startedAt: call.started_at, zone, columns: columns.filter((c) => c.id !== answer?.id), createMessage: createMessageFor(cfg) });
+    const createMessage = createMessageFor(cfg);
+    // Saves itself, and never fails the notes. Waited for either way, so it isn't cut off when this ends
+    const review = reviewCall({ callId: call.id, agencyId: call.agency_id, home: cfg.home, lines, caller, client: clientName, createMessage });
+    const { summary, steps, details } = await writeUp({ lines, caller, client: clientName, company: client.company, startedAt: call.started_at, zone, columns: columns.filter((c) => c.id !== answer?.id), createMessage }).finally(() => review);
 
     const tasks = steps.map((s) => ({ step: s, due: resolveDue(s, zone, Date.now()) }));
     const whenOf = (d: ReturnType<typeof resolveDue>) => (d.due_at ? DateTime.fromISO(d.due_at).setZone(zone).toFormat("ccc, LLL d 'at' h:mm a") : DateTime.fromISO(d.due_on).toFormat("ccc, LLL d"));

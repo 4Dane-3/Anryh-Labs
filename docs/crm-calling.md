@@ -72,7 +72,7 @@ While a call placed from the CRM is on, a card above the call bar listens for pu
 - **The answers** are in CRM Settings → Objection coach; owners edit them. They're saved in `crm_settings.objection_playbook` (migration `20270119000000_crm_objection_playbook.sql`). Empty means the built-in ones in `src/lib/crm/call-coach-core.ts`: change those together with `docs/sales/clinic-cold-call-script.md`. They leave out our price on purpose.
 - **How it works:** the browser sends each side of the call to ElevenLabs live transcription with a one-use key. When the client pauses, `/api/crm/call/coach` streams Claude's answer. The rules are `CALL_COACH_SYSTEM` in `src/lib/crm/call-coach.ts`. The listening code is shared with the video room (`src/components/room/coach.ts`).
 - **Cost:** two live transcriptions for as long as the call is connected, voicemail and hold music included, plus a small Claude call each time the client pauses (logged in `model_calls` as `call_coach`). "Turn off" on the card stops both, and that browser remembers it.
-- Nothing it hears or suggests is saved. Call notes still come from the recording.
+- Nothing it hears or suggests is saved. Call notes and the look back afterwards come from the recording.
 
 ## Call notes (transcript, summary, tasks, Slack reminders)
 
@@ -81,7 +81,8 @@ After each recorded call, within a minute or so:
 1. ElevenLabs Scribe transcribes the recording, each side on its own channel, so the transcript knows who said what. It shows under the waveform in the Calls panel; click a line to jump there.
 2. Claude (Opus) writes a 2 to 5 line summary. It's saved as a note ("Migz (call notes)") and shown on the call.
 3. Each next step it heard becomes a task: "Email Dr. Lee the before/after examples" due today, "Call back about pricing" due Thursday at 2:00 PM when they said "Thursday afternoon". Morning = 9 AM, afternoon = 2 PM, evening = 5 PM.
-4. Migz DMs the team in Slack with the summary and the tasks, then again when each task is due: 15 minutes before a set time, or 9 AM on the day.
+4. The coach looks back at the call: what could have been done (the moment, what to say instead, and why), what went well, and one thing to try next. It judges against the answers in CRM Settings → Objection coach. It shows on the call, in the Calls panel only: not in Notes or Slack. Voicemails get none. Calls from before this, or where it failed, have a "Coach me on this call" button. Needs migration `20270120000000_crm_call_coaching.sql`; one more Claude (Opus) call per call (`call_review` in `model_calls`). Code: `src/lib/crm/call-review.ts`.
+5. Migz DMs the team in Slack with the summary and the tasks, then again when each task is due: 15 minutes before a set time, or 9 AM on the day.
 
 Needs migration `supabase/migrations/20261229000000_crm_call_notes.sql`, plus `ELEVENLABS_API_KEY` and `ANTHROPIC_API_KEY` (both already set). Optional: `CRM_CALL_NOTES=off` turns it off, `CRM_TRANSCRIBE_MODEL` picks another Scribe model (default `scribe_v2`). Calls under 5 seconds are skipped. If a write-up fails, the crm-reminders cron tries again every 15 minutes, up to 3 times. Slack pings reach members who added their Slack ID (and `ANRYH_ALERT_SLACK_ID`), production only.
 

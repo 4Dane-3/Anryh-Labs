@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { createNoiseGate, gateSaved, saveGate, type NoiseGate } from "@/lib/crm/noise-gate";
 import { CallCoach } from "@/components/admin/crm/CallCoach";
 import { CallRecording } from "@/components/admin/crm/CallRecording";
+import { CallReviewCard, CoachThisCall } from "@/components/admin/crm/CallReviewCard";
 
 // Calling a client from the browser (Twilio Voice) and replaying past calls. The browser asks /api/crm/call/token
 // for a token, connects with only the client's id, and the server dials their number from our caller ID,
@@ -197,9 +198,10 @@ export function CallBar({ ctl, label, phone, coach = false }: { ctl: CrmCallCont
 /** Notes are still coming for this call: recorded, and not written up (or given up on) yet. */
 const notesPending = (c: CrmCall) => !!c.recording_sid && "notes_status" in c && (c.notes_status === "working" || c.notes_status == null);
 
-export function CallsPanel({ calls, ready, timezone, canCall, onCall, client }: { calls: CrmCall[]; ready: boolean; timezone: string; canCall: boolean; onCall?: () => void; client: string }) {
+export function CallsPanel({ calls, ready, timezone, canCall, canReview, onCall, client }: { calls: CrmCall[]; ready: boolean; timezone: string; canCall: boolean; canReview: boolean; onCall?: () => void; client: string }) {
   const router = useRouter();
   const [now] = useState(() => Date.now());
+  const newestReview = calls.find((c) => c.coaching?.talked)?.id;
   // While a recent call is being transcribed and written up, look again every 10 seconds (for up to 5 minutes)
   const waiting = calls.some((c) => notesPending(c) && Date.parse(c.started_at) > now - 2 * 60 * 60_000);
   useEffect(() => {
@@ -246,7 +248,7 @@ export function CallsPanel({ calls, ready, timezone, canCall, onCall, client }: 
                   </div>
                 ) : notesPending(c) ? (
                   <p className="mt-2 flex items-center gap-1.5 text-[12px] text-fg-muted">
-                    <Loader2 className="size-3 animate-spin" /> Transcribing and writing up the call. The summary goes in Notes and next steps in Tasks.
+                    <Loader2 className="size-3 animate-spin" /> Transcribing and writing up the call. The summary goes in Notes, next steps in Tasks, and the coach&rsquo;s tips show here.
                   </p>
                 ) : c.notes_status === "failed" ? (
                   <p className="mt-2 text-[12px] text-fg-muted">
@@ -254,6 +256,11 @@ export function CallsPanel({ calls, ready, timezone, canCall, onCall, client }: 
                       ? "Couldn't write up this call yet. It tries again every 15 minutes."
                       : "Couldn't write up this call."}
                   </p>
+                ) : null}
+                {c.coaching ? (
+                  <CallReviewCard review={c.coaching} open={c.id === newestReview} caller={c.caller || "Caller"} client={client} />
+                ) : canReview && c.coaching === null && c.summary && c.transcript?.length ? (
+                  <CoachThisCall callId={c.id} />
                 ) : null}
               </li>
             );
