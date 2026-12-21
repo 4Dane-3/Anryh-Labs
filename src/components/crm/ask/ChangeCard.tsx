@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Check, Loader2, Mic, TriangleAlert, Undo2 } from "lucide-react";
+import { Check, Loader2, TriangleAlert, Undo2 } from "lucide-react";
 import { undoDelete } from "@/app/admin/crm/actions";
 import { applyCard } from "@/app/crm/ask/actions";
 import { setCard, type CardState } from "@/components/crm/ask/chat";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 const OFFLINE = "Couldn't reach the server. Check whether it went through before trying again.";
 
 /** A change Migz got ready: exactly what it touches, and the button that does it. */
-export function ChangeCard({ chatKey, msgId, card, state, heard }: { chatKey: string; msgId: string; card: Proposal; state: CardState; heard?: string }) {
+export function ChangeCard({ chatKey, msgId, card, state }: { chatKey: string; msgId: string; card: Proposal; state: CardState }) {
   const router = useRouter();
   const set = (s: CardState) => setCard(chatKey, msgId, card.id, s);
 
@@ -36,12 +36,6 @@ export function ChangeCard({ chatKey, msgId, card, state, heard }: { chatKey: st
   return (
     <section aria-label={card.title} className={cn("rounded-2xl border bg-white/[0.04] p-4", open ? (card.danger ? "border-bad/40" : "border-brand/40") : "border-line")}>
       <h3 className="text-sm font-semibold">{card.title}</h3>
-      {heard && open && (
-        <p className="mt-1 flex items-start gap-1.5 text-[12px] text-fg-muted">
-          <Mic className="mt-0.5 size-3 shrink-0" />
-          <span className="min-w-0 break-words">I heard: “{heard}”</span>
-        </p>
-      )}
       {card.lines.map((l, i) => (
         <p key={i} className="mt-1.5 whitespace-pre-wrap break-words text-[13px] text-fg-muted">
           {l}

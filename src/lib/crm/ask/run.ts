@@ -49,11 +49,11 @@ Clients: ${book.clients.length} in all. By status: ${byStatus}
 The agency's own columns: ${columns || "none"}`;
 }
 
-export async function askMigz(input: { ctx: AskContext; question: string; spoken: boolean; turns: AskTurn[]; createMessage: CreateMessage; now?: number }): Promise<AskAnswer> {
+export async function askMigz(input: { ctx: AskContext; question: string; turns: AskTurn[]; createMessage: CreateMessage; now?: number }): Promise<AskAnswer> {
   const now = input.now ?? Date.now();
   const started = Date.now();
   const book = await Book.open(input.ctx, now);
-  const messages: BetaMessageParam[] = toMessages(input.turns, input.question, input.spoken);
+  const messages: BetaMessageParam[] = toMessages(input.turns, input.question);
   // The rules and tools are the same for every question; the agency's figures come after them so both parts cache
   const system = [
     { type: "text" as const, text: SYSTEM, cache_control: { type: "ephemeral" as const } },

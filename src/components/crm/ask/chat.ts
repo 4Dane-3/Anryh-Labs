@@ -7,7 +7,7 @@ import { cardLine, MAX_TURNS, type AskAnswer, type AskTurn, type Proposal } from
 // lose it, and gone on a reload. One per person and agency, so nobody sees another's. Nothing is stored on a server.
 
 export type CardState = { step: "ready" | "working" | "done" | "failed" | "dismissed" | "undone"; message?: string; trashId?: string };
-export type Msg = { id: string; role: "user"; text: string; spoken: boolean } | { id: string; role: "migz"; answer: AskAnswer; cards: Record<string, CardState>; /** The question it answers, when that was spoken */ heard?: string } | { id: string; role: "error"; text: string };
+export type Msg = { id: string; role: "user"; text: string } | { id: string; role: "migz"; answer: AskAnswer; cards: Record<string, CardState> } | { id: string; role: "error"; text: string };
 export type Chat = { messages: Msg[]; busy: boolean };
 
 const EMPTY: Chat = { messages: [], busy: false };
@@ -36,20 +36,20 @@ const turnsOf = (messages: Msg[]): AskTurn[] =>
     .flatMap((m): AskTurn[] => (m.role === "user" ? [{ role: "user", text: m.text }] : m.role === "migz" ? [{ role: "migz", text: m.answer.text, cards: m.answer.proposals.map((p) => outcome(p, m.cards[p.id])) }] : []))
     .slice(-MAX_TURNS);
 
-export async function send(key: string, question: string, spoken: boolean) {
+export async function send(key: string, question: string) {
   const before = get(key);
   if (before.busy || !question.trim()) return;
   const id = crypto.randomUUID();
-  put(key, { busy: true, messages: [...before.messages, { id, role: "user", text: question.trim(), spoken }] });
+  put(key, { busy: true, messages: [...before.messages, { id, role: "user", text: question.trim() }] });
   const abort = new AbortController();
   running.set(key, abort);
   let said: Msg;
   try {
-    const res = await fetch("/api/crm/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, spoken, turns: turnsOf(before.messages) }), signal: abort.signal });
+    const res = await fetch("/api/crm/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, turns: turnsOf(before.messages) }), signal: abort.signal });
     const body = (await res.json().catch(() => null)) as (AskAnswer & { error?: string }) | null;
     said =
       res.ok && body
-        ? { id: crypto.randomUUID(), role: "migz", answer: body, cards: Object.fromEntries(body.proposals.map((p) => [p.id, { step: "ready" as const }])), heard: spoken ? question.trim() : undefined }
+        ? { id: crypto.randomUUID(), role: "migz", answer: body, cards: Object.fromEntries(body.proposals.map((p) => [p.id, { step: "ready" as const }])) }
         : { id: crypto.randomUUID(), role: "error", text: body?.error ?? "Migz couldn't answer just now. Try again." };
   } catch {
     said = { id: crypto.randomUUID(), role: "error", text: abort.signal.aborted ? "Stopped." : "Couldn't reach Migz. Check your connection and try again." };

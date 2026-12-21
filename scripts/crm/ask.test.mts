@@ -96,9 +96,9 @@ function scripted(steps: Step[]) {
   };
   return { sent, createMessage: createMessage as never };
 }
-const askWith = (steps: Step[], ctx = ours, extra: { spoken?: boolean } = {}) => {
+const askWith = (steps: Step[], ctx = ours) => {
   const s = scripted(steps);
-  return askMigz({ ctx, question: "q", spoken: !!extra.spoken, turns: [], createMessage: s.createMessage, now: NOW }).then((answer) => ({ answer, sent: s.sent }));
+  return askMigz({ ctx, question: "q", turns: [], createMessage: s.createMessage, now: NOW }).then((answer) => ({ answer, sent: s.sent }));
 };
 const used = async (book: InstanceType<typeof Book>, name: string, input: unknown) => {
   const r = await book.use(name, input);
@@ -228,7 +228,7 @@ reset();
   assert.equal((await used(book, "find_clients", { not_called_since: "2026-12-22" })).json.total, 3);
   assert.deepEqual((await used(book, "find_clients", { available_on: "2026-12-22" })).json.clients.map((c: Row) => c.ref), ["c1ee0000"]);
   assert.match((await used(book, "find_clients", { column: "Budget", value: "x" })).content, /The columns are: Response/);
-  // Heard wrong: the closest names, and no set to act on
+  // Spelled wrong: the closest names, and no set to act on
   const heard = await used(book, "find_clients", { text: "Sara Leigh" });
   assert.ok(heard.json.close_only && heard.json.set === undefined && heard.json.clients[0].ref === "c1ee0000");
   const day = (await used(book, "get_agenda", { from: "2026-12-22", to: "2026-12-22" })).json;
@@ -271,9 +271,9 @@ assert.deepEqual(refsIn("[a](c:c1ee0000) [b](c:c1ee0000)"), ["c1ee0000"]);
 
 assert.deepEqual(cleanTurns("nope"), []);
 assert.deepEqual(cleanTurns([{ role: "migz", text: "first" }, { role: "system", text: "x" }, { role: "user", text: " hi " }]), [{ role: "user", text: "hi" }]);
-const msgs = toMessages([{ role: "user", text: "delete lee" }, { role: "migz", text: "Ready.", cards: ["Delete 1 client? Lee -> they said no"] }], "why?", true);
+const msgs = toMessages([{ role: "user", text: "delete lee" }, { role: "migz", text: "Ready.", cards: ["Delete 1 client? Lee -> they said no"] }], "why?");
 assert.deepEqual(msgs.map((m) => m.role), ["user", "assistant", "user"]);
-assert.ok(msgs[2].content.includes("they said no") && msgs[2].content.includes("[Spoken") && msgs[2].content.endsWith("why?") && msgs[1].content === "Ready.");
+assert.ok(msgs[2].content.includes("they said no") && msgs[2].content.endsWith("why?") && msgs[1].content === "Ready.");
 assert.match(describe("x", { kind: "set_field", field: "status", value: "lost" }, [{ id: "1", label: "A" }, { id: "2", label: "B" }]).title, /Set Status to “Lost” for 2 clients\?/);
 
 console.log("ask migz: ok");

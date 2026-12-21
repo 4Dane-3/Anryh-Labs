@@ -1,6 +1,6 @@
 # Ask Migz (CRM)
 
-**Ask Migz** (`/crm/ask`) answers questions about an agency's clients, typed or spoken, and gets changes ready for a person to confirm. "Who should I call today?", "Who said no?", "Summarize Dr. Lee", "Delete the test clients".
+**Ask Migz** (`/crm/ask`) answers questions about an agency's clients, and gets changes ready for a person to confirm. "Who should I call today?", "Who said no?", "Summarize Dr. Lee", "Delete the test clients".
 
 It works only when asked. It never runs, researches or learns on its own, and there's nothing to set up in the database.
 
@@ -23,15 +23,11 @@ Migz has **no tool that changes anything**. Its `propose_` tools make a card. Th
 
 Only clients can be put back after a delete. Changes other than deleting clients go up to 200 records at a time.
 
-## Voice
-
-The microphone records up to two minutes in the browser and sends it to `/api/crm/ask/voice`, which passes it to ElevenLabs Scribe and returns the words. We don't keep the recording. The words show as "I heard" above the answer, and again on any card, so a mishearing is easy to spot. Migz answers in text only.
-
 ## Who and what it needs
 
 - Access to **Clients**. Deleting clients also needs "Delete clients", and stopping follow-ups needs "Send emails".
-- Anryh Labs uses `ANTHROPIC_API_KEY` and `ELEVENLABS_API_KEY`. Every other agency uses its own keys, from Settings → Calling or the Content tab. Without an ElevenLabs key the microphone is hidden.
-- Limits: 120 questions and 120 recordings an hour per person.
+- Anryh Labs uses `ANTHROPIC_API_KEY`. Every other agency uses its own Claude key, from Settings → Calling or the Content tab.
+- Limits: 120 questions an hour per person.
 - The chat stays while the CRM is open in that tab and is gone after a reload. It isn't stored on the server.
 
 Tests: `scripts/crm/ask.test.mts` (agency separation, the confirm step, permissions, lookups), with an in-memory database in `scripts/crm/fake-db.mts`.

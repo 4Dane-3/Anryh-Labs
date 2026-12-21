@@ -31,9 +31,6 @@ export type AskTurn = { role: "user" | "migz"; text: string; /** What became of 
 export const MAX_ITEMS = 200;
 export const MAX_QUESTION = 2000;
 export const MAX_TURNS = 16;
-export const MAX_VOICE_SECONDS = 120;
-/** Vercel turns away request bodies over 4.5 MB */
-export const MAX_VOICE_BYTES = 4_000_000;
 
 const NOUN = { delete_clients: ["client", "clients"], delete_tasks: ["task", "tasks"], delete_notes: ["note", "notes"], delete_meetings: ["meeting", "meetings"], finish_tasks: ["task", "tasks"] } as const;
 export const count = (n: number, [one, many]: readonly [string, string]) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -113,7 +110,7 @@ function alike(a: string, b: string) {
 type Findable = Pick<CrmClient, "name" | "company" | "email" | "phone">;
 
 /**
- * Clients whose name, company, email or phone holds every word of the text. When none does (a name spelled or heard
+ * Clients whose name, company, email or phone holds every word of the text. When none does (a name spelled
  * wrong), the closest few instead, marked so Migz checks before acting.
  */
 export function matchClients<T extends Findable>(list: T[], text: string): { found: T[]; close: boolean } {
@@ -172,7 +169,7 @@ export function cleanTurns(raw: unknown): AskTurn[] {
 }
 
 /** The chat as messages for the model. What happened to a card is told in the next message, not put in Migz's mouth. */
-export function toMessages(turns: AskTurn[], question: string, spoken: boolean): { role: "user" | "assistant"; content: string }[] {
+export function toMessages(turns: AskTurn[], question: string): { role: "user" | "assistant"; content: string }[] {
   let cards: string[] = [];
   const said = (text: string) => {
     const note = cards.length ? `[From the app: cards on your last answer]\n${cards.map((c) => `- ${c}`).join("\n")}\n\n` : "";
@@ -184,7 +181,7 @@ export function toMessages(turns: AskTurn[], question: string, spoken: boolean):
     cards = t.cards ?? [];
     return { role: "assistant" as const, content: t.text };
   });
-  return [...out, { role: "user", content: said(spoken ? `[Spoken, so names may be misheard]\n${question}` : question) }];
+  return [...out, { role: "user", content: said(question) }];
 }
 
 export const labelOf = (c: Pick<CrmClient, "name" | "company">) => {
