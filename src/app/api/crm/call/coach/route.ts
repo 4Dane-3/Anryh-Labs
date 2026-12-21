@@ -1,6 +1,7 @@
 import { getCrm, need } from "@/lib/crm/agency";
-import { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, getPlaybook, MAX_CALL_ABOUT, readCallPass } from "@/lib/crm/call-coach";
+import { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, MAX_CALL_ABOUT, readCallPass } from "@/lib/crm/call-coach";
 import { MAX_PLAYBOOK } from "@/lib/crm/call-coach-core";
+import { getPlaybook } from "@/lib/crm/playbook";
 import { listenToken } from "@/lib/room/server";
 import { streamTip } from "@/lib/room/stream";
 import { allowWithin, tooManyRequests } from "@/lib/rate-limit";

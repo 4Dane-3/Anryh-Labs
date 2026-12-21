@@ -25,6 +25,8 @@ export type CrmCall = {
   summary?: string | null;
   notes_status?: "working" | "done" | "failed" | "skipped" | null;
   notes_attempts?: number;
+  /** The coach's look back at it. Missing before migration 20270120000000. */
+  coaching?: CallReview | null;
 };
 
 /** One stretch of one person talking. who: 0 = the caller (our side), 1 = the client. start in seconds. */
@@ -277,6 +279,28 @@ export function transcriptLines(transcripts: { words?: SttWord[] }[]): Transcrip
 
 /** The transcript as Claude reads it: "[1:05] Dane: …". */
 export const transcriptText = (lines: TranscriptLine[], names: [string, string]) => lines.filter((l) => !l.bg).map((l) => `[${clock(l.start)}] ${names[l.who]}: ${l.text}`).join("\n");
+
+/** The coach after a call. talked: false = nobody to coach on (voicemail). better: the moments that mattered, each at a real line of the call. */
+export type CallReview = { talked: boolean; summary: string; well: string[]; better: { at: number; who: 0 | 1; quote: string; did: string; say: string; why: string }[]; practice: string };
+
+/** Claude's review, tidied. The quotes come from the transcript itself, so they're always what was said; a moment that points at no line is dropped. */
+export function readReview(raw: unknown, lines: TranscriptLine[]): CallReview {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const str = (v: unknown, max = 400) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const quoted = (v: unknown) => str(v).replace(/^["“]|["”]$/g, "");
+  const list = (v: unknown) => (Array.isArray(v) ? v : []) as unknown[];
+  const none = { talked: false, summary: "", well: [], better: [], practice: "" };
+  const summary = str(o.summary, 600);
+  if (o.talked !== true || !summary) return none;
+  const better = list(o.better).flatMap((v) => {
+    const b = (v ?? {}) as Record<string, unknown>;
+    const l = lines[Number(b.line)];
+    const say = quoted(b.say);
+    if (!l || l.bg || !say) return [];
+    return [{ at: l.start, who: l.who, quote: l.text.length > 220 ? `${l.text.slice(0, 220).trimEnd()}…` : l.text, did: str(b.what_happened), say, why: str(b.why) }];
+  });
+  return { talked: true, summary, well: list(o.went_well).map((w) => str(w)).filter(Boolean).slice(0, 3), better: better.slice(0, 3), practice: str(o.practice) };
+}
 
 /** A next step Claude heard on the call. due_time "" and part_of_day "none" when no time was said. */
 export type CallStep = { title: string; kind: "email" | "call" | "meeting" | "other"; due_date: string; due_time: string; part_of_day: "morning" | "afternoon" | "evening" | "none" };

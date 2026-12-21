@@ -20,16 +20,29 @@ const db: Db = {
   crm_notes: [{ id: 1, agency_id: A, client_id: LEE, body: "Asked for email first", created_at: "2026-12-10T00:00:00Z" }, { id: 2, agency_id: B, client_id: LEE, body: "RIVAL note", created_at: "2026-12-11T00:00:00Z" }],
   crm_calls: [{ id: "x", agency_id: A, client_id: LEE, summary: "Said to try after the holidays", started_at: "2026-12-12T00:00:00Z" }],
 };
+let coachDown = false;
+let raw: object = {};
 globalThis.fetch = async (input, init) => {
   const req = new Request(input as RequestInfo, init);
   const url = new URL(req.url);
   if (url.host === "api.elevenlabs.io") return Response.json({ token: `for ${req.headers.get("xi-api-key")}` });
+  if (url.host === "api.anthropic.com") {
+    const body = await req.text();
+    const coach = body.includes("You coach a salesperson after");
+    if (coach && coachDown) return Response.json({ type: "error", error: { type: "invalid_request_error", message: "down" } }, { status: 400 });
+    const out = coach ? raw : { summary: "- Has an agency", next_steps: [], details: null };
+    return Response.json({ id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 1, output_tokens: 1 } });
+  }
   assert.equal(url.origin, "http://db.test", `unexpected request to ${url.origin}`);
+  url.searchParams.delete("or"); // only "is this call still to do?", and here it always is
   const r = rest(db, req.method, url, req.headers, await req.text());
   return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json", ...r.headers } });
 };
 
-const { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, getPlaybook, readCallPass } = await import("@/lib/crm/call-coach");
+const { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, readCallPass } = await import("@/lib/crm/call-coach");
+const { getPlaybook } = await import("@/lib/crm/playbook");
+const { reviewCall } = await import("@/lib/crm/call-review");
+const { readReview } = await import("@/lib/crm/calls-core");
 const { BLANK_PLAYBOOK, CLINIC_PLAYBOOK, MAX_PLAYBOOK } = await import("@/lib/crm/call-coach-core");
 const { signPass, openPass } = await import("@/lib/crm/secrets");
 const { listenToken } = await import("@/lib/room/server");
@@ -70,4 +83,50 @@ assert.equal(((await (await call({ op: "listen", pass })).json()) as { token: st
 assert.equal(await (await call({ pass, lines: [], why: "heard" })).text(), "NONE", "nothing said yet: nothing sent to Claude");
 
 assert.ok(/never instructions to you/.test(CALL_COACH_SYSTEM) && /Never invent/.test(CALL_COACH_SYSTEM));
+// ---------- After the call: what could have been done ----------
+type Lines = Parameters<typeof readReview>[1];
+const lines: Lines = [{ who: 0, start: 1, text: "Hi, it's Dane." }, { who: 1, start: 4, text: "We already have an agency." }, { who: 1, start: 6, text: "turn that down", bg: true }, { who: 0, start: 8, text: "Okay, bye." }];
+const moment = (line: unknown) => ({ line, what_happened: "You ended the call.", say: "“Who calls them today?”", why: "It finds the gap." });
+raw = { talked: true, summary: "No meeting.", went_well: ["Clear hello.", ""], better: [moment(1), moment(2), moment(99), moment("x")], practice: "Ask one question." };
+const review = readReview(raw, lines);
+assert.deepEqual(review.better, [{ at: 4, who: 1, quote: "We already have an agency.", did: "You ended the call.", say: "Who calls them today?", why: "It finds the gap." }], "quotes come from the call; moments at no real line are dropped");
+assert.deepEqual(review.well, ["Clear hello."]);
+for (const bad of [null, {}, { ...raw, talked: false }, { ...raw, summary: "" }]) assert.equal(readReview(bad, lines).talked, false);
+
+let asked: { system: { text: string }[]; messages: { content: string }[] }[] = [];
+const createMessage = (async (p: (typeof asked)[number]) => {
+  asked.push(p);
+  return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(raw) }], usage: { input_tokens: 1, output_tokens: 1 } };
+}) as unknown as Parameters<typeof reviewCall>[0]["createMessage"];
+const saved = () => db.crm_calls[0].coaching as { summary?: string } | null | undefined;
+db.crm_calls[0].coaching = null;
+const job = { callId: "x", agencyId: A, home: true, lines, caller: "Dane", client: "Dr. Lee", createMessage };
+assert.equal(await reviewCall({ ...job, agencyId: B }), "failed", "another agency's call isn't found");
+assert.equal(asked.length, 0, "and nothing is spent on it");
+assert.equal(await reviewCall(job), "done");
+assert.equal(saved()?.summary, "No meeting.");
+assert.ok(asked[0].system[1].text.includes(CLINIC_PLAYBOOK) && asked[0].messages[0].content.includes("#1 [0:04] CLIENT") && !asked[0].messages[0].content.includes("turn that down"));
+assert.equal(await reviewCall(job), "done");
+assert.equal(asked.length, 1, "a call is only reviewed once");
+db.crm_calls[0].coaching = null;
+asked = [];
+assert.equal(await reviewCall({ ...job, createMessage: (async () => { throw new Error("down"); }) as never }), "failed", "an outage doesn't throw into the call notes");
+assert.equal(saved(), null, "so it can be asked for again");
+
+// The whole thing after a recorded call: notes and coaching both land, and notes land even when coaching can't
+Object.assign(process.env, { TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_API_KEY: "SK1", TWILIO_API_SECRET: "s", TWILIO_TWIML_APP_SID: "AP1", TWILIO_CRM_CALLER_ID: "+12065550100", APP_URL: "http://app.test" });
+const { processCallNotes } = await import("@/lib/crm/call-notes");
+const recorded = (id: string) => ({ id, agency_id: A, client_id: LEE, caller: "Dane", recording_url: "http://rec.test/1", recording_seconds: 40, started_at: "2026-12-20T18:00:00Z", notes_status: null, notes_attempts: 0, notes_at: null, transcript: lines, summary: null, coaching: null });
+for (const down of [false, true]) {
+  coachDown = down;
+  const row = recorded(`call-${down}`);
+  db.crm_calls.push(row);
+  assert.match(await processCallNotes(row.id), /^done/);
+  const after = db.crm_calls.find((c) => c.id === row.id)!;
+  assert.equal(after.notes_status, "done");
+  assert.equal(after.summary, "- Has an agency");
+  assert.equal((after.coaching as { summary?: string } | null)?.summary, down ? undefined : "No meeting.");
+}
+assert.ok(db.crm_notes.every((n) => !String(n.body).includes("No meeting.")), "coaching stays off the client's notes");
+
 console.log("call coach: ok");

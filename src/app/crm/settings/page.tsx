@@ -6,7 +6,7 @@ import { listMembers } from "@/lib/crm/team";
 import { actorOf, memberViews } from "@/lib/crm/access-view";
 import { getAgencyVoice } from "@/lib/crm/voice";
 import { getCallingStatus } from "@/lib/crm/calling";
-import { getPlaybook } from "@/lib/crm/call-coach";
+import { getPlaybook } from "@/lib/crm/playbook";
 import { aiKeys } from "@/lib/content/data";
 import { getEmailStatus } from "@/lib/crm/email-sending";
 import { slackInvite } from "@/lib/crm/slack";
