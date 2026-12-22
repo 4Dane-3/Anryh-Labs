@@ -67,6 +67,9 @@ for (const [iso, said] of [["2026-12-22T16:00:00Z", "earlier today"], ["2026-12-
 const NEW = "c2ee0000-0000-4000-8000-000000000000";
 db.crm_clients.push({ id: NEW, agency_id: A, name: null, company: "New Hair", status: "callback", callback_at: "2026-12-21T18:00:00Z", reference: "Abby at the front desk" });
 db.crm_calls.push({ id: "m1", agency_id: A, client_id: NEW, summary: null, status: "no-answer", started_at: "2026-12-14T18:00:00Z" }, { id: "b1", agency_id: B, client_id: NEW, summary: "RIVAL call", started_at: "2026-12-14T18:00:00Z" });
+db.crm_columns = [{ id: "col1", agency_id: A, label: "City" }, { id: "col1", agency_id: B, label: "RIVAL" }];
+db.crm_clients.find((c) => c.id === NEW)!.custom = { col1: "Austin" };
+assert.ok((await callAbout({ id: A, name: "Ours" }, NEW, "Dane", NOW))!.about.includes("Their city: Austin"));
 const unanswered = (await callAbout({ id: A, name: "Ours" }, NEW, "Dane", NOW))!;
 assert.ok(!unanswered.spoken && unanswered.about.includes("nobody answered: 1") && unanswered.about.includes("Abby at the front desk") && unanswered.about.includes("December 21 (yesterday)") && !unanswered.about.includes("RIVAL"));
 const video = await coachContext(A, "none", LEE, "Dane");
@@ -116,9 +119,20 @@ const ask = async (body: object) => {
   return told;
 };
 const withScript = await ask({ why: "start", lines: [], script: "X: Can you take 4 consults next week?" });
-assert.ok(withScript.includes("<script>\\nX: Can you take 4 consults next week?") && withScript.includes("Give the opening line"));
-assert.ok(withScript.indexOf("it beats the script") > withScript.indexOf("</script>") && withScript.includes("if the playbook says how to open"), "their settings win over the script, opener included");
-assert.ok(!withScript.includes("what the script's opening is for, said as strongly as it can be. If we've"), "and the script's own opening isn't asked for first");
+assert.ok(withScript.includes("<script>\\nX: Can you take 4 consults next week?") && withScript.includes("Give the script's opening, word for word"));
+// The opening goes out exactly as written, without asking Claude, until they've started talking
+const OURS = `Hair Transplant Cold Call Script\nOpening\n"Hi, it's Dane, can you guys take 4 hair transplant consultation next week?" (Confirm)\nScript\nX: Just to give you context, we partner with one [City] clinic.`;
+const SAY = "Hi, it's Dane, can you guys take 4 hair transplant consultation next week?";
+const hello = [{ who: "them", text: "Smith Hair Clinic, how can I help?" }];
+told = "";
+const reply = async (body: object) => (await call({ pass, plan: "PLAN", about: "x", script: OURS, ...body })).text();
+assert.equal((await reply({ why: "start", lines: [] })).split("\n")[1], SAY);
+assert.equal((await reply({ why: "heard", lines: hello })).split("\n")[1], SAY);
+assert.equal(await reply({ why: "heard", lines: hello, now: SAY }), "NONE", "and a hello doesn't change it");
+assert.equal(told, "", "Claude never gets to rewrite it");
+assert.ok((await ask({ why: "heard", script: OURS, now: SAY, lines: [...hello, { who: "us", text: SAY }, { who: "them", text: "We have an agency" }] })).includes("THEM just said something"), "after that, Claude follows the call");
+assert.ok((await ask({ why: "start", lines: [], script: OURS, spoken: true })).includes("really talked with them before"), "and picks up from an earlier conversation");
+assert.ok(!CALL_COACH_SYSTEM.includes("beats the script"));
 const without = await ask({ why: "start", lines: [] });
 assert.ok(!without.includes("uploaded a script") && without.includes("nobody has spoken yet"));
 assert.ok((await ask({ why: "start", lines: [], spoken: true })).includes("picks up from the last conversation"));

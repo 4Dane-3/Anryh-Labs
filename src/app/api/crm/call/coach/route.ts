@@ -1,9 +1,9 @@
 import { getCrm, need } from "@/lib/crm/agency";
-import { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, MAX_CALL_ABOUT, OPEN_WITH_SCRIPT, PLAYBOOK_FIRST, readCallPass } from "@/lib/crm/call-coach";
+import { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, MAX_CALL_ABOUT, readCallPass } from "@/lib/crm/call-coach";
 import { MAX_PLAYBOOK } from "@/lib/crm/call-coach-core";
 import { PICK_UP } from "@/lib/crm/history";
 import { getPlaybook } from "@/lib/crm/playbook";
-import { MAX_SCRIPT, SCRIPT_ASKS, scriptBrief } from "@/lib/room/script";
+import { MAX_SCRIPT, openingLine, SCRIPT_ASKS, scriptBrief } from "@/lib/room/script";
 import { getScript } from "@/lib/room/script-data";
 import { listenToken } from "@/lib/room/server";
 import { streamTip } from "@/lib/room/stream";
@@ -49,14 +49,21 @@ export async function POST(req: Request) {
   }
 
   const script = str(body.script, MAX_SCRIPT).trim();
+  // The opening is theirs, word for word and the same on every call, so nobody gets to rewrite it. It stays up until
+  // they've started talking. Not when we've spoken before: then the coach picks up from that.
+  const opening = script && body.spoken !== true ? openingLine(script) : null;
+  if (opening) {
+    const talked = Array.isArray(body.lines) && body.lines.some((l: { who?: unknown } | null) => l?.who === "us");
+    if (body.why === "start" || (body.why === "heard" && !talked)) return new Response(body.now === opening ? "NONE" : `SCRIPT: Opening\n${opening}\nSay it, then stop talking and let them answer.`, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  }
   return streamTip({
     claude: keys.claude,
     task: "call_coach",
     rules: CALL_COACH_SYSTEM,
-    brief: `<playbook>\n${str(body.plan, MAX_PLAYBOOK)}\n</playbook>\n\n<crm>\n${str(body.about, MAX_CALL_ABOUT)}\n</crm>${script ? `\n\n${scriptBrief(script)}\n\n${PLAYBOOK_FIRST}` : ""}`,
+    brief: `<playbook>\n${str(body.plan, MAX_PLAYBOOK)}\n</playbook>\n\n<crm>\n${str(body.about, MAX_CALL_ABOUT)}\n</crm>${script ? `\n\n${scriptBrief(script)}` : ""}`,
     asks: {
       ...SCRIPT_ASKS,
-      start: script ? OPEN_WITH_SCRIPT : body.spoken === true ? PICK_UP : "NONE is the answer: nobody has spoken yet.",
+      ...(script ? {} : { start: body.spoken === true ? PICK_UP : "NONE is the answer: nobody has spoken yet." }),
       help: "The salesperson asked for help right now. Give them the best thing to say next. If a line is on their screen, they want a different one for the same moment, so don't repeat it. Don't answer NONE or CLEAR.",
       heard: "THEM just said something. Answer with a tip, NONE or CLEAR.",
     },
