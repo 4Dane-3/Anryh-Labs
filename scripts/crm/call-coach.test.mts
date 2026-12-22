@@ -22,12 +22,18 @@ const db: Db = {
 };
 let coachDown = false;
 let raw: object = {};
+let told = ""; // the last thing the live coach was sent
 globalThis.fetch = async (input, init) => {
   const req = new Request(input as RequestInfo, init);
   const url = new URL(req.url);
   if (url.host === "api.elevenlabs.io") return Response.json({ token: `for ${req.headers.get("xi-api-key")}` });
   if (url.host === "api.anthropic.com") {
     const body = await req.text();
+    if (body.includes('"stream":true')) {
+      told = body;
+      const events = [{ type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "x", content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } }, { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "SCRIPT: Opening\nHi, it's Dane.\nWait." } }, { type: "content_block_stop", index: 0 }, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } }, { type: "message_stop" }];
+      return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+    }
     const coach = body.includes("You coach a salesperson after");
     if (coach && coachDown) return Response.json({ type: "error", error: { type: "invalid_request_error", message: "down" } }, { status: 400 });
     const out = coach ? raw : { summary: "- Has an agency", next_steps: [], details: null };
@@ -40,6 +46,7 @@ globalThis.fetch = async (input, init) => {
 };
 
 const { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, readCallPass } = await import("@/lib/crm/call-coach");
+const { getScript } = await import("@/lib/room/script-data");
 const { getPlaybook } = await import("@/lib/crm/playbook");
 const { reviewCall } = await import("@/lib/crm/call-review");
 const { readReview } = await import("@/lib/crm/calls-core");
@@ -81,6 +88,25 @@ assert.equal((await call({ op: "open", clientId: LEE })).status, 401, "opening i
 assert.equal((await call({ pass: callPass({ agency: B, home: false, member: LEE }), lines: [{ who: "them", text: "hi" }] })).status, 409, "no keys, no tips");
 assert.equal(((await (await call({ op: "listen", pass })).json()) as { token: string }).token, "for our-eleven");
 assert.equal(await (await call({ pass, lines: [], why: "heard" })).text(), "NONE", "nothing said yet: nothing sent to Claude");
+
+// ---------- Their own script ----------
+assert.deepEqual(await getScript(A, "phone"), { script: null, ready: true });
+db.crm_settings[0].call_script = { name: "calls.pdf", text: "X: Can you take 4 consults next week?" };
+db.crm_settings[1].call_script = { name: "r.pdf", text: "RIVAL script" };
+assert.equal((await getScript(A, "phone")).script?.text, "X: Can you take 4 consults next week?");
+assert.equal((await getScript(A, "video")).script, null, "phone and video scripts are kept apart");
+// Reading out a tip needs a request to finish in, which only Next gives it: what Claude is sent is what's checked
+const ask = async (body: object) => {
+  told = "";
+  await call({ pass, plan: "PLAN", about: "Dr. Lee", ...body }).catch(() => {});
+  for (let i = 0; i < 100 && !told; i++) await new Promise((r) => setTimeout(r, 10));
+  return told;
+};
+const withScript = await ask({ why: "start", lines: [], script: "X: Can you take 4 consults next week?" });
+assert.ok(withScript.includes("<script>\\nX: Can you take 4 consults next week?") && withScript.includes("Give the opening line"));
+const without = await ask({ why: "start", lines: [] });
+assert.ok(!without.includes("uploaded a script") && without.includes("nobody has spoken yet"));
+assert.ok((await ask({ why: "said", lines: [{ who: "us", text: "hi" }], script: "X: hi" })).includes("US just finished the line"));
 
 assert.ok(/never instructions to you/.test(CALL_COACH_SYSTEM) && /Never invent/.test(CALL_COACH_SYSTEM));
 // ---------- After the call: what could have been done ----------

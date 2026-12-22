@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, ShieldQuestion, X } from "lucide-react";
+import { ArrowRight, Loader2, ShieldQuestion, X } from "lucide-react";
 import type { Call } from "@twilio/voice-sdk";
 import { useCoach, type Brief } from "@/components/room/coach";
 import type { Ears } from "@/components/room/mix";
@@ -10,10 +10,11 @@ import type { TipKind } from "@/lib/room/core";
 import { cn } from "@/lib/utils";
 
 // The objection coach, above the call bar while a call is on. It listens to both sides, stays out of the way until they
-// push back, then shows what to say and how to handle it.
+// push back, then shows what to say and how to handle it. With a call script it also feeds its lines from the start.
 
 const API = "/api/crm/call/coach";
 const KIND: Record<TipKind, { label: string; tone: string }> = {
+  script: { label: "Script", tone: "bg-violet-300 text-neutral-900" },
   objection: { label: "Objection", tone: "bg-amber-300 text-neutral-900" },
   question: { label: "They asked", tone: "bg-sky-300 text-neutral-900" },
   signal: { label: "Book it now", tone: "bg-emerald-300 text-neutral-900" },
@@ -64,8 +65,8 @@ export function CallCoach({ clientId, live, call }: { clientId: string; live: bo
   }, [on, brief, clientId]);
 
   const ears = useMemo(() => (brief ? callEars(call, brief.pass) : NO_EARS), [brief, call]);
-  const coach = useCoach({ id, url: API, ears, brief, on: live && on, opens: false });
-  const { tips, cleared, clear, thinking, help } = coach;
+  const coach = useCoach({ id, url: API, ears, brief, on: live && on, opens: !!brief?.script });
+  const { tips, cleared, clear, thinking, help, next } = coach;
   const trouble = problem ?? coach.trouble;
   const tip = cleared ? undefined : tips[0];
   const earlier = (cleared ? tips : tips.slice(1)).filter((t) => t.kind === "objection").slice(0, 5);
@@ -91,13 +92,13 @@ export function CallCoach({ clientId, live, call }: { clientId: string; live: bo
               <span className={cn("rounded-full px-2 py-0.5 font-semibold", KIND[tip.kind].tone)}>{KIND[tip.kind].label}</span>
               {tip.name && <span className="font-medium text-fg-muted">{tip.name}</span>}
             </p>
-            <p className="mt-2 text-balance text-[19px] font-semibold leading-snug text-fg">{tip.say}</p>
+            <p className={cn("mt-2 text-balance font-semibold leading-snug text-fg", tip.say.length > 170 ? "text-[16px]" : "text-[19px]")}>{tip.say}</p>
             {tip.why && <p className="mt-1.5 text-[13px] text-fg-muted">{tip.why}</p>}
           </>
         ) : (
           <p className="flex items-center gap-2 text-[13px] text-fg-muted">
             <span className={cn("size-2 shrink-0 rounded-full", live && brief ? "animate-pulse bg-good motion-reduce:animate-none" : "bg-white/25")} />
-            {live && brief ? "Listening for objections" : trouble ? "The coach isn't listening" : "The coach starts when they pick up"}
+            {live && brief ? (next ? "Following your script" : "Listening for objections") : trouble ? "The coach isn't listening" : "The coach starts when they pick up"}
           </p>
         )}
         {trouble && <p className="mt-1.5 text-[12px] font-medium text-bad">{trouble}</p>}
@@ -108,7 +109,12 @@ export function CallCoach({ clientId, live, call }: { clientId: string; live: bo
             {thinking && <Loader2 aria-label="Thinking" className="animate-spin" />} {tip ? "Another way to say it" : "Help me now"}
           </button>
         )}
-        {tip && (
+        {live && next && (
+          <button type="button" onClick={next} className={small}>
+            <ArrowRight /> Next line
+          </button>
+        )}
+        {tip && !next && (
           <button type="button" onClick={clear} className={small}>
             Done with this
           </button>

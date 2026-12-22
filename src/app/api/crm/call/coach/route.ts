@@ -2,6 +2,8 @@ import { getCrm, need } from "@/lib/crm/agency";
 import { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, MAX_CALL_ABOUT, readCallPass } from "@/lib/crm/call-coach";
 import { MAX_PLAYBOOK } from "@/lib/crm/call-coach-core";
 import { getPlaybook } from "@/lib/crm/playbook";
+import { MAX_SCRIPT, SCRIPT_ASKS, scriptBrief } from "@/lib/room/script";
+import { getScript } from "@/lib/room/script-data";
 import { listenToken } from "@/lib/room/server";
 import { streamTip } from "@/lib/room/stream";
 import { allowWithin, tooManyRequests } from "@/lib/rate-limit";
@@ -27,10 +29,10 @@ export async function POST(req: Request) {
     if (typeof body.clientId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.clientId)) return no("That client is gone.", 404);
     if (!(await allowWithin(`crm-coach:${ctx.member.id}`, 60, 20))) return tooManyRequests();
     const { agency, member } = ctx;
-    const [keys, about, playbook] = await Promise.all([coachKeys(agency.id, agency.is_home), callAbout(agency, body.clientId, member.name?.trim() || "the salesperson"), getPlaybook(agency.id, agency.is_home)]);
+    const [keys, about, playbook, { script }] = await Promise.all([coachKeys(agency.id, agency.is_home), callAbout(agency, body.clientId, member.name?.trim() || "the salesperson"), getPlaybook(agency.id, agency.is_home), getScript(agency.id, "phone")]);
     if (about === null) return no("That client is gone.", 404);
     if (!keys) return no("The coach needs your ElevenLabs and Claude keys.", 409);
-    return yes({ brief: { pass: callPass({ agency: agency.id, home: agency.is_home, member: member.id }), about, plan: playbook.text } });
+    return yes({ brief: { pass: callPass({ agency: agency.id, home: agency.is_home, member: member.id }), about, plan: playbook.text, script: script?.text } });
   }
 
   const holder = readCallPass(body.pass);
@@ -45,13 +47,15 @@ export async function POST(req: Request) {
     return token ? yes({ token }) : no("Couldn't start listening. Check the ElevenLabs key.", 502);
   }
 
+  const script = str(body.script, MAX_SCRIPT).trim();
   return streamTip({
     claude: keys.claude,
     task: "call_coach",
     rules: CALL_COACH_SYSTEM,
-    brief: `<playbook>\n${str(body.plan, MAX_PLAYBOOK)}\n</playbook>\n\n<crm>\n${str(body.about, MAX_CALL_ABOUT)}\n</crm>`,
+    brief: `<playbook>\n${str(body.plan, MAX_PLAYBOOK)}\n</playbook>\n\n<crm>\n${str(body.about, MAX_CALL_ABOUT)}\n</crm>${script ? `\n\n${scriptBrief(script)}` : ""}`,
     asks: {
-      start: "NONE is the answer: nobody has spoken yet.",
+      ...SCRIPT_ASKS,
+      ...(script ? {} : { start: "NONE is the answer: nobody has spoken yet." }),
       help: "The salesperson asked for help right now. Give them the best thing to say next. If a line is on their screen, they want a different one for the same moment, so don't repeat it. Don't answer NONE or CLEAR.",
       heard: "THEM just said something. Answer with a tip, NONE or CLEAR.",
     },

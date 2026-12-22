@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { EyeOff, Loader2, MessageSquareText, ScrollText, X } from "lucide-react";
+import { EyeOff, Loader2, ArrowRight, MessageSquareText, ScrollText, X } from "lucide-react";
 import { STAGES, type Stage, type TipKind } from "@/lib/room/core";
 import type { useCoach } from "@/components/room/coach";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 type Coach = ReturnType<typeof useCoach>;
 const KIND: Record<TipKind, { label: string; tone: string }> = {
+  script: { label: "Script", tone: "bg-violet-300 text-neutral-900" },
   ask: { label: "Ask", tone: "bg-white text-neutral-900" },
   objection: { label: "Objection", tone: "bg-amber-300 text-neutral-900" },
   question: { label: "Answer", tone: "bg-sky-300 text-neutral-900" },
@@ -31,7 +32,7 @@ export function CoachBar({ coach, client, on, setOn, log, setLog, onClose, cover
   covered: boolean;
   onReveal: () => void;
 }) {
-  const { tips, thinking, trouble, help, picked, pick, tell } = coach;
+  const { tips, thinking, trouble, help, next, picked, pick, tell } = coach;
   const [typing, setTyping] = useState(false);
   const [note, setNote] = useState("");
   const tip = tips[0];
@@ -45,7 +46,7 @@ export function CoachBar({ coach, client, on, setOn, log, setLog, onClose, cover
   return (
     <section aria-label="Coach, only you see this" className="pointer-events-auto mx-auto w-full max-w-2xl rounded-2xl bg-neutral-950/45 px-5 pb-2 pt-3 text-center text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]">
       <div aria-live="polite">
-        <p className="text-balance text-[21px] font-semibold leading-snug">{tip ? tip.say : on ? (thinking ? "One moment…" : `Listening. What to say to ${client} shows up here.`) : "The coach isn't listening."}</p>
+        <p className={cn("text-balance font-semibold leading-snug", tip && tip.say.length > 170 ? "text-[17px]" : "text-[21px]")}>{tip ? tip.say : on ? (thinking ? "One moment…" : `Listening. What to say to ${client} shows up here.`) : "The coach isn't listening."}</p>
         {tip?.why && <p className="mt-1 text-[13px] text-white/80">{tip.why}</p>}
         {trouble && <p role="status" className="mt-1 text-[13px] font-medium text-amber-300">{trouble}</p>}
       </div>
@@ -60,6 +61,7 @@ export function CoachBar({ coach, client, on, setOn, log, setLog, onClose, cover
           <option value="">{tip?.stage ? `${STAGES[tip.stage]} (auto)` : "Auto"}</option>
           {(Object.keys(STAGES) as Stage[]).map((s) => <option key={s} value={s}>Stay in: {STAGES[s]}</option>)}
         </select>
+        {next && <button type="button" onClick={next} className={small}><ArrowRight /> Next line</button>}
         <button type="button" onClick={help} className={small}>{thinking && <Loader2 aria-label="Thinking" className="animate-spin" />} Help me now</button>
         <button type="button" aria-expanded={typing} onClick={() => setTyping(!typing)} className={small}><MessageSquareText /> Tell the coach</button>
         <button type="button" aria-expanded={log} onClick={() => setLog(!log)} className={small}><ScrollText /> Transcript</button>

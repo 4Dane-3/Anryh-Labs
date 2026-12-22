@@ -11,7 +11,9 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 const cached = { cache_control: { type: "ephemeral" as const } };
-export type CoachWhy = "start" | "help" | "heard";
+/** said and next only happen with a script: they read the line out, or asked for the one after it. */
+export type CoachWhy = "start" | "help" | "heard" | "said" | "next";
+const WHYS: CoachWhy[] = ["start", "help", "said", "next"];
 
 let ours: Anthropic | null = null;
 /** Claude on Anryh Labs' own key. */
@@ -28,7 +30,7 @@ export async function streamTip({ claude, task, rules, brief, asks, body, signal
   const lines = (Array.isArray(body.lines) ? body.lines.slice(-400) : []) as { who?: unknown; text?: unknown }[];
   const talk = lines.map((l) => `${l.who === "us" ? "US" : "THEM"}: ${str(l.text, 2000)}`);
   const list = (v: unknown, n: number) => (Array.isArray(v) ? v.slice(-n) : []).map((g) => `- ${str(g, 300)}`).join("\n");
-  const why: CoachWhy = body.why === "start" || body.why === "help" ? body.why : "heard";
+  const why = WHYS.find((w) => w === body.why) ?? "heard";
   if (!talk.length && why === "heard") return new Response("NONE");
   // Everything up to here stays the same for the next few questions, so it's read once and then comes from the cache
   const old = Math.floor(Math.max(0, talk.length - 5) / 20) * 20;
@@ -53,7 +55,7 @@ export async function streamTip({ claude, task, rules, brief, asks, body, signal
             { type: "text", text: `<conversation>\n${talk.slice(0, old).join("\n")}`, ...(old ? cached : {}) },
             {
               type: "text",
-              text: `\n${talk.slice(old).join("\n") || "(nobody has said anything yet)"}\n</conversation>\n\n<suggested_before>\n${list(body.given, 6) || "nothing"}\n</suggested_before>\n\n<on_their_screen_now>\n${str(body.now, 300) || "nothing"}\n</on_their_screen_now>\n\n<typed_by_the_salesperson_during_this_call>\n${list(body.notes, 6) || "nothing"}\n</typed_by_the_salesperson_during_this_call>\n\n${isStage(body.stage) ? `The salesperson picked the stage: ${body.stage.toUpperCase()}. Stay in it.\n` : ""}${asks[why]}`,
+              text: `\n${talk.slice(old).join("\n") || "(nobody has said anything yet)"}\n</conversation>\n\n<suggested_before>\n${list(body.given, 6) || "nothing"}\n</suggested_before>\n\n<on_their_screen_now>\n${str(body.now, 700) || "nothing"}\n</on_their_screen_now>\n\n<typed_by_the_salesperson_during_this_call>\n${list(body.notes, 6) || "nothing"}\n</typed_by_the_salesperson_during_this_call>\n\n${isStage(body.stage) ? `The salesperson picked the stage: ${body.stage.toUpperCase()}. Stay in it.\n` : ""}${asks[why]}`,
             },
           ],
         },
