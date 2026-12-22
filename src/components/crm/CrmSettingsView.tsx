@@ -8,6 +8,7 @@ import { connectVoice, disconnectVoice, inviteMember, removeMember, saveAgencyNa
 import { ask } from "@/components/crm/Dialogs";
 import type { AgencyVoice } from "@/lib/crm/voice";
 import type { CallingStatus } from "@/lib/crm/calling";
+import { ScriptUpload, type ScriptView } from "@/components/crm/ScriptUpload";
 import { ObjectionPlaybook, type PlaybookView } from "@/components/crm/ObjectionPlaybook";
 import { CallingSetup } from "@/components/crm/CallingSetup";
 import { EmailSetup } from "@/components/crm/EmailSetup";
@@ -21,7 +22,7 @@ import type { MemberAccessView } from "@/lib/crm/access-view";
 
 type Member = MemberAccessView;
 
-export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, calling, email, playbook, visiting, members, omni = false }: { me: { id: string; email: string; name: string | null; slack: string; avatar?: string | null }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; calling: CallingStatus; email: EmailStatus; playbook: PlaybookView; visiting: boolean; members: Member[]; omni?: boolean }) {
+export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voice, calling, email, playbook, script, visiting, members, omni = false }: { me: { id: string; email: string; name: string | null; slack: string; avatar?: string | null }; agency: { name: string; fromName: string }; canManage: boolean; home: boolean; slackInvite: string | null; voice: AgencyVoice; calling: CallingStatus; email: EmailStatus; playbook: PlaybookView; script: ScriptView; visiting: boolean; members: Member[]; omni?: boolean }) {
   return (
     <div className="space-y-6">
       {/* Two even columns on wide screens (panels flow top to bottom, no gaps); one on phones */}
@@ -57,6 +58,13 @@ export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voic
         <PanelHeader title="Calling" description="Call clients from the CRM on your own number. Calls are recorded, transcribed and written up into notes and tasks, and callbacks go to voicemail." />
         <div className="p-5">
           <CallingSetup status={calling} canManage={canManage} hasVoiceKey={voice.connected} />
+        </div>
+      </Panel>
+
+      <Panel id="call-script" className="scroll-mt-24">
+        <PanelHeader title="Call script" description="Upload the script you use on the phone. On calls from the CRM, the coach feeds you its lines one at a time, following what they answer." />
+        <div className="p-5">
+          <ScriptUpload use="phone" saved={script} home={home} canEdit={canManage} />
         </div>
       </Panel>
 

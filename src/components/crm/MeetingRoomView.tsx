@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { CalendarPlus, Check, Copy, Download, Folder, Play, Trash2, Video } from "lucide-react";
@@ -11,13 +12,14 @@ import { MeetingForm } from "@/components/admin/crm/MeetingForm";
 import { MeetingBadge, Modal } from "@/components/admin/crm/shared";
 import { Button, EmptyState, inputClass, Label, Panel, PanelHeader, Switch } from "@/components/dashboard/ui";
 import { canUseFolder, chooseFolder, downloadBlob, fileName, findInFolder, forget, forgetFolder, getFolder, leftovers, saveRecording, useAutoRecord, wholeFile, type LocalRecording } from "@/components/room/recordings-store";
+import { ScriptUpload, type ScriptView } from "@/components/crm/ScriptUpload";
 import { roomApi } from "@/components/room/ui";
 import { clientLabel, type CalendarMeeting, type ClientRef, type CrmSettings } from "@/lib/crm/types";
 import { clock, COACH_PLAN_MIGRATION, DEFAULT_PLAN, MAX_PLAN, type Recording } from "@/lib/room/core";
 
 const link = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] text-fg-muted hover:bg-white/10 hover:text-fg disabled:opacity-50";
 
-export function MeetingRoomView({ ready, meetings, clients, settings, recordings, plan, appUrl, now }: { ready: boolean; meetings: CalendarMeeting[]; clients: ClientRef[]; settings: CrmSettings; recordings: Recording[]; plan: { plan: string; custom: boolean; ready: boolean }; appUrl: string; now: number }) {
+export function MeetingRoomView({ ready, meetings, clients, settings, recordings, plan, script, appUrl, now }: { ready: boolean; meetings: CalendarMeeting[]; clients: ClientRef[]; settings: CrmSettings; recordings: Recording[]; plan: { plan: string; custom: boolean; ready: boolean }; script: ScriptView; appUrl: string; now: number }) {
   const [dialog, setDialog] = useState<"now" | "later" | null>(null);
   const close = useCallback(() => setDialog(null), []);
   if (!ready) {
@@ -43,6 +45,13 @@ export function MeetingRoomView({ ready, meetings, clients, settings, recordings
         ) : (
           <EmptyState title="No calls coming up">Start one now, or schedule one and the client gets the link in their invite.</EmptyState>
         )}
+      </Panel>
+      <Panel>
+        <PanelHeader title="Your script" description="Upload it and the coach feeds you its lines during the call, one at a time, following what the client answers." />
+        <div className="p-5">
+          <ScriptUpload use="video" saved={script} home canEdit />
+          <p className="mt-3 text-[13px] text-fg-muted">This one is for video calls. The script for phone calls is in <Link href="/crm/settings#call-script" className="underline underline-offset-2 hover:text-fg">Settings</Link>.</p>
+        </div>
       </Panel>
       <CoachPlan saved={plan} />
       <Panel>

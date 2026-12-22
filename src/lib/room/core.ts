@@ -160,9 +160,9 @@ export type Line = { who: Side; text: string; at: number };
 export const STAGES = { discovery: "Discovery", process: "Our process", close: "Next step" } as const;
 export type Stage = keyof typeof STAGES;
 export const isStage = (v: unknown): v is Stage => typeof v === "string" && Object.hasOwn(STAGES, v);
-export type TipKind = "ask" | "objection" | "question" | "signal" | "tip";
+export type TipKind = "script" | "ask" | "objection" | "question" | "signal" | "tip";
 export type Tip = { kind: TipKind; stage: Stage | null; say: string; why: string; /** Which objection, when the coach names it */ name?: string };
-const KINDS: TipKind[] = ["ask", "objection", "question", "signal", "tip"];
+const KINDS: TipKind[] = ["script", "ask", "objection", "question", "signal", "tip"];
 const isKind = (v: string): v is TipKind => (KINDS as string[]).includes(v);
 /** The coach says what was on screen has been dealt with. */
 export const isClear = (raw: string) => /^\W*clear\b/i.test(raw);

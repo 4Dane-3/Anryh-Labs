@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Backlog, heard, isClear, isStage, parseTip, theirWords, type Line, type Live, type Side, type Stage, type Tip } from "@/lib/room/core";
+import { saidIt } from "@/lib/room/script";
 import { AudioMix, type Ears } from "@/components/room/mix";
 
 // The coach's ears and voice, in our browser only: in the video room, and on phone calls from the CRM. Each side of the call is transcribed on its own, so it
@@ -7,9 +8,9 @@ import { AudioMix, type Ears } from "@/components/room/mix";
 
 const LISTEN = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 
-export type Brief = { pass: string; about: string; plan: string };
+export type Brief = { pass: string; about: string; plan: string; /** Their own script, to be fed line by line */ script?: string };
 export type Told = Tip & { id: number };
-type Why = "start" | "help" | "heard";
+type Why = "start" | "help" | "heard" | "said" | "next";
 const KEEP = 400; // 40 seconds of sound, a little more than transcription ever holds back
 const PAUSE = 900; // their words stopped changing for this long: they're done, or waiting for us
 
@@ -113,10 +114,11 @@ export function useCoach({ id: callId, url, ears, brief, on, opens }: { id: stri
   const [thinking, setThinking] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
   // The same, for code that runs between redraws
-  const now = useRef({ lines, live, notes, picked, given: [] as string[], up: false, answered: "" });
+  const now = useRef({ lines, live, notes, picked, given: [] as string[], up: false, answered: "", /** The line on screen, until we've asked what follows it */ reading: null as { say: string; at: number } | null });
   const job = useRef<{ stop: AbortController; spoke: boolean } | null>(null);
   const again = useRef(false);
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const step = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const clear = useCallback(() => {
     now.current.up = false;
@@ -172,7 +174,10 @@ export function useCoach({ id: callId, url, ears, brief, on, opens }: { id: stri
           show(raw);
         }
         const tip = show(raw);
-        if (tip) given.push(tip.say);
+        if (tip) {
+          given.push(tip.say);
+          if (job.current === mine) now.current.reading = { say: tip.say, at: id };
+        }
         else if (job.current === mine && isClear(raw)) clear();
       } catch (e) {
         if ((e as Error).name !== "AbortError" && job.current === mine) setTrouble("The coach lost its connection. It'll try again on the next thing they say.");
@@ -194,6 +199,19 @@ export function useCoach({ id: callId, url, ears, brief, on, opens }: { id: stri
     },
     [think],
   );
+  // With a script: once we've read the line out, get the next one if we keep talking. A question waits for their answer.
+  const follow = useCallback(() => {
+    if (!brief?.script) return;
+    clearTimeout(step.current);
+    step.current = setTimeout(() => {
+      const { reading, lines, live, up } = now.current;
+      if (!reading || !up || job.current || live.them || /\?["”]?$/.test(reading.say)) return;
+      const spoken = heard(lines, live).filter((l) => l.who === "us" && l.at >= reading.at);
+      if (!saidIt(reading.say, spoken.map((l) => l.text).join(" "))) return;
+      now.current.reading = null;
+      void think("said");
+    }, PAUSE);
+  }, [brief, think]);
   const speaking = useCallback(
     (who: Side, text: string) => {
       const before = now.current.live[who];
@@ -201,8 +219,9 @@ export function useCoach({ id: callId, url, ears, brief, on, opens }: { id: stri
       now.current.live = { ...now.current.live, [who]: text ? { text, at: before?.at ?? Date.now() } : null };
       setLive(now.current.live);
       if (who === "them" && text) soon(PAUSE);
+      if (who === "us" && text) follow();
     },
-    [soon],
+    [soon, follow],
   );
   const add = useCallback(
     (who: Side, text: string) => {
@@ -211,8 +230,9 @@ export function useCoach({ id: callId, url, ears, brief, on, opens }: { id: stri
       setLines(now.current.lines);
       sessionStorage.setItem(key, JSON.stringify(now.current.lines));
       if (who === "them") soon(300);
+      else follow();
     },
-    [key, soon],
+    [key, soon, follow],
   );
   const tell = (note: string) => {
     now.current.notes = [...now.current.notes, note.trim().slice(0, 300)].slice(-6);
@@ -255,11 +275,12 @@ export function useCoach({ id: callId, url, ears, brief, on, opens }: { id: stri
       stops.forEach((s) => s());
       void ctx.close();
       clearTimeout(wait.current);
+      clearTimeout(step.current);
       job.current?.stop.abort();
       state.live = { us: null, them: null };
       setLive(state.live);
     };
   }, [on, brief, ears, opens]);
 
-  return { talk: heard(lines, live), tips, cleared, clear, notes, picked, thinking, trouble, help: () => void think("help"), tell, pick };
+  return { talk: heard(lines, live), tips, cleared, clear, notes, picked, thinking, trouble, help: () => void think("help"), /** Only with a script */ next: brief?.script ? () => void think("next") : null, tell, pick };
 }
