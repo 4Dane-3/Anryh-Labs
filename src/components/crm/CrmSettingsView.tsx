@@ -62,7 +62,7 @@ export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voic
       </Panel>
 
       <Panel id="call-script" className="scroll-mt-24">
-        <PanelHeader title="Call script" description="Upload the script you use on the phone. On calls from the CRM, the coach feeds you its lines one at a time, following what they answer." />
+        <PanelHeader title="Call script" description="Upload the script you use on the phone. On calls from the CRM, the coach follows its plan and gives you a stronger version of each line, built on what they just said." />
         <div className="p-5">
           <ScriptUpload use="phone" saved={script} home={home} canEdit={canManage} />
         </div>

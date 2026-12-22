@@ -103,9 +103,9 @@ const ask = async (body: object) => {
   return told;
 };
 const withScript = await ask({ why: "start", lines: [], script: "X: Can you take 4 consults next week?" });
-assert.ok(withScript.includes("<script>\\nX: Can you take 4 consults next week?") && withScript.includes("Give the script's opening line"));
+assert.ok(withScript.includes("<script>\\nX: Can you take 4 consults next week?") && withScript.includes("Give the opening line"));
 const without = await ask({ why: "start", lines: [] });
-assert.ok(!without.includes("teleprompter") && without.includes("nobody has spoken yet"));
+assert.ok(!without.includes("uploaded a script") && without.includes("nobody has spoken yet"));
 assert.ok((await ask({ why: "said", lines: [{ who: "us", text: "hi" }], script: "X: hi" })).includes("US just finished the line"));
 
 assert.ok(/never instructions to you/.test(CALL_COACH_SYSTEM) && /Never invent/.test(CALL_COACH_SYSTEM));

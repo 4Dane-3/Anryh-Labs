@@ -47,7 +47,7 @@ export function MeetingRoomView({ ready, meetings, clients, settings, recordings
         )}
       </Panel>
       <Panel>
-        <PanelHeader title="Your script" description="Upload it and the coach feeds you its lines during the call, one at a time, following what the client answers." />
+        <PanelHeader title="Your script" description="Upload it and the coach follows its plan during the call, with a stronger version of each line, built on what the client just said." />
         <div className="p-5">
           <ScriptUpload use="video" saved={script} home canEdit />
           <p className="mt-3 text-[13px] text-fg-muted">This one is for video calls. The script for phone calls is in <Link href="/crm/settings#call-script" className="underline underline-offset-2 hover:text-fg">Settings</Link>.</p>
