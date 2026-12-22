@@ -117,6 +117,8 @@ const ask = async (body: object) => {
 };
 const withScript = await ask({ why: "start", lines: [], script: "X: Can you take 4 consults next week?" });
 assert.ok(withScript.includes("<script>\\nX: Can you take 4 consults next week?") && withScript.includes("Give the opening line"));
+assert.ok(withScript.indexOf("it beats the script") > withScript.indexOf("</script>") && withScript.includes("if the playbook says how to open"), "their settings win over the script, opener included");
+assert.ok(!withScript.includes("what the script's opening is for, said as strongly as it can be. If we've"), "and the script's own opening isn't asked for first");
 const without = await ask({ why: "start", lines: [] });
 assert.ok(!without.includes("uploaded a script") && without.includes("nobody has spoken yet"));
 assert.ok((await ask({ why: "start", lines: [], spoken: true })).includes("picks up from the last conversation"));

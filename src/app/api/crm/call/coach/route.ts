@@ -1,5 +1,5 @@
 import { getCrm, need } from "@/lib/crm/agency";
-import { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, MAX_CALL_ABOUT, readCallPass } from "@/lib/crm/call-coach";
+import { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, MAX_CALL_ABOUT, OPEN_WITH_SCRIPT, PLAYBOOK_FIRST, readCallPass } from "@/lib/crm/call-coach";
 import { MAX_PLAYBOOK } from "@/lib/crm/call-coach-core";
 import { PICK_UP } from "@/lib/crm/history";
 import { getPlaybook } from "@/lib/crm/playbook";
@@ -53,10 +53,10 @@ export async function POST(req: Request) {
     claude: keys.claude,
     task: "call_coach",
     rules: CALL_COACH_SYSTEM,
-    brief: `<playbook>\n${str(body.plan, MAX_PLAYBOOK)}\n</playbook>\n\n<crm>\n${str(body.about, MAX_CALL_ABOUT)}\n</crm>${script ? `\n\n${scriptBrief(script)}` : ""}`,
+    brief: `<playbook>\n${str(body.plan, MAX_PLAYBOOK)}\n</playbook>\n\n<crm>\n${str(body.about, MAX_CALL_ABOUT)}\n</crm>${script ? `\n\n${scriptBrief(script)}\n\n${PLAYBOOK_FIRST}` : ""}`,
     asks: {
       ...SCRIPT_ASKS,
-      ...(script ? {} : { start: body.spoken === true ? PICK_UP : "NONE is the answer: nobody has spoken yet." }),
+      start: script ? OPEN_WITH_SCRIPT : body.spoken === true ? PICK_UP : "NONE is the answer: nobody has spoken yet.",
       help: "The salesperson asked for help right now. Give them the best thing to say next. If a line is on their screen, they want a different one for the same moment, so don't repeat it. Don't answer NONE or CLEAR.",
       heard: "THEM just said something. Answer with a tip, NONE or CLEAR.",
     },

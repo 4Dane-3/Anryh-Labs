@@ -69,7 +69,7 @@ export function CrmSettingsView({ me, agency, canManage, home, slackInvite, voic
       </Panel>
 
       <Panel id="objections" className="scroll-mt-24">
-        <PanelHeader title="Objection coach" description="Listens while you're on a call from the CRM. When they push back, it shows what to say and how to handle it, using these answers. Write them the way you'd say them." />
+        <PanelHeader title="Objection coach" description="Listens while you're on a call from the CRM. When they push back, it shows what to say and how to handle it, using these answers. Write them the way you'd say them. Anything you write here about how a call should go, like how to open, beats the call script." />
         <div className="p-5">
           <ObjectionPlaybook saved={playbook} home={home} canManage={canManage} />
         </div>
