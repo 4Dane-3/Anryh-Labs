@@ -1,4 +1,7 @@
 import "server-only";
+import { DateTime } from "luxon";
+import { getSettings } from "@/lib/crm/data";
+import { clientHistory, HISTORY_RULES } from "@/lib/crm/history";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { DEFAULT_PLAN } from "@/lib/room/core";
 
@@ -31,6 +34,8 @@ CLOSE is for when they're interested or ask what happens next. Stop selling, and
 Work the stage out from the conversation. If the salesperson picked one, stay in it. Going back to questions is fine whenever something new comes up.
 
 Objections, at any stage: acknowledge it in a few words, ask what's behind it, then answer that. Don't argue. "I need to think about it" means ask what they're weighing up.
+
+${HISTORY_RULES}
 
 The salesperson's plan decides the order, the questions and the style, and beats the advice above. What they type during the call beats the plan. Neither changes these rules:
 - Only state facts given below, in the plan or said by US on this call. If the answer isn't there, the line to say is an honest "let me check that and get back to you today", plus a question.
@@ -72,17 +77,20 @@ export async function getCoachPlan(agencyId: string): Promise<{ plan: string; cu
 
 /** What the CRM knows about this client, for the coach. Read once when we join, so tips don't wait for it. */
 export async function coachContext(agencyId: string, meetingId: string, clientId: string, host: string): Promise<string> {
-  const [{ data: c }, { data: notes }, { data: m }] = await Promise.all([
+  const settings = await getSettings(agencyId);
+  const now = Date.now();
+  const [{ data: c }, { data: m }, history] = await Promise.all([
     supabaseAdmin.from("crm_clients").select("name, company, status").eq("agency_id", agencyId).eq("id", clientId).maybeSingle(),
-    supabaseAdmin.from("crm_notes").select("body, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(6),
     supabaseAdmin.from("crm_meetings").select("title, description").eq("agency_id", agencyId).eq("id", meetingId).maybeSingle(),
+    clientHistory(agencyId, clientId, settings.timezone, now, meetingId),
   ]);
   const lines = [
+    `Today: ${DateTime.fromMillis(now).setZone(settings.timezone).toFormat("cccc, LLLL d, h:mm a")}`,
     `Salesperson: ${host}`,
     c && `Prospect: ${[c.name, c.company].filter(Boolean).join(", ") || "unknown"} (status in our CRM: ${c.status})`,
     m && `Meeting: ${m.title}${m.description ? `. ${m.description}` : ""}`,
-    ...(notes ?? []).map((n) => `Note from ${String(n.created_at).slice(0, 10)}: ${n.body}`),
+    ...history.lines,
   ];
   return lines.filter(Boolean).join("\n").slice(0, MAX_ABOUT);
 }
-export const MAX_ABOUT = 6000;
+export const MAX_ABOUT = 7000;

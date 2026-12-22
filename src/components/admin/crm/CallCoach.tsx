@@ -10,7 +10,8 @@ import type { TipKind } from "@/lib/room/core";
 import { cn } from "@/lib/utils";
 
 // The objection coach, above the call bar while a call is on. It listens to both sides, stays out of the way until they
-// push back, then shows what to say and how to handle it. With a call script it also feeds its lines from the start.
+// push back, then shows what to say and how to handle it. With a call script it also feeds its
+// lines from the start, and when we've spoken before it opens by picking up from there.
 
 const API = "/api/crm/call/coach";
 const KIND: Record<TipKind, { label: string; tone: string }> = {
@@ -65,7 +66,7 @@ export function CallCoach({ clientId, live, call }: { clientId: string; live: bo
   }, [on, brief, clientId]);
 
   const ears = useMemo(() => (brief ? callEars(call, brief.pass) : NO_EARS), [brief, call]);
-  const coach = useCoach({ id, url: API, ears, brief, on: live && on, opens: !!brief?.script });
+  const coach = useCoach({ id, url: API, ears, brief, on: live && on, opens: !!brief?.script || !!brief?.spoken });
   const { tips, cleared, clear, thinking, help, next } = coach;
   const trouble = problem ?? coach.trouble;
   const tip = cleared ? undefined : tips[0];

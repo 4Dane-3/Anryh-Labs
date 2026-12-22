@@ -1,6 +1,7 @@
 import { getCrm, need } from "@/lib/crm/agency";
 import { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, MAX_CALL_ABOUT, readCallPass } from "@/lib/crm/call-coach";
 import { MAX_PLAYBOOK } from "@/lib/crm/call-coach-core";
+import { PICK_UP } from "@/lib/crm/history";
 import { getPlaybook } from "@/lib/crm/playbook";
 import { MAX_SCRIPT, SCRIPT_ASKS, scriptBrief } from "@/lib/room/script";
 import { getScript } from "@/lib/room/script-data";
@@ -32,7 +33,7 @@ export async function POST(req: Request) {
     const [keys, about, playbook, { script }] = await Promise.all([coachKeys(agency.id, agency.is_home), callAbout(agency, body.clientId, member.name?.trim() || "the salesperson"), getPlaybook(agency.id, agency.is_home), getScript(agency.id, "phone")]);
     if (about === null) return no("That client is gone.", 404);
     if (!keys) return no("The coach needs your ElevenLabs and Claude keys.", 409);
-    return yes({ brief: { pass: callPass({ agency: agency.id, home: agency.is_home, member: member.id }), about, plan: playbook.text, script: script?.text } });
+    return yes({ brief: { pass: callPass({ agency: agency.id, home: agency.is_home, member: member.id }), ...about, plan: playbook.text, script: script?.text } });
   }
 
   const holder = readCallPass(body.pass);
@@ -55,7 +56,7 @@ export async function POST(req: Request) {
     brief: `<playbook>\n${str(body.plan, MAX_PLAYBOOK)}\n</playbook>\n\n<crm>\n${str(body.about, MAX_CALL_ABOUT)}\n</crm>${script ? `\n\n${scriptBrief(script)}` : ""}`,
     asks: {
       ...SCRIPT_ASKS,
-      ...(script ? {} : { start: "NONE is the answer: nobody has spoken yet." }),
+      ...(script ? {} : { start: body.spoken === true ? PICK_UP : "NONE is the answer: nobody has spoken yet." }),
       help: "The salesperson asked for help right now. Give them the best thing to say next. If a line is on their screen, they want a different one for the same moment, so don't repeat it. Don't answer NONE or CLEAR.",
       heard: "THEM just said something. Answer with a tip, NONE or CLEAR.",
     },

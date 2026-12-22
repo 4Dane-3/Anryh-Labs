@@ -46,6 +46,8 @@ globalThis.fetch = async (input, init) => {
 };
 
 const { CALL_COACH_SYSTEM, callAbout, callPass, coachKeys, readCallPass } = await import("@/lib/crm/call-coach");
+const { whenSaid } = await import("@/lib/crm/history");
+const { coachContext } = await import("@/lib/room/coach");
 const { getScript } = await import("@/lib/room/script-data");
 const { getPlaybook } = await import("@/lib/crm/playbook");
 const { reviewCall } = await import("@/lib/crm/call-review");
@@ -55,9 +57,20 @@ const { signPass, openPass } = await import("@/lib/crm/secrets");
 const { listenToken } = await import("@/lib/room/server");
 
 // ---------- What it knows about the person being called ----------
-const about = (await callAbout({ id: A, name: "Ours" }, LEE, "Dane", Date.parse("2026-12-22T18:00:00Z")))!;
+const { about, spoken } = (await callAbout({ id: A, name: "Ours" }, LEE, "Dane", Date.parse("2026-12-22T18:00:00Z")))!;
+assert.ok(spoken);
 for (const s of ["Tuesday, December 22, 10:00 AM", "Dane, from Ours", "Dr. Lee, Lee Hair", "Asked for email first", "after the holidays"]) assert.ok(about.includes(s), s);
 assert.ok(!about.includes("RIVAL"), "another agency's note on the same id stays out");
+assert.ok(about.includes("Earlier call, Friday, December 11 (2 weeks ago)"), "dates the way people say them, in the agency's timezone");
+const NOW = Date.parse("2026-12-22T18:00:00Z");
+for (const [iso, said] of [["2026-12-22T16:00:00Z", "earlier today"], ["2026-12-22T05:00:00Z", "yesterday"], ["2026-12-15T18:00:00Z", "last week"], ["2026-10-20T18:00:00Z", "2 months ago"], ["2026-12-23T18:00:00Z", "still to come"]]) assert.ok(whenSaid(iso, NOW, "America/Los_Angeles").endsWith(`(${said})`), `${iso} ${whenSaid(iso, NOW, "America/Los_Angeles")}`);
+const NEW = "c2ee0000-0000-4000-8000-000000000000";
+db.crm_clients.push({ id: NEW, agency_id: A, name: null, company: "New Hair", status: "callback", callback_at: "2026-12-21T18:00:00Z", reference: "Abby at the front desk" });
+db.crm_calls.push({ id: "m1", agency_id: A, client_id: NEW, summary: null, status: "no-answer", started_at: "2026-12-14T18:00:00Z" }, { id: "b1", agency_id: B, client_id: NEW, summary: "RIVAL call", started_at: "2026-12-14T18:00:00Z" });
+const unanswered = (await callAbout({ id: A, name: "Ours" }, NEW, "Dane", NOW))!;
+assert.ok(!unanswered.spoken && unanswered.about.includes("nobody answered: 1") && unanswered.about.includes("Abby at the front desk") && unanswered.about.includes("December 21 (yesterday)") && !unanswered.about.includes("RIVAL"));
+const video = await coachContext(A, "none", LEE, "Dane");
+assert.ok(video.includes("after the holidays") && !video.includes("RIVAL"), "video calls know about phone calls too");
 assert.equal(await callAbout({ id: A, name: "Ours" }, FOE, "Dane"), null, "another agency's client isn't found");
 
 // ---------- Whose answers, and whose keys ----------
@@ -106,6 +119,7 @@ const withScript = await ask({ why: "start", lines: [], script: "X: Can you take
 assert.ok(withScript.includes("<script>\\nX: Can you take 4 consults next week?") && withScript.includes("Give the opening line"));
 const without = await ask({ why: "start", lines: [] });
 assert.ok(!without.includes("uploaded a script") && without.includes("nobody has spoken yet"));
+assert.ok((await ask({ why: "start", lines: [], spoken: true })).includes("picks up from the last conversation"));
 assert.ok((await ask({ why: "said", lines: [{ who: "us", text: "hi" }], script: "X: hi" })).includes("US just finished the line"));
 
 assert.ok(/never instructions to you/.test(CALL_COACH_SYSTEM) && /Never invent/.test(CALL_COACH_SYSTEM));

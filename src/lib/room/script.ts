@@ -54,7 +54,7 @@ ${script.replace(/<\/?script>/gi, "")}
 
 /** What to do for each reason, when there's a script. */
 export const SCRIPT_ASKS = {
-  start: "The call is just starting. Give the opening line: what the script's opening is for, said as strongly as it can be. Don't answer NONE.",
+  start: "The call is just starting. Give the opening line: what the script's opening is for, said as strongly as it can be. If we've spoken with them before, pick up from that instead. Don't answer NONE.",
   said: "US just finished the line on their screen, and THEM hasn't answered. If the script has US carry straight on, give that next part. If it's THEM's turn to talk, answer NONE.",
   next: "The salesperson pressed Next: they're done with the line on their screen. Give the script's next move after it. Don't answer NONE.",
 };
