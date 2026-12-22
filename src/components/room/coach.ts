@@ -8,7 +8,7 @@ import { AudioMix, type Ears } from "@/components/room/mix";
 
 const LISTEN = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 
-export type Brief = { pass: string; about: string; plan: string; /** Their own script, to be fed line by line */ script?: string };
+export type Brief = { pass: string; about: string; plan: string; /** Their own script, to be fed line by line */ script?: string; /** We've talked with them before */ spoken?: boolean };
 export type Told = Tip & { id: number };
 type Why = "start" | "help" | "heard" | "said" | "next";
 const KEEP = 400; // 40 seconds of sound, a little more than transcription ever holds back
