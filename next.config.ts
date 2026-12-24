@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
     "/api/cron/creatives": ["./node_modules/ffmpeg-static/ffmpeg"],
     "/api/webhooks/higgsfield": ["./node_modules/ffmpeg-static/ffmpeg"],
   },
+  // Unlisted 3D walkthrough: one static file in public/, served without the index.html
+  async rewrites() {
+    return [{ source: "/hidden/glam-unit", destination: "/hidden/glam-unit/index.html" }];
+  },
   // Retired pages: send old links somewhere useful
   async redirects() {
     return [
