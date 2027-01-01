@@ -102,7 +102,7 @@ export function GlassHero() {
           <a href={DEMO_MAILTO} className="gh-btn gh-btn--white">
             reach out <ArrowUpRight aria-hidden="true" />
           </a>
-          <Link href="/#how" className="gh-btn gh-btn--text">
+          <Link href="/marketing#how" className="gh-btn gh-btn--text">
             see how it works <ArrowUpRight aria-hidden="true" />
           </Link>
         </div>

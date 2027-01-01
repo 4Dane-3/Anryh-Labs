@@ -1,53 +1,30 @@
-import { DEMO_MAILTO, SiteFooter, SiteHeader, SiteShell } from "@/components/site/SiteChrome";
-import { GlassHero } from "@/components/site/GlassHero";
-import { Board } from "@/components/site/Board";
-import { CreativeCycle } from "@/components/site/CreativeCycle";
-import { Diagnose } from "@/components/site/Diagnose";
-import { SignalChain } from "@/components/site/SignalChain";
-import { BrainPreview } from "@/components/site/BrainPreview";
-import { SlipFile } from "@/components/site/SlipFile";
-import { PhoneStory } from "@/components/site/PhoneStory";
-import { Limits } from "@/components/site/Limits";
 import Link from "next/link";
-import { FaqList } from "@/components/site/FaqList";
-import { JsonLd, faqLd } from "@/components/site/JsonLd";
-import { ClinicIncluded } from "@/components/site/ClinicIncluded";
-import { HOME_FAQS } from "@/lib/seo/faqs";
-import { absoluteUrl } from "@/lib/site";
-import "@/components/site/content.css";
+import type { Metadata } from "next";
+import { AnryhMark } from "@/components/brand/AnryhMark";
+import { HomeHeader } from "@/components/site/HomeHeader";
+import { JsonLd } from "@/components/site/JsonLd";
+import { SiteFooter } from "@/components/site/SiteChrome";
+import { SiteEffects } from "@/components/site/SiteEffects";
+import { absoluteUrl, pageMeta } from "@/lib/site";
+import "@/components/site/home.css";
 
-const PARTS = [
-  {
-    name: "migz ai runs your meta ads",
-    goal: "our ai media buyer",
-    lead: "facebook and instagram only, in your clinic’s own ad account, run every day.",
-    points: [
-      "adults near your clinic, within the radius you pick",
-      "video and image ads around your surgeon, your credentials and your offer",
-      "budget moves to the ads that book, and the rest get paused",
-      "fresh ads every two weeks",
-      "you approve every video before it runs",
-      "meta’s health ad rules followed: no before-and-afters, no promised results",
-    ],
-  },
-  {
-    name: "emma books the consultation",
-    goal: "our ai assistant",
-    lead: "she calls every inquiry within about a minute, while they’re still thinking about it.",
-    points: [
-      "says she’s an ai assistant, and checks they’re 18 or older",
-      "books the free consultation on your calendar",
-      "calls back the ones who don’t pick up",
-      "calls between 8am and 8pm their time; overnight inquiries come first the next morning",
-      "never comments on anyone’s hair, quotes a price or promises a result",
-      "passes anyone who wants a person to your team",
-    ],
-  },
-];
+export const metadata: Metadata = pageMeta({
+  title: "anryh labs · ai that does the work",
+  description: "ai that runs your ads, calls your leads and writes up your calls. meet migz, emma and the tools anryh labs runs on.",
+  path: "/",
+});
+
+// The same every render, so the server and the browser draw the same wave
+const WAVE = Array.from({ length: 72 }, (_, i) => {
+  const near = 1 - Math.abs(i - 35.5) / 40;
+  const x = Math.sin((i + 1) * 12.9898) * 43758.5453;
+  return Math.round(14 + near * (30 + (x - Math.floor(x)) * 56));
+});
 
 export default function Home() {
   return (
-    <SiteShell>
+    <div className="site hm">
+      <SiteEffects />
       <JsonLd
         data={[
           {
@@ -57,153 +34,135 @@ export default function Home() {
             url: absoluteUrl(),
             logo: absoluteUrl("/anryh-labs-logo.png"),
             email: "anryhlabs@gmail.com",
-            description:
-              "anryh labs fills consultation calendars for hair transplant clinics with meta (facebook and instagram) ads: migz ai makes and runs the ads, and emma, an ai assistant, calls every inquiry and books the consultation.",
+            description: "anryh labs builds ai that does the work: migz ai makes and runs meta ads, and emma, an ai assistant, calls leads and books them.",
           },
           { "@context": "https://schema.org", "@type": "WebSite", name: "anryh labs", url: absoluteUrl() },
-          faqLd(HOME_FAQS),
         ]}
       />
-      <SiteHeader />
+      <HomeHeader />
       <main>
-        <GlassHero />
+        <section className="hm-hero" aria-labelledby="hm-title">
+          <h1 id="hm-title">ai that does the work.</h1>
+          <p>it runs the ads, calls the leads and writes the notes.</p>
+          <div className="hm-acts">
+            <Link href="/contact" className="hm-btn hm-btn--lime">
+              talk to us
+            </Link>
+            <a href="#solutions" className="hm-more">
+              see what it does
+            </a>
+          </div>
+          <AnryhMark className="hm-rotor" />
+        </section>
 
-        <div className="sb-deep">
-          <section className="sb-sec" aria-labelledby="what-h">
-            <h2 className="sb-h2" id="what-h" data-reveal>
-              built only for hair transplant clinics.
-            </h2>
-            <p className="cx-answer">
-              anryh labs brings <b>hair transplant clinics</b> more booked consultations from facebook and instagram. we make your ads
-              and run them every day, then call every inquiry within about a minute and book the consultation on your calendar. we
-              partner with <b>one clinic per city</b>, so you never compete with another client of ours.
-            </p>
-          </section>
-
-          <section className="sb-sec" id="who" aria-labelledby="who-h">
-            <h2 className="sb-h2" id="who-h" data-reveal>
-              two parts, one calendar.
-            </h2>
-            <ul className="cx-verts">
-              {PARTS.map((v) => (
-                <li key={v.name}>
-                  <small>{v.goal}</small>
-                  <b>{v.name}</b>
-                  <p>{v.lead}</p>
-                  <ul>
-                    {v.points.map((p) => (
-                      <li key={p}>{p}</li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="sb-sec" aria-labelledby="board-h">
-            <h2 className="sb-h2" id="board-h" data-reveal>
-              your whole campaign, live.
-            </h2>
-            <Board />
-          </section>
-
-          <section className="sb-sec" aria-labelledby="reads">
-            <h2 className="sb-h2" id="reads" data-reveal>
-              it reads the numbers, then fixes the campaign.
-            </h2>
-            <Diagnose />
-            <p className="sb-note" style={{ marginTop: 16 }}>
-              sample reads with illustrative numbers. migz ai checks results through the day, acts within your limits, and
-              when the right move is to wait, it says so.
-            </p>
-          </section>
-
-          <section className="sb-sec" aria-labelledby="calls">
-            <h2 className="sb-h2" id="calls" data-reveal>
-              consultations, not clicks.
-            </h2>
-            <div className="calls">
-              <SignalChain />
-              <BrainPreview />
+        <div className="hm-tiles" id="solutions">
+          <section className="hm-tile hm-tile--wide hm-lime" aria-labelledby="t-emma">
+            <h2 id="t-emma">emma</h2>
+            <p>she calls every new lead within about a minute, and books them.</p>
+            <div className="hm-acts">
+              <Link href="/marketing#how" className="hm-btn hm-btn--navy">
+                see how she calls
+              </Link>
+            </div>
+            <div className="hm-call" data-reveal>
+              <div className="hm-wave" aria-hidden="true">
+                {WAVE.map((h, i) => (
+                  <i key={i} style={{ height: `${h}%`, animationDelay: `${(i % 12) * -130}ms` }} />
+                ))}
+              </div>
+              <p>“hi, this is emma, an ai assistant. is now a good time?”</p>
             </div>
           </section>
 
-          <section className="sb-sec" aria-labelledby="slips">
-            <h2 className="sb-h2" id="slips" data-reveal>
-              every move comes with a reason.
-            </h2>
-            <SlipFile />
-            <p className="sb-note" style={{ marginTop: 16 }}>
-              sample activity, written the way migz ai writes it in your dashboard.
-            </p>
+          <section className="hm-tile hm-navy" aria-labelledby="t-migz">
+            <h2 id="t-migz">migz ai</h2>
+            <p>makes your meta ads, then runs them every day.</p>
+            <div className="hm-acts">
+              <Link href="/marketing" className="hm-btn hm-btn--lime">
+                meet migz
+              </Link>
+            </div>
+            <div className="hm-ads" data-reveal>
+              <div>
+                <b>consultation video</b>
+                <span>cost per booking</span>
+                <strong>$58</strong>
+                <em className="up">budget up $15 a day</em>
+              </div>
+              <div>
+                <b>clinic photo ad</b>
+                <span>cost per booking</span>
+                <strong>$212</strong>
+                <em>paused</em>
+              </div>
+              <small>sample numbers</small>
+            </div>
           </section>
 
-          <section className="sb-sec" aria-labelledby="creatives">
-            <h2 className="sb-h2" id="creatives" data-reveal>
-              10 to 13 ads at launch. better ones every cycle.
-            </h2>
-            <CreativeCycle />
-            <p className="sb-note" style={{ marginTop: 16 }}>
-              illustration. how many ads launch depends on your daily budget.
-            </p>
+          <section className="hm-tile hm-gray" aria-labelledby="t-crm">
+            <h2 id="t-crm">notes that write themselves</h2>
+            <p>a crm that sums up each call and lists what to do next.</p>
+            <div className="hm-acts">
+              <Link href="/agencies" className="hm-btn hm-btn--navy">
+                join the waitlist
+              </Link>
+            </div>
+            <div className="hm-note" data-reveal>
+              <b>call with dana, 6 min</b>
+              <p>wants to start in march. asked about the contract.</p>
+              <ul>
+                <li>send the info email</li>
+                <li>call back thursday at 2</li>
+              </ul>
+              <small>sample call</small>
+            </div>
           </section>
 
-          <section className="sb-sec" id="how" aria-labelledby="how-h">
-            <h2 className="sb-h2" id="how-h" data-reveal>
-              from ad to booked consultation.
-            </h2>
-            <PhoneStory />
-            <p className="sb-note" style={{ marginTop: 16 }}>
-              illustrations with sample names. your page uses your clinic’s own name, fonts and colours.
-            </p>
+          <section className="hm-tile hm-orange" aria-labelledby="t-coach">
+            <h2 id="t-coach">a coach on every call</h2>
+            <p>it hears the objection and shows you what to say.</p>
+            <div className="hm-acts">
+              <Link href="/agencies" className="hm-btn hm-btn--navy">
+                join the waitlist
+              </Link>
+            </div>
+            <div className="hm-coach" data-reveal>
+              <p>“we already have someone for that.”</p>
+              <p>“makes sense. what would you change about how it’s going?”</p>
+              <small>sample call</small>
+            </div>
           </section>
 
-          <section className="sb-sec" id="limits" aria-labelledby="limits-h">
-            <h2 className="sb-h2" id="limits-h" data-reveal>
-              hard limits it can’t cross.
-            </h2>
-            <Limits />
-          </section>
-
-          <section className="sb-sec" id="included" aria-labelledby="included-h">
-            <h2 className="sb-h2" id="included-h" data-reveal>
-              what you get.
-            </h2>
-            <ClinicIncluded />
-          </section>
-
-          <section className="sb-sec" id="faq" aria-labelledby="faq-h">
-            <h2 className="sb-h2" id="faq-h" data-reveal>
-              questions, answered.
-            </h2>
-            <FaqList faqs={HOME_FAQS} />
-          </section>
-
-          <section className="sb-sec" id="agencies" aria-labelledby="agencies-h">
-            <h2 className="sb-h2" id="agencies-h" data-reveal>
-              run an agency?
-            </h2>
-            <p className="cx-answer">
-              we’re opening a community for agency owners, with the tools we use ourselves: our crm, our prompts, a step-by-step setup
-              guide and pointers from running it.
-            </p>
-            <p className="cx-links">
-              <Link href="/agencies">join the waitlist</Link>
-            </p>
-          </section>
-
-          <section className="sb-close" aria-labelledby="close-h">
-            <h2 className="sb-h2" id="close-h">
-              is your city still open?
-            </h2>
-            <a href={DEMO_MAILTO} className="sb-cta">
-              reach out
-            </a>
-            <p className="sb-invite">one clinic per city. tell us your clinic, your city and your monthly ad budget and we’ll reply.</p>
+          <section className="hm-tile hm-blue" aria-labelledby="t-clinics">
+            <h2 id="t-clinics">for hair transplant clinics</h2>
+            <p>migz and emma together, filling your calendar. one clinic per city.</p>
+            <div className="hm-acts">
+              <Link href="/marketing" className="hm-btn hm-btn--navy">
+                see the service
+              </Link>
+            </div>
+            <div className="hm-week" data-reveal>
+              {["mon", "tue", "wed", "thu", "fri"].map((d, i) => (
+                <div key={d}>
+                  <span>{d}</span>
+                  {Array.from({ length: [3, 4, 2, 5, 3][i] }, (_, k) => (
+                    <i key={k} style={{ transitionDelay: `${(i * 3 + k) * 55}ms` }} />
+                  ))}
+                </div>
+              ))}
+              <small>sample week</small>
+            </div>
           </section>
         </div>
+
+        <section className="hm-end" aria-labelledby="hm-end">
+          <h2 id="hm-end">put it to work.</h2>
+          <Link href="/contact" className="hm-btn hm-btn--lime">
+            talk to us
+          </Link>
+        </section>
       </main>
       <SiteFooter />
-    </SiteShell>
+    </div>
   );
 }

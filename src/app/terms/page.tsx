@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "the terms for using anryh labs and the migz ai ad automation platform, for agents and for people who book calls.",
 };
 
-const EFFECTIVE = "november 3, 2026";
+const EFFECTIVE = "january 1, 2027";
 
 const SECTIONS = [
   ["agreement", "the agreement"],
@@ -184,6 +184,11 @@ export default function TermsPage() {
               terms of the tools that generated them. anryh labs and its suppliers own migz ai, its software, designs and
               our branding. you may not copy, resell or reverse engineer migz ai. if you send us feedback, we may use it
               without owing you anything.
+            </p>
+
+            <p>
+              couple wraps are open to anyone. you keep ownership of the photos, songs and words you add, and you confirm they&apos;re yours or that you have permission to use them, including from the people in them.
+              you let us store them and show them to anyone who opens your link. we may take down a page that breaks these terms or that someone has the right to have removed.
             </p>
 
             <H2 id="acceptable-use">11. acceptable use</H2>

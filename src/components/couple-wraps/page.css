@@ -1,0 +1,263 @@
+/* The couple wraps page around the builder. Only inside .cwp. */
+.cwp {
+  --ink: #2a1a20;
+  --soft: #6b5960;
+  --red: #c1214a;
+  --blush: #fbeeed;
+  background: #fff;
+  color: var(--ink);
+  font: 400 17px/1.5 hanken, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.cwp a {
+  text-underline-offset: 4px;
+}
+.cwp :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+.cwp-head {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 64px;
+  padding-inline: 28px;
+  border-bottom: 1px solid #eadfe2;
+}
+.cwp-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.cwp svg:has(> path[d^="M17 11C12"]) {
+  width: 34px;
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+.cwp-head p {
+  color: var(--soft);
+  font-size: 15px;
+}
+.cwp-head a {
+  margin-left: auto;
+  padding-block: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.cwp-fail {
+  padding: 24px 28px;
+  color: #9c1438;
+  font-weight: 600;
+}
+.cwp-sec {
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: clamp(64px, 9vw, 120px) 28px;
+  scroll-margin-top: 0;
+}
+.cwp-sec h2,
+.cwp-done h1 {
+  font: 500 clamp(42px, 5.6vw, 72px) / 1 cormorant, serif;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.cwp-music {
+  max-width: none;
+  background: var(--blush);
+}
+.cwp-music > * {
+  max-width: 1064px;
+  margin-inline: auto;
+}
+.cwp-music > div p {
+  max-width: 52ch;
+  margin-top: 18px;
+  font-size: 19px;
+}
+.cwp-music ol {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr;
+  gap: 36px;
+  margin-top: 52px;
+  padding: 0;
+  list-style: none;
+  counter-reset: s;
+}
+.cwp-music li {
+  counter-increment: s;
+}
+.cwp-music h3 {
+  margin-bottom: 10px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.cwp-music h3::before {
+  content: counter(s);
+  display: block;
+  margin-bottom: 10px;
+  color: var(--red);
+  font: 500 56px/1 cormorant, serif;
+}
+.cwp-music li a {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.cwp-music li p + p {
+  margin-top: 12px;
+}
+.cwp-music .cwp-note {
+  margin-top: 48px;
+  color: #5b3a44;
+}
+.cwp-sec dl {
+  margin: 40px 0;
+}
+.cwp-sec dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: 8px 40px;
+  padding: 22px 0;
+  border-top: 1px solid #eadfe2;
+}
+.cwp-sec dt {
+  font-weight: 700;
+}
+.cwp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 28px;
+  border: 2px solid var(--red);
+  border-radius: 99px;
+  background: var(--red);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cwp-btn:hover {
+  background: #9c1438;
+  border-color: #9c1438;
+}
+.cwp-btn--line {
+  background: none;
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.cwp-btn--line:hover {
+  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.cwp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 28px;
+  border-top: 1px solid #eadfe2;
+  color: var(--soft);
+  font-size: 15px;
+}
+.cwp-foot nav {
+  display: flex;
+  gap: 22px;
+}
+
+/* ---------- after paying ---------- */
+.cwp-done {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  background: var(--blush);
+}
+.cwp-done main {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 18px;
+  flex: 1;
+  padding: 56px 20px;
+  text-align: center;
+}
+.cwp.cwp-done main > svg:has(> path[d]) {
+  width: 124px;
+  stroke-width: 1.1;
+}
+.cwp-done main > p {
+  max-width: 46ch;
+}
+.cwp-done p a {
+  color: #a31640;
+  font-weight: 600;
+  text-decoration: underline;
+}
+.cwp-link {
+  width: min(480px, 100%);
+  margin-top: 8px;
+}
+.cwp-link > a {
+  display: block;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: #fff;
+  font-size: clamp(14px, 4vw, 17px);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cwp-link > div {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.cwp-link > p {
+  min-height: 26px;
+  margin-top: 8px;
+}
+.cwp-qr svg {
+  width: 148px;
+  height: 148px;
+}
+@media (max-width: 860px) {
+  .cwp-head {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 14px;
+    padding-inline: 16px;
+  }
+  .cwp-head p {
+    order: 3;
+    width: 100%;
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  .cwp-head a {
+    padding-block: 0;
+    font-size: 14px;
+  }
+  .cwp-sec {
+    padding-inline: 16px;
+  }
+  .cwp-music ol {
+    grid-template-columns: 1fr;
+    gap: 30px;
+    margin-top: 36px;
+  }
+  .cwp-music h3::before {
+    font-size: 44px;
+    margin-bottom: 2px;
+  }
+  .cwp-sec dl > div {
+    grid-template-columns: 1fr;
+  }
+}
