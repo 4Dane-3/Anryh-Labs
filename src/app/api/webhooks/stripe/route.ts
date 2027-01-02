@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import { reconcileRefunds, recordAutoTopUp, recordAutoTopUpFailure, recordAutoTopUpSetup, recordDeposit, recordDispute, recordSetupFee, recordSubscriptionStart, stripe, syncSubscription } from "@/lib/stripe";
+import { recordWrapPayment } from "@/lib/couple-wraps/server";
 
 // Stripe calls this when a Checkout payment completes. The signature is checked against
 // STRIPE_WEBHOOK_SECRET (each endpoint, test or live, has its own), so nobody else can add funds.
@@ -38,6 +39,16 @@ export async function POST(req: Request) {
       } catch (e) {
         console.error("stripe subscription start failed", e);
         return Response.json({ error: "Couldn't record the subscription" }, { status: 500 });
+      }
+    }
+    // A couple wrap (/couple-wraps): the page opens for the person it's for
+    if (kind === "couple_wrap") {
+      if (session.payment_status !== "paid") return Response.json({ ok: true, pending: true });
+      try {
+        return Response.json({ ok: true, recorded: !!(await recordWrapPayment(session.id)) });
+      } catch (e) {
+        console.error("couple wrap payment failed", e);
+        return Response.json({ error: "Couldn't record the payment" }, { status: 500 });
       }
     }
     if (kind !== "ad_funds" && kind !== "setup_fee") return Response.json({ ok: true, ignored: "not ours" });

@@ -6,9 +6,9 @@ import { SITE_NAME, SITE_URL } from "@/lib/site";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   openGraph: { siteName: SITE_NAME, type: "website", locale: "en_US" },
-  title: "anryh labs · meta ads for hair transplant clinics",
+  title: "anryh labs · ai that does the work",
   description:
-    "we fill consultation calendars for hair transplant clinics with facebook and instagram ads. migz ai makes and runs the ads every day, and emma, our ai assistant, calls every inquiry within about a minute to book the consultation. one clinic per city.",
+    "ai that runs your ads, calls your leads and writes up your calls. made by anryh labs.",
 };
 
 export default function RootLayout({

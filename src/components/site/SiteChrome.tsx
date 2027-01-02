@@ -29,10 +29,16 @@ export function SiteFooter() {
           anryh labs
         </p>
         <div className="sb-foot__row">
-          <p>© {new Date().getFullYear()} anryh labs. meta ads for hair transplant clinics.</p>
+          <p>© {new Date().getFullYear()} anryh labs</p>
           <nav aria-label="footer">
+            <Link href="/marketing" className="sb-link">
+              marketing
+            </Link>
             <Link href="/agencies" className="sb-link">
               for agencies
+            </Link>
+            <Link href="/couple-wraps" className="sb-link">
+              couple wraps
             </Link>
             <Link href="/contact" className="sb-link">
               help

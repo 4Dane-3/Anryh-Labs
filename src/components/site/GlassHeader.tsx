@@ -8,8 +8,7 @@ import { AnryhMark } from "@/components/brand/AnryhMark";
 
 const LINKS = [
   { href: "/", label: "home" },
-  { href: "/#how", label: "how it works" },
-  { href: "/#creatives", label: "the ads" },
+  { href: "/marketing", label: "marketing" },
   { href: "/agencies", label: "for agencies" },
   { href: "/contact", label: "help" },
 ];

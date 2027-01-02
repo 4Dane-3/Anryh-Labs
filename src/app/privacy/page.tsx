@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "how anryh labs and the migz ai platform collect, use, share and delete data, including data from meta and from people who book calls with our agents.",
 };
 
-const EFFECTIVE = "november 3, 2026";
+const EFFECTIVE = "january 1, 2027";
 
 const SECTIONS = [
   ["who-we-are", "who we are"],
@@ -114,6 +114,10 @@ export default function PrivacyPage() {
               <Item label="ad attribution">if you arrived from an ad: campaign tags in the link (such as utm parameters and meta&apos;s click id), meta&apos;s browser cookies if present (_fbp, _fbc), and your ip address and browser type when the page opens, when you pick a time and when you book.</Item>
             </ul>
             <p>from visitors: the details you include if you email us.</p>
+            <p>
+              from people who make a couple wrap: the photos, songs, videos and words you put on the page, uploaded when you ask for your link, and the email you give at checkout. stripe takes the payment.
+              anyone with the page&apos;s link can see it.
+            </p>
 
             <H2 id="how-we-use">4. how we use information</H2>
             <ul className="list-disc space-y-2 pl-5">
@@ -166,6 +170,7 @@ export default function PrivacyPage() {
               <li>agent accounts and meta data: while the account is active, then deleted within 30 days of closing the account or revoking access.</li>
               <li>prospect bookings and prep answers: for as long as the agent uses migz ai, unless you ask us to delete them sooner.</li>
               <li>billing records: as long as the law requires.</li>
+              <li>couple wraps: pages you don&apos;t pay for are deleted after about a week. pages you paid for stay up until you ask us to take them down.</li>
               <li>emails to us: as long as needed to answer you.</li>
             </ul>
 

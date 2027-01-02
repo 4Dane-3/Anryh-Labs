@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#ffffff">
+<title>For you</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body class="shut">
+<main id="paper"></main>
+<button id="mute" type="button">music on</button>
+<script type="module">
+import { show, go, where, setPlacing } from "./src/player.js";
+window.couplewrap = { show, go, where, setPlacing };
+if (new URLSearchParams(location.search).has("edit")) parent.postMessage("couplewrap-ready", location.origin);
+else { const { load } = await import("./src/store.js"); const { project, urls } = await load(); document.title = project.title || "For you"; show(project, urls); }
+</script>
+</body>
+</html>
